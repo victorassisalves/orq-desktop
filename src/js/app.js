@@ -23,12 +23,17 @@
     board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="14" rx="1.5"/>',
     inbox: '<path d="M3 13l3-8h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l1 2.5h6l1-2.5h5"/>',
     uso: '<circle cx="12" cy="12" r="9"/><path d="M12 6.5v11M15 9.6c0-1.3-1.3-2-3-2s-3 .7-3 2 1.3 1.9 3 2.4 3 1.1 3 2.4-1.3 2-3 2-3-.7-3-2"/>',
+    roadmap: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+    runners: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
+    gargalos: '<path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/>',
+    projetos: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     reload: '<path d="M4 5v5h5M4.6 10A8 8 0 1 1 5 15"/>',
   };
   const ico = k => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '') + '</svg>';
   // As telas do protótipo fora deste marco: na navegação, desabilitadas.
-  const LATER = [['Roadmap', 'queue.toml'], ['Vagas, PR e CI', 'próximo marco'], ['Gestor (PM)', '0.3 Control'], ['Gargalos', 'próximo marco'],
-    ['Projetos', 'próximo marco'], ['Agentes e modelos', 'próximo marco'], ['Diagnóstico', 'orq doctor'], ['Configurações', 'próximo marco']];
+  const LATER = [['Gestor (PM)', '0.3 Control'], ['Agentes e modelos', 'próximo marco'], ['Diagnóstico', 'orq doctor'], ['Configurações', 'próximo marco']];
+  // Telas que leem o orq report (lido sob demanda, no máximo a cada 2 min).
+  const NEEDS_REPORT = new Set(['uso', 'runners', 'gargalos']);
 
   function applyTheme() { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -58,7 +63,7 @@
       }
     } finally { S.busy = false; }
     render();
-    if (S.view === 'uso') refreshReports(false);
+    if (NEEDS_REPORT.has(S.view)) refreshReports(false);
   }
 
   async function refreshReports(force) {
@@ -85,7 +90,8 @@
     $('nav').innerHTML = '<div class="brand"><span class="logo" aria-hidden="true">orq</span><span>Orquestrador<small>app desktop, só leitura</small></span></div>' +
       '<div class="navgroup">Projetos</div>' +
       ['all'].concat(projects.map(p => p.name)).map(n => '<button class="navitem proj ' + (S.project === n ? 'sel' : '') + '" data-act="project" data-v="' + esc(n) + '"' + (S.project === n ? ' aria-pressed="true"' : '') + '><span class="pdot' + (n === 'all' ? ' all' : '') + '"></span><span class="pname">' + (n === 'all' ? 'Todos' : esc(n)) + '</span></button>').join('') +
-      '<div class="navgroup">Operação</div>' + item('board', 'Quadro') + item('inbox', 'Precisa de você') + item('uso', 'Uso e custo') +
+      '<div class="navgroup">Operação</div>' + item('board', 'Quadro') + item('roadmap', 'Roadmap') + item('runners', 'Vagas, PR e CI') + item('inbox', 'Precisa de você') + item('gargalos', 'Gargalos') + item('uso', 'Uso e custo') +
+      '<div class="navgroup">Bastidores</div>' + item('projetos', 'Projetos') +
       '<div class="navgroup">Depois</div>' + LATER.map(([n, why]) => '<button class="navitem" disabled title="Fora do primeiro marco: ' + esc(why) + '" style="opacity:.5;cursor:default">' + esc(n) + '</button>').join('');
   }
 
@@ -114,6 +120,15 @@
     } else if (S.view === 'inbox') {
       if (S.err.pending) h += Vw.renderOutcomeError('orq pending ' + S.queue + ' --json', S.err.pending);
       h += S.pending ? Vw.renderInbox(S.pending, opt) : (S.err.pending ? '' : '<p class="muted">Lendo o orq pending…</p>');
+    } else if (S.view === 'roadmap' || S.view === 'projetos') {
+      if (S.err.status) h += Vw.renderOutcomeError('orq status ' + S.queue + ' --json', S.err.status);
+      if (S.status) h += S.view === 'roadmap' ? Vw.renderRoadmap(S.status, opt) : Vw.renderProjetos(S.status, opt);
+    } else if (S.view === 'runners' || S.view === 'gargalos') {
+      if (S.err.status) h += Vw.renderOutcomeError('orq status ' + S.queue + ' --json', S.err.status);
+      Object.entries(S.err.report).filter(([n]) => S.project === 'all' || n === S.project).forEach(([n, out]) => { h += Vw.renderOutcomeError('orq report ' + n + ' --json', out); });
+      const reps = Object.keys(S.reports).map(n => ({ project: n, doc: S.reports[n] }));
+      if (S.status) h += S.view === 'runners' ? Vw.renderRunners(S.status, reps, opt) : Vw.renderGargalos(S.status, S.pending, reps, opt);
+      if (!reps.length) h += '<p class="small muted">Lendo o orq report de cada projeto para as rodadas, os PRs e as esperas…</p>';
     } else if (S.view === 'uso') {
       const names = Object.keys(S.reports).filter(n => S.project === 'all' || n === S.project);
       const errs = Object.entries(S.err.report).filter(([n]) => S.project === 'all' || n === S.project);
@@ -131,9 +146,9 @@
     const b = e.target.closest('[data-act]');
     if (!b || b.disabled) return;
     const v = b.dataset.v;
-    if (b.dataset.act === 'go') { S.view = v; render(); if (v === 'uso') refreshReports(false); }
+    if (b.dataset.act === 'go') { S.view = v; render(); if (NEEDS_REPORT.has(v)) refreshReports(false); }
     else if (b.dataset.act === 'project') { S.project = v; render(); }
-    else if (b.dataset.act === 'reload') { if (S.view === 'uso') refreshReports(true); else refreshQueue(); }
+    else if (b.dataset.act === 'reload') { if (NEEDS_REPORT.has(S.view)) refreshReports(true); else refreshQueue(); }
     else if (b.dataset.act === 'copy') {
       (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error('sem área de transferência')))
         .then(() => toast('Comando copiado. Rode no terminal.'), err => toast('Não copiou: ' + err.message));

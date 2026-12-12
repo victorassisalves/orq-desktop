@@ -1,10 +1,12 @@
 # orq desktop
 
-App desktop do orq (Tauri 2), **só leitura**. Mostra três telas com dados reais:
+App desktop do orq (Tauri 2), **só leitura**. Todas as telas vêm de três documentos:
 
-- **Quadro**: `orq status <fila> --json` (orq-status v1)
-- **Precisa de você**: `orq pending <fila> --json` (orq-pending v1)
-- **Uso e custo**: `orq report <projeto> --json` (orq-report v1), um por projeto da fila
+- `orq status <fila> --json` (orq-status v1): **Quadro**, **Roadmap**, **Projetos**
+- `orq pending <fila> --json` (orq-pending v1): **Precisa de você**
+- `orq report <projeto> --json` (orq-report v1), um por projeto da fila: **Uso e custo**; e, junto com o status, **Vagas, PR e CI** e **Gargalos**
+
+Gestor (PM), Agentes e modelos, Diagnóstico e Configurações ainda não têm dado no back e ficam desabilitados na navegação.
 
 O backend Rust roda só esses três subcomandos do binário `orq`, sem shell, uma chamada por vez, com prazo (20 s para status e pending, 90 s para o report). Uma recusa do orq (exit 1, as linhas `orq refused:` / `Why:` / `Next:`) aparece na tela. O app não roda `orq run`, `orq queue`, `orq answer` nem `shipcraft`: os botões desses comandos ficam desabilitados com o selo "ainda sem back".
 
@@ -69,6 +71,10 @@ Em `fixtures/`, geradas com o orq 0.39.0 (main 7819bad) em 2026-12-11, só com c
 - `refusal-status.stderr.txt`, `refusal-report.stderr.txt`: recusas reais.
 
 Para gerar de novo: rode os mesmos comandos com `--json` e substitua os arquivos; os testes dizem o que mudou.
+
+## Fluxo de trabalho do repositório
+
+Sem Shipcraft por ora: testes normais (`npm test`, `cargo test`), `cargo fmt` e clippy sem aviso, commits locais no `main`. Escolha do Victor em 2026-12-11. O porquê: o app ainda é protótipo, só lê três documentos e não tem CI nem remoto; o TDD com lock, com RED e GREEN em sessões separadas, dobraria o custo de cada tela sem proteger um contrato que já é coberto pelos testes de fixture. Dá para adotar Shipcraft quando o app ganhar remoto e CI, ou quando começar a mandar comandos (`orq answer`).
 
 ## Contrato com o back
 

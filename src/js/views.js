@@ -222,6 +222,117 @@
     return h + '</div>';
   }
 
-  const api = { esc, fmtMs, usd, renderBoard, renderInbox, renderUso, renderOutcomeError, pendingCard, usage, seal, off };
+  // ---------- Marco 2: telas só de leitura a partir dos mesmos três documentos ----------
+  const median = xs => {
+    const v = xs.filter(x => typeof x === 'number' && isFinite(x)).sort((a, b) => a - b);
+    if (!v.length) return null;
+    const m = Math.floor(v.length / 2);
+    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  };
+  const pct = x => typeof x === 'number' && isFinite(x) ? Math.round(x * 100) + '%' : 'sem dado';
+  const tile = (key, v, l, d) => '<div class="card tile" data-tile="' + esc(key) + '"><div class="v">' + v + '</div><div class="l">' + esc(l) + '</div><div class="d">' + esc(d || '') + '</div></div>';
+  const inScope = (scope, project) => scope === 'all' || project === scope;
+
+  // Roadmap: as três listas do queue.toml, na ordem do arquivo, lidas do orq status.
+  function renderRoadmap(doc, opt) {
+    const scope = (opt || {}).project || 'all';
+    const entries = arr(doc.entries).map(obj).filter(e => inScope(scope, e.project));
+    const lane = (list, name, desc) => {
+      const l = entries.filter(e => e.list === list);
+      return '<section class="lane" data-lane="' + list + '"><div class="row"><b class="grow">' + esc(name) + '</b><span class="muted small">' + l.length + ' itens</span></div><div class="muted small">' + esc(desc) + '</div>' +
+        l.map((e, n) => {
+          const i = obj(itemOf(doc, e.project, e.item)), card = obj(i.card);
+          const st = e.state === 'done' ? 'good' : e.state === 'waits_for_person' ? 'crit' : e.state === 'running' ? 'info' : e.reason === 'not_in_now' ? '' : 'warn';
+          return '<div class="ri" style="cursor:default" data-entry="' + esc(e.project + '/' + e.item) + '"><span class="muted small">' + (n + 1) + '</span><span class="mono small" style="white-space:nowrap">' + esc(e.project) + ' ' + esc(e.item) + '</span>' +
+            '<span class="t small muted">' + esc(i.areas || '') + '</span><span class="badge ' + st + '" title="' + esc(e.text) + '">' + esc(entryTitle(e)) + '</span>' +
+            (card.complete === true ? '<span class="badge">ficha ok · ' + esc(card.criteria) + ' critérios</span>' : card.complete === false ? '<span class="badge warn" title="' + esc(card.text) + '">ficha: ' + esc(arr(card.gaps).join(', ')) + '</span>' : '') + '</div>';
+        }).join('') + '</section>';
+    };
+    return '<div class="row"><h1 class="grow">Roadmap' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status --json: entries[].list') + '</div>' +
+      '<p class="lead">As três listas do queue.toml, que você edita à mão: o orq nunca escreve esse arquivo. O orq queue puxa só de Now, de cima para baixo.</p>' +
+      '<div class="lanes">' + lane('later', 'Later', 'Ideias sem compromisso.') + lane('next', 'Next', 'Próximas; nunca puxadas.') + lane('now', 'Now', 'O orq queue puxa daqui.') + '</div>' +
+      '<div class="row" style="margin-top:12px">' + off('Mover entre listas', '', 'O app não escreve o queue.toml: edite o arquivo à mão.') + off('Novo item', '0.3 Control', 'Criar item por ferramenta é da 0.3 Control.') + '</div>';
+  }
+
+  // Vagas, PR e CI: slots do orq status; rodadas e PRs do orq report.
+  function renderRunners(doc, reports, opt) {
+    const scope = (opt || {}).project || 'all';
+    const L = obj(doc.limits), slots = obj(doc.slots);
+    const cell = (sl, kind) => {
+      sl = obj(sl);
+      const busy = sl.state && sl.state !== 'free';
+      return '<div class="slot' + (busy ? ' busy' : '') + '" data-slot="' + esc(kind + '-' + sl.index) + '"><b>' + esc(kind + '-' + sl.index) + '</b> <span class="muted small">' + esc(busy ? sl.state + (sl.pid != null ? ', pid ' + sl.pid : '') : 'livre') + '</span>' +
+        (sl.session_dir ? '<div class="small mono" style="word-break:break-all">' + esc(sl.session_dir) + '</div>' : '') + (sl.detail ? '<div class="small">' + esc(sl.detail) + '</div>' : '') + '</div>';
+    };
+    const reps = reports.filter(r => inScope(scope, r.project));
+    const fixRows = reps.flatMap(({ project, doc }) => arr(obj(doc).items).map(obj).filter(i => arr(i.rounds).length).map(i => ({ project, i })));
+    const prRows = reps.flatMap(({ project, doc }) => arr(obj(obj(doc).shipcraft).items).map(obj).flatMap(si => arr(si.prs).map(pr => ({ project, item: si.item, pr: obj(pr) }))));
+    const merges = reps.flatMap(({ doc }) => arr(obj(obj(doc).outside_waits).items).flatMap(o => arr(obj(o).waits).map(obj).filter(w => w.kind === 'merge').map(w => w.ms)));
+    const card = (title, used, k) => '<div class="card"><div class="row"><h2 class="grow" style="margin:0">' + esc(title) + '</h2>' + meterBadge('', used) + '</div><div class="slots" style="margin-top:8px">' + arr(slots[k]).map(s => cell(s, k === 'runners' ? 'runner' : 'session')).join('') + '</div></div>';
+    return '<div class="row"><h1 class="grow">Vagas, PR e CI' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status + orq report') + '</div>' +
+      '<p class="lead">Cada <span class="mono">shipcraft pr</span> roda o CI local e a revisão nesta máquina e segura uma vaga de runner e uma de sessão.</p>' +
+      '<div class="grid g2">' + card('Vagas de runner', L.runners, 'runners') + card('Vagas de sessão', L.sessions, 'sessions') + '</div>' +
+      '<div class="grid g2" style="margin-top:12px"><div class="card"><h2 style="margin-top:0">Rodadas de correção ' + srcb('orq report: rounds[]') + '</h2>' +
+      (fixRows.length ? '<table class="small"><tr><th>Item</th><th>ci</th><th>review</th><th>Rodadas</th></tr>' + fixRows.slice(-12).reverse().map(({ project, i }) => '<tr data-fix="' + esc(project + '/' + i.item) + '"><td class="mono">' + esc(project + ' ' + i.item) + '</td><td>' + esc(i.ci_fix_rounds) + '</td><td>' + esc(i.review_fix_rounds) + '</td><td>' + arr(i.rounds).map(x => esc(obj(x).reason) + ' (' + esc(obj(x).last) + ')').join(', ') + '</td></tr>').join('') + '</table>' : '<p class="muted small">Nenhuma rodada ainda.</p>') + '</div>' +
+      '<div class="card"><h2 style="margin-top:0">PRs mesclados ' + srcb('orq report: shipcraft.prs[]') + '</h2><p class="small" data-merge-median>Do CI verde até o seu merge: mediana ' + fmtMs(median(merges)) + ' em ' + merges.length + ' merges.</p>' +
+      (prRows.length ? '<table class="small"><tr><th>PR</th><th>Item</th><th>Rodadas de revisão</th><th>Aprovado de primeira</th><th class="num">RED até o merge</th></tr>' + prRows.slice(-10).reverse().map(({ project, item, pr }) => '<tr data-pr-row="' + esc(pr.pr) + '"><td>#' + esc(pr.pr) + '</td><td class="mono">' + esc(project + ' ' + item) + '</td><td>' + esc(pr.rounds) + '</td><td>' + (pr.first_round_approved === true ? 'sim' : pr.first_round_approved === false ? 'não' : '—') + '</td><td class="num">' + fmtMs(typeof pr.red_to_merge === 'number' ? pr.red_to_merge * 1000 : null) + '</td></tr>').join('') + '</table>' : '<p class="muted small">Nenhum PR mesclado ainda.</p>') + '</div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="row"><h2 class="grow" style="margin:0">Releases</h2>' + seal('Later', 'O orq não sabe de release; o trem de release está em Later.') + '</div></div>';
+  }
+
+  // Gargalos: retrato de agora (status, pending) e latências medidas (report).
+  function renderGargalos(doc, pending, reports, opt) {
+    const scope = (opt || {}).project || 'all';
+    const es = arr(doc.entries).map(obj).filter(e => inScope(scope, e.project) && !(e.state === 'waits' && e.reason === 'not_in_now'));
+    const groups = {};
+    es.filter(e => e.state === 'waits' || e.state === 'waits_for_person').forEach(e => { const k = e.state + ':' + e.reason; (groups[k] = groups[k] || []).push(e); });
+    const gk = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length), max = Math.max(1, ...gk.map(k => groups[k].length));
+    const reps = reports.filter(r => inScope(scope, r.project));
+    const its = reps.flatMap(({ doc }) => arr(obj(doc).items).map(obj));
+    const prs = reps.flatMap(({ doc }) => arr(obj(obj(doc).shipcraft).items).flatMap(si => arr(obj(si).prs).map(obj)));
+    const ows = reps.map(({ doc }) => obj(doc).outside_waits).filter(Boolean).map(obj);
+    const owItems = ows.flatMap(o => arr(o.items).map(obj));
+    const noFix = its.filter(i => i.ci_fix_rounds === 0 && i.review_fix_rounds === 0).length;
+    const L = obj(doc.limits);
+    const meter = (l, u) => { u = obj(u); const a = typeof u.allowed === 'number' && u.allowed > 0 ? u.allowed : null; return '<div style="margin:8px 0"><div class="row small"><span class="grow">' + esc(l) + '</span><span>' + esc(u.used == null ? '?' : u.used) + ' de ' + esc(u.allowed == null ? '?' : u.allowed) + '</span></div><div class="meter"><i style="width:' + (a && typeof u.used === 'number' ? Math.min(100, Math.round(100 * u.used / a)) : 0) + '%"></i></div></div>'; };
+    const top = gk[0];
+    const medianItems = ows.reduce((s, o) => s + (typeof o.median_items === 'number' ? o.median_items : 0), 0);
+    return '<div class="row"><h1 class="grow">Gargalos' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status + orq pending + orq report') + '</div>' +
+      '<p class="lead">O retrato de agora (orq status, sem histórico) e as latências medidas por item (orq report).</p>' +
+      '<div class="grid g6">' + tile('merged', medianItems, 'Itens mesclados', 'median_items do orq report') +
+      tile('outside', ows.length === 1 ? fmtMs(ows[0].median_ms) : fmtMs(median(owItems.filter(o => !o.open).map(o => o.waited_ms))), 'Espera fora do orq', 'mediana; latência, não esforço') +
+      tile('red-merge', prs.length ? fmtMs(median(prs.map(p => typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null))) : 'sem dado', 'RED até o merge', 'Shipcraft, mediana') +
+      tile('first-round', prs.length ? pct(prs.filter(p => p.first_round_approved === true).length / prs.length) : 'sem dado', 'Revisão aprovada de primeira', prs.length + ' PRs') +
+      tile('no-fix', its.length ? pct(noFix / its.length) : 'sem dado', 'Itens sem rodada de correção', its.length + ' itens') +
+      tile('pending', pending && typeof pending.count === 'number' ? pending.count : '—', 'Esperando você agora', 'orq pending count') + '</div>' +
+      (top ? '<div class="verdict" data-top="' + esc(groups[top][0].reason) + '"><b>Onde está parado agora: ' + esc(C.reasonLabel(groups[top][0].reason)) + '.</b> ' + groups[top].length + ' de ' + es.length + ' entradas ativas.</div>' : '<div class="verdict" data-top="">Nenhuma entrada de Now esperando agora.</div>') +
+      '<div class="grid g2"><div class="card"><h2 style="margin-top:0">Quem espera agora e por quê</h2>' +
+      (gk.length ? gk.map(k => { const e = groups[k][0]; return '<div class="hbar" data-group="' + esc(k) + '" title="' + esc(groups[k].map(x => x.project + ' ' + x.item).join(', ')) + '"><span class="small">' + (e.state === 'waits_for_person' ? 'você: ' : '') + esc(C.reasonLabel(e.reason)) + '</span><div class="track"><i' + (k === top ? ' class="top"' : '') + ' style="width:' + (100 * groups[k].length / max) + '%"></i></div><span class="val">' + groups[k].length + '</span></div>'; }).join('') : '<p class="muted small">Ninguém espera.</p>') + '</div>' +
+      '<div class="card"><h2 style="margin-top:0">Recursos agora</h2>' + meter('Itens em andamento (geral)', L.wip) + arr(doc.projects).map(obj).filter(p => inScope(scope, p.name)).map(p => meter('Em andamento em ' + p.name, p.wip)).join('') + meter('Sessões de agente', L.sessions) + meter('Vagas de runner', L.runners) + '</div></div>' +
+      '<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Esperas fora do orq por item</h2>' +
+      (owItems.length ? '<table class="small"><tr><th>Item</th><th>Esperas</th><th class="num">Total</th><th>Fora do orq</th></tr>' + owItems.slice(-12).reverse().map(o => '<tr data-wait="' + esc(o.item) + '"><td class="mono">' + esc(o.item) + '</td><td>' + arr(o.waits).map(obj).map(w => w.kind === 'merge' ? 'merge ' + fmtMs(w.ms) : 'parou (' + esc(w.phase) + ' ' + esc(w.result) + ') ' + (typeof w.ms === 'number' ? fmtMs(w.ms) : 'aberta')).join('; ') + '</td><td class="num">' + fmtMs(o.waited_ms) + '</td><td>merges ' + esc(obj(o.outside_actions).merges) + ', reruns ' + esc(obj(o.outside_actions).reruns) + ', reparos ' + esc(obj(o.outside_actions).hand_repairs) + '</td></tr>').join('') + '</table>' : '<p class="muted small">Sem esperas medidas ainda.</p>') + '</div>' +
+      '<div class="card" style="margin-top:12px"><div class="row"><h2 class="grow" style="margin:0">Entradas por estado ao longo do tempo</h2>' + seal('amostrado pelo app', 'O orq status é um retrato; o histórico precisaria ser amostrado pelo app.') + '</div></div>';
+  }
+
+  // Projetos: cada projeto da fila e os seus itens, do orq status.
+  function renderProjetos(doc, opt) {
+    const scope = (opt || {}).project || 'all';
+    return '<div class="row"><h1 class="grow">Projetos</h1>' + srcb('orq status --json: projects[]') + '</div>' +
+      '<p class="lead">Os projetos do queue.toml e o que o orq status lê de cada item: áreas, lock, worktree, branches e ficha.</p>' +
+      arr(doc.projects).map(obj).filter(p => inScope(scope, p.name)).map(p => {
+        const w = obj(p.wip);
+        return '<div class="card" style="margin-bottom:12px" data-project="' + esc(p.name) + '"><div class="row"><h2 class="grow" style="margin:0">' + esc(p.name) + '</h2>' + meterBadge('work in progress', w) +
+          (p.card_gate ? '<span class="badge">card_gate</span>' : '') + (p.stale_base_behind ? '<span class="badge warn" title="' + esc(p.stale_base_detail) + '">' + esc(p.stale_base_behind) + ' commit(s) atrás</span>' : '<span class="badge">base: ' + esc(p.stale_base || '—') + '</span>') + '</div>' +
+          '<p class="small mono muted">' + esc(p.path) + '</p>' + (p.problem ? '<div class="attention"><b>Ilegível.</b> <span class="mono small">' + esc(p.problem) + '</span></div>' : '') +
+          '<table class="small"><tr><th>Item</th><th>Áreas</th><th>Última linha</th><th>Item lock</th><th>Worktree</th><th>Branches</th><th>Ficha</th></tr>' +
+          arr(p.items).map(obj).map(i => {
+            const l = i.item_lock ? obj(i.item_lock) : null, card = obj(i.card);
+            return '<tr data-item="' + esc(p.name + '/' + i.id) + '"><td class="mono">' + esc(i.id) + '</td><td>' + esc(i.areas || '*') + '</td><td>' + esc(lastRowText(i.last_row) || 'nenhuma') + '</td><td>' +
+              (l ? (l.held ? 'segurado' : 'livre') + (l.pid != null ? ', pid ' + esc(l.pid) : '') : esc(i.item_lock_error || 'nenhum')) + '</td><td class="mono">' + esc(i.worktree || '—') + '</td><td class="mono">' + esc(arr(i.branches).join(', ') || '—') + '</td><td>' +
+              (card.complete === true ? 'completa, ' + esc(card.criteria) + ' critérios' : card.complete === false ? 'faltando: ' + esc(arr(card.gaps).join(', ')) : '—') + (i.item_file_error ? '<div style="color:var(--warn)">' + esc(i.item_file_error) + '</div>' : '') + '</td></tr>';
+          }).join('') + '</table></div>';
+      }).join('');
+  }
+
+  const api = { renderRoadmap, renderRunners, renderGargalos, renderProjetos, median, esc, fmtMs, usd, renderBoard, renderInbox, renderUso, renderOutcomeError, pendingCard, usage, seal, off };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Views = api;
 })(this);
