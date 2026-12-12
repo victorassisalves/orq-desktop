@@ -86,6 +86,9 @@ const STATUS_ITEM = /** @type {const} */ ({
   card: { '?': true, complete: 'bool?', criteria: 'num?', gaps: ['?', 'str'], text: 'str?' },
   last_row: { '?': true, phase: 'str?', attempt: 'num?', kind: 'str?', result: 'str?', at: 'str?' },
   item_lock: { '?': true, held: 'bool?', pid: 'num?' },
+  // orq item 098: the item file's title and the step its --queue run is in; both may be absent.
+  title: 'str?',
+  step: 'str?',
 });
 const COUNTS = /** @type {const} */ ({ '?': true, ok: 'num?', refused: 'num?', failed: 'num?', wrong_test: 'num?', interrupted: 'num?' });
 const TOKEN_FIELDS = /** @type {const} */ ({ input: 'num?', cache_read: 'num?', cache_write: 'num?', output: 'num?', reasoning: 'num?' });
@@ -241,6 +244,8 @@ export const CODES = /** @type {const} */ ({
   action: ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status'],
   list: ['now', 'next', 'later'],
   phase: ['red', 'green', 'fix', 'draft'],
+  // orq-status `step` (item 098); any other value reads as null.
+  step: ['red', 'draft', 'green', 'fix', 'pr', 'merge_wait'],
   result: ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'],
   choice: ['retry', 'hold'],
   // Not a closed list of orq's: orq passes the role's effort through as written (orq-core

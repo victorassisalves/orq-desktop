@@ -2,7 +2,7 @@
 // Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
-import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta } from '../ui.js';
+import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta, titleOf } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -31,8 +31,9 @@ function card(c, e) {
     aria-haspopup="dialog"
   >
     <div class="t"><span class="mono">${e.project} ${e.item}</span></div>
-    <div class="m">${cardBadge(i, e, it.last_row)}</div>
-    ${phaseMeta(i, e, it.last_row)} ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
+    ${titleOf(it) ? html`<div class="ttl" title="${titleOf(it)}" data-title>${titleOf(it)}</div>` : ''}
+    <div class="m">${cardBadge(i, e, it.last_row, it.step)}</div>
+    ${phaseMeta(i, e, it.last_row, it.step)} ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
   </div>`;
 }
 
@@ -43,7 +44,11 @@ function card(c, e) {
  */
 function stages(c, l) {
   const { i } = c;
-  const by = (/** @type {string} */ s) => l.filter((e) => stageOf(e, itemOf(c.status, e.project, e.item).last_row) === s);
+  const by = (/** @type {string} */ s) =>
+    l.filter((e) => {
+      const it = itemOf(c.status, e.project, e.item);
+      return stageOf(e, it.last_row, it.step) === s;
+    });
   return STAGES.filter((s) => by(s).length).map(
     (s) =>
       html`<section class="stage" data-stage="${s}">

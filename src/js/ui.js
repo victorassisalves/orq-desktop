@@ -84,15 +84,24 @@ export function lastRowText(/** @type {I18n} */ i, /** @type {import('./docs.js'
 }
 
 /**
- * Where a run is, from the item's last journal row (orq status `last_row`). The journal's
- * phases are draft, red, green and fix; there is no review phase (the tests' review is inside
- * the RED). After a GREEN that ended ok the journal has no phase, so a running entry there is
- * in PR, CI and merge (`pr`), inferred; any other entry keeps its row's phase.
+ * Where a run is. A running item's `step` (orq item 098: what its `--queue` run recorded while it
+ * holds the item lock) decides when it is one orq names; else the item's last journal row
+ * (`last_row`) does. The journal's phases are draft, red, green and fix; there is no review
+ * phase (the tests' review is inside the RED). After a GREEN that ended ok the journal has no
+ * phase, so a running entry there is in PR, CI and merge (`pr`), inferred; any other entry keeps
+ * its row's phase. A step only counts on a running entry: liveness is the state, never the step.
  */
-export const STAGES = /** @type {const} */ (['spec', 'red', 'green', 'fix', 'pr', 'none']);
+export const STAGES = /** @type {const} */ (['spec', 'red', 'green', 'fix', 'pr', 'merge_wait', 'none']);
 /** @typedef {typeof STAGES[number]} Stage */
 const PHASE_STAGE = /** @type {Record<string, Stage>} */ ({ draft: 'spec', red: 'red', green: 'green', fix: 'fix' });
-export function stageOf(/** @type {{ state?: unknown }} */ e, /** @type {import('./docs.js').LastRow | Record<string, any> | undefined} */ row) {
+/** orq-status `step` (item 098) → stage; a value not here reads as null (v1 may add values). */
+const STEP_STAGE = /** @type {Record<string, Stage>} */ ({ draft: 'spec', red: 'red', green: 'green', fix: 'fix', pr: 'pr', merge_wait: 'merge_wait' });
+export function stageOf(
+  /** @type {{ state?: unknown }} */ e,
+  /** @type {import('./docs.js').LastRow | Record<string, any> | null | undefined} */ row,
+  /** @type {unknown} */ step = null,
+) {
+  if (e.state === 'running' && typeof step === 'string' && Object.prototype.hasOwnProperty.call(STEP_STAGE, step)) return STEP_STAGE[step];
   const r = obj(row);
   const s = typeof r.phase === 'string' && Object.prototype.hasOwnProperty.call(PHASE_STAGE, r.phase) ? PHASE_STAGE[r.phase] : 'none';
   if (s === 'green' && e.state === 'running' && r.kind === 'end' && r.result === 'ok') return 'pr';
@@ -103,10 +112,11 @@ export function stageOf(/** @type {{ state?: unknown }} */ e, /** @type {import(
 export function phaseBadge(
   /** @type {I18n} */ i,
   /** @type {{ state?: unknown }} */ e,
-  /** @type {import('./docs.js').LastRow | Record<string, any> | undefined} */ row,
+  /** @type {import('./docs.js').LastRow | Record<string, any> | null | undefined} */ row,
+  /** @type {unknown} */ step = null,
 ) {
   const r = obj(row);
-  const stage = stageOf(e, r);
+  const stage = stageOf(e, r, step);
   if (stage === 'none') return '';
   return html`<span class="phase ph-${stage}" data-phase="${stage}" title="${lastRowText(i, r)}">${i.t('stage.' + stage)}</span>`;
 }
@@ -115,10 +125,11 @@ export function phaseBadge(
 export function phaseMeta(
   /** @type {I18n} */ i,
   /** @type {{ state?: unknown }} */ e,
-  /** @type {import('./docs.js').LastRow | Record<string, any> | undefined} */ row,
+  /** @type {import('./docs.js').LastRow | Record<string, any> | null | undefined} */ row,
+  /** @type {unknown} */ step = null,
 ) {
   const r = obj(row);
-  if (e.state !== 'running' || stageOf(e, r) === 'none') return '';
+  if (e.state !== 'running' || stageOf(e, r, step) === 'none') return '';
   const parts = [];
   if (typeof r.attempt === 'number') parts.push(i.t('ui.attempt', { n: r.attempt }));
   if (r.kind === 'end' && r.result && r.result !== 'ok') parts.push(i.label('result', r.result));
@@ -136,8 +147,21 @@ export function stateBadge(/** @type {I18n} */ i, /** @type {Partial<import('./d
 }
 
 /** The card's badge: the phase while it runs (when the journal has one), else the state. */
-export const cardBadge = (/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e, /** @type {any} */ row) =>
-  (e.state === 'running' && phaseBadge(i, e, row)) || stateBadge(i, e);
+export const cardBadge = (
+  /** @type {I18n} */ i,
+  /** @type {Partial<import('./docs.js').StatusEntry>} */ e,
+  /** @type {any} */ row,
+  /** @type {unknown} */ step = null,
+) => (e.state === 'running' && phaseBadge(i, e, row, step)) || stateBadge(i, e);
+
+/** Characters a title is drawn without: controls and the invisible ones that reorder or hide text (orq does not clean them). */
+// eslint-disable-next-line no-control-regex
+const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+/** An item's title (orq item 098), ready to draw; '' when orq gave none, null or empty. */
+export const titleOf = (/** @type {Record<string, any> | null | undefined} */ it) => {
+  const t = obj(it).title;
+  return typeof t === 'string' ? t.replace(HIDDEN, '').trim() : '';
+};
 
 /** An item's areas (orq writes them joined by commas) as chips that wrap. */
 export const areaChips = (/** @type {unknown} */ areas) =>

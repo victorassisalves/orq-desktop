@@ -3,7 +3,7 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta } from '../ui.js';
+import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -32,9 +32,11 @@ export function render(c) {
           role="button"
           aria-haspopup="dialog"
         >
-          <span class="muted small">${n + 1}</span><span class="mono small nowrap grow">${e.project} ${e.item}</span>${
+          <span class="muted small">${n + 1}</span
+          ><span class="mono small nowrap">${e.project} ${e.item}</span
+          >${titleOf(it) ? html`<span class="ttl grow" title="${titleOf(it)}" data-title>${titleOf(it)}</span>` : html`<span class="grow"></span>`}${
             e.reason && e.reason !== 'not_in_now' ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
-          }${cardBadge(i, e, it.last_row)}${phaseMeta(i, e, it.last_row)}
+          }${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${i.t('roadmap.none')}</p>`}
     </section>`;

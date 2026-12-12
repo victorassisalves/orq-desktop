@@ -2,7 +2,7 @@
 
 App desktop do orq (Tauri 2): **lê e responde pendências**. Todas as telas vêm de três documentos, e a única escrita é responder uma pendência (`orq answer`):
 
-- `orq status <fila> --json` (orq-status v1): **Quadro**, **Roadmap**, **Projetos**
+- `orq status <fila> --json` (orq-status v1): **Quadro**, **Roadmap**, **Projetos**. Do orq item 098 (contrato congelado, ainda fora do main do orq), cada item de `projects[].items[]` ganha `title` (o título do arquivo do item, ou `null`) e `step` (`red`, `draft`, `green`, `fix`, `pr`, `merge_wait` ou `null`, enquanto o `orq run --queue` segura o lock do item). O app funciona com e sem as duas chaves: o título aparece no card (cortado, inteiro na dica) e no painel, desenhado sem caracteres de controle nem invisíveis; num item rodando, um `step` conhecido decide o subgrupo e o selo (`merge_wait` é o subgrupo "Esperando merge"), e um `step` ausente, nulo ou desconhecido deixa a dedução pela `last_row`. O tempo e a tentativa vêm sempre da `last_row`, e o `step` só conta numa entrada `running` (quem diz que o item está vivo é o estado). O app não lê arquivo de item nem nada em `<fila>.orq/`.
 - `orq pending <fila> --json` (orq-pending v1): **Precisa de você**
 - `orq report <projeto> --json` (orq-report v1), um por projeto da fila: **Uso e custo**, **Agentes e modelos**; e, junto com o status, **Vagas, PR e CI** e **Gargalos**
 
@@ -117,6 +117,7 @@ Roda, em ordem: os testes do front (`node --test`), ESLint, Prettier, `tsc` estr
 O que os testes cobrem:
 
 - `tests/contract.test.js`: envelope e tipos dos três documentos, campo a campo pelos campos que `SHAPES` (em `src/js/contract.js`) lista, conferidos contra o código que gera o JSON no orq; um tipo errado é documento fora do contrato, nunca tela vazia, ações e respostas, colunas, mapas sem protótipo.
+- `tests/status-098.test.js`: as chaves `title` e `step` do orq item 098 com a fixture escrita à mão `fixtures/status-098-keys.json` (a `status-real.json` com as duas chaves) e sem elas (`status-real.json`): os dois no contrato, título vazio, nulo e ausente, título com marcação e caracteres de controle, cada `step` no subgrupo e no selo, `step` nulo e desconhecido (inclusive `ci` e `merge`, que o 098 deixou de fora), `step` numa entrada que não roda, nos dois idiomas, no Quadro, no Roadmap e no painel.
 - `tests/detail.test.js`: no `app.js` de verdade, o card enxuto (sem áreas, lista nem texto cru) e o painel aberto por clique e por Enter, com os campos, fechado por Esc e pelo botão, com o foco de volta no card, nos dois idiomas, também a partir do Roadmap.
 - `tests/board-phase.test.js` e `tests/board-now.test.js`: a fase de cada item rodando (os seis casos, só o Rodando dividido), o selo com tentativa e tempo, as áreas em etiquetas, as regras de CSS que mantêm o texto no card e o quadro rolando em vez de cortado; o Quadro só com o Now, a linha que conta Next e Later e abre o Roadmap, e o Roadmap em Now, Next e Later com o selo de execução, tudo nos dois idiomas e com o filtro de projeto.
 - `tests/screens.test.js`: as oito telas sobre as fixtures reais nos dois idiomas; chaves desconhecidas não mudam nada; "lendo" em vez de zero; dois projetos; escape do texto do orq; a recusa nos dois formatos (três linhas e `orq-error`, com a frase do código, a dica, quem recusou e um código desconhecido lido como `refused`).

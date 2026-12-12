@@ -46,7 +46,7 @@ function runningStatus() {
 }
 
 test('stageOf: the six cases, and only a running entry is ever in PR and CI', () => {
-  assert.deepEqual(STAGES, ['spec', 'red', 'green', 'fix', 'pr', 'none']);
+  assert.deepEqual(STAGES, ['spec', 'red', 'green', 'fix', 'pr', 'merge_wait', 'none']);
   for (const [id, row] of ROWS) assert.equal(stageOf({ state: 'running' }, row), id === 'green-failed' ? 'green' : id, id);
   assert.equal(stageOf({ state: 'running' }, { phase: 'green', kind: 'end', result: 'ok' }), 'pr');
   assert.equal(stageOf({ state: 'running' }, {}), 'none', 'a row with no phase');
@@ -63,8 +63,13 @@ test('board: Running is split by stage, in order, with a header and a count, in 
     const h = str(SCREENS.board.render(ctx({ status: s, i })));
     const col = h.slice(h.indexOf('data-col="running"'), h.indexOf('</section>\n          </div>', h.indexOf('data-col="running"')) + 1 || undefined);
     const order = [...col.matchAll(/data-stage="([a-z]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(order, STAGES, 'every stage with a card, in order');
-    for (const [k, stage] of STAGES.entries()) {
+    // merge_wait comes only from orq's step (item 098), which this document has not.
+    assert.deepEqual(
+      order,
+      STAGES.filter((s) => s !== 'merge_wait'),
+      'every stage with a card, in order',
+    );
+    for (const [k, stage] of STAGES.filter((s) => s !== 'merge_wait').entries()) {
       const head = new RegExp(
         'data-stage="' + stage + '"[^>]*>\\s*<header><span>' + names[k] + '</span><span class="n">' + (stage === 'green' ? 2 : 1) + '</span>',
       );

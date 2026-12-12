@@ -3,8 +3,8 @@
 // card itself stays short (id, a badge, the reason); the panel opens on a click or Enter and
 // closes on Esc or its button (app.js keeps which one is open: Ctx.detail).
 import { html } from '../html.js';
-import { arr, obj } from '../contract.js';
-import { itemOf, entryTitle, gapList, lastRowText, areaChips } from '../ui.js';
+import { arr, obj, CODES } from '../contract.js';
+import { itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 /** @typedef {import('../ui.js').I18n} I18n */
@@ -65,7 +65,9 @@ export function detailPanel(c) {
       <button class="btn sm" data-act="detail-close" aria-label="${i.t('detail.close')}">${i.t('detail.close')}</button>
     </div>
     <dl class="dlist">
-      ${row('state', 'detail.state', entryTitle(i, e))} ${row('list', 'detail.list', i.label('list', e.list))}
+      ${row('title', 'detail.title', titleOf(it) || none)} ${row('state', 'detail.state', entryTitle(i, e))}
+      ${typeof it.step === 'string' && /** @type {readonly string[]} */ (CODES.step).includes(it.step) ? row('step', 'detail.step', i.label('step', it.step)) : ''}
+      ${row('list', 'detail.list', i.label('list', e.list))}
       ${e.answer ? row('answer', 'detail.answer', i.t('board.answer', { choice: i.label('choice', e.answer) })) : ''}
       ${row('row', 'detail.row', html`<span title="${lastRowText(i, it.last_row)}">${rowLine(i, it.last_row)}</span>`)}
       ${row('areas', 'detail.areas', it.areas ? html`<span class="chips">${areaChips(it.areas)}</span>` : none)}

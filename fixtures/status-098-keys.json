@@ -1,0 +1,271 @@
+{
+  "entries": [
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "068",
+      "list": "now",
+      "phase": null,
+      "project": "orq",
+      "reason": null,
+      "start": null,
+      "state": "done",
+      "text": "done"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "069",
+      "list": "now",
+      "phase": null,
+      "project": "orq",
+      "reason": null,
+      "start": null,
+      "state": "done",
+      "text": "done"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "071",
+      "list": "now",
+      "phase": null,
+      "project": "orq",
+      "reason": null,
+      "start": null,
+      "state": "done",
+      "text": "done"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "070",
+      "list": "now",
+      "phase": null,
+      "project": "orq",
+      "reason": null,
+      "start": null,
+      "state": "running",
+      "text": "running (pid 74740)"
+    }
+  ],
+  "file": "/Users/me/queues/queue.toml",
+  "item_locks_error": null,
+  "limits": {
+    "runners": {
+      "allowed": 1,
+      "used": 0
+    },
+    "sessions": {
+      "allowed": 2,
+      "used": 1
+    },
+    "wip": {
+      "allowed": 2,
+      "used": 1
+    }
+  },
+  "projects": [
+    {
+      "card_gate": false,
+      "in_progress": [
+        "070"
+      ],
+      "items": [
+        {
+          "areas": "agent,cli,journal,queue,slots",
+          "branches": [
+            "item/068-symlinked-writes"
+          ],
+          "card": {
+            "complete": true,
+            "criteria": 17,
+            "gaps": [],
+            "text": ""
+          },
+          "held_areas": "agent,cli,journal,queue,slots",
+          "id": "068",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "agent,cli,journal,queue,slots",
+            "held": false,
+            "path": "/Users/me/queues/queue.toml.orq/items/orq-068.lock",
+            "pid": 95092,
+            "since": "2026-12-11T22:44:52.451Z"
+          },
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-11T23:27:34.897Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "fix",
+            "result": "ok"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "step": null,
+          "title": "Writes through a symlinked queue folder are refused",
+          "worktree": null
+        },
+        {
+          "areas": "cli,journal,pending,queue,status",
+          "branches": [
+            "item/069-answers"
+          ],
+          "card": {
+            "complete": true,
+            "criteria": 19,
+            "gaps": [],
+            "text": ""
+          },
+          "held_areas": null,
+          "id": "069",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "cli,journal,pending,queue,status",
+            "held": false,
+            "path": "/Users/me/queues/queue.toml.orq/items/orq-069.lock",
+            "pid": 63922,
+            "since": "2026-12-12T01:13:52.624Z"
+          },
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-12T00:13:43.695Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "fix",
+            "result": "ok"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "step": null,
+          "title": "orq pending gives each entry the answers it takes",
+          "worktree": null
+        },
+        {
+          "areas": "cli,notify,pending,queue",
+          "branches": [
+            "item/070-pending-notices"
+          ],
+          "card": {
+            "complete": true,
+            "criteria": 12,
+            "gaps": [],
+            "text": ""
+          },
+          "held_areas": "cli,notify,pending,queue",
+          "id": "070",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "cli,notify,pending,queue",
+            "held": true,
+            "path": "/Users/me/queues/queue.toml.orq/items/orq-070.lock",
+            "pid": 74740,
+            "since": "2026-12-12T01:33:30.374Z"
+          },
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-12T01:41:51.945Z",
+            "attempt": 1,
+            "kind": "start",
+            "phase": "green",
+            "result": null
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "step": "green",
+          "title": "orq queue --notify runs a program when an entry needs a person",
+          "worktree": "/Users/me/projects/shipcraft-orchestrator.orq/item-070"
+        },
+        {
+          "areas": "cli,slots",
+          "branches": [
+            "item/071-item-lock-since"
+          ],
+          "card": {
+            "complete": true,
+            "criteria": 4,
+            "gaps": [],
+            "text": ""
+          },
+          "held_areas": "cli,slots",
+          "id": "071",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "cli,slots",
+            "held": false,
+            "path": "/Users/me/queues/queue.toml.orq/items/orq-071.lock",
+            "pid": 64909,
+            "since": "2026-12-12T01:14:17.012Z"
+          },
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-12T01:22:15.632Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "green",
+            "result": "ok"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "step": null,
+          "title": "",
+          "worktree": null
+        }
+      ],
+      "name": "orq",
+      "path": "/Users/me/projects/shipcraft-orchestrator",
+      "problem": null,
+      "stale_base": "current",
+      "stale_base_behind": 0,
+      "stale_base_detail": null,
+      "wip": {
+        "allowed": 2,
+        "used": 1
+      }
+    }
+  ],
+  "schema": "orq-status",
+  "slots": {
+    "runners": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "/Users/me/queues/queue.toml.orq/runner-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ],
+    "sessions": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "/Users/me/queues/queue.toml.orq/session-1.lock",
+        "pid": 74740,
+        "session_dir": "/Users/me/projects/shipcraft-orchestrator/.git/worktrees/item-070",
+        "state": "held"
+      },
+      {
+        "alive": null,
+        "detail": null,
+        "index": 2,
+        "path": "/Users/me/queues/queue.toml.orq/session-2.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ]
+  },
+  "version": 1
+}
