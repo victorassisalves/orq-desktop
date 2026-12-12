@@ -76,6 +76,10 @@
     "detail": "d"
   },
   {
+    "kind": "wait_failed",
+    "detail": "d"
+  },
+  {
     "kind": "uncertain",
     "reason": "timeout",
     "detail": "d"

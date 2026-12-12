@@ -12,7 +12,7 @@ import { arr, obj } from './contract.js';
  * @typedef {{
  *   queue: string,
  *   ask: { id: string, choice: string, phase: 'confirm' | 'busy' } | null,
- *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', unusableTried: boolean } | null,
+ *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', reading: boolean, before: unknown, unusableTried: boolean } | null,
  *   locked?: boolean,
  * }} AnswerState
  */

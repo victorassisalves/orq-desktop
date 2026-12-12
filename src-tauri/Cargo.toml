@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
 license = "UNLICENSED"
-description = "orq desktop app, read only"
+description = "orq desktop app: reads the queue and answers pending entries"
 
 [lib]
 name = "orq_desktop_lib"

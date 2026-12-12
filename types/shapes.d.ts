@@ -49,6 +49,7 @@ export type Outcome =
   | { kind: 'timeout'; after_ms: number }
   | { kind: 'not_found'; detail: string }
   | { kind: 'spawn_failed'; detail: string }
+  | { kind: 'wait_failed'; detail: string }
   | { kind: 'bad_json'; detail: string }
   | { kind: 'too_large'; limit_bytes: number }
   | { kind: 'output_held'; exit: number | null; stuck: string[]; after_ms: number }

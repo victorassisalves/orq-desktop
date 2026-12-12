@@ -146,7 +146,9 @@ async fn orq_answer(
         })
     })
     .await
-    .unwrap_or_else(|err| Outcome::SpawnFailed {
+    .unwrap_or_else(|err| Outcome::Uncertain {
+        // The blocking task failed or was cancelled: orq may have run.
+        reason: "join_failed".into(),
         detail: err.to_string(),
     });
     commands::log_call(

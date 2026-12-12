@@ -163,3 +163,16 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .toast{background:rgba(40,40,44,.92);color:#fff;border-radius:22px;padding:9px 18px;box-shadow:var(--shadow-lg);font-weight:500}
 pre{background:var(--surface2);border-radius:9px;padding:12px 14px;overflow:auto;font-size:11.5px;margin:10px 0;font-family:ui-monospace,"SF Mono",Menlo,monospace;line-height:1.55}
 ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
+
+/* Read by screen readers, not shown: the announcement of an answer's result. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

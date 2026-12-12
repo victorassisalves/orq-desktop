@@ -152,15 +152,18 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
     let out = runner(&launcher, sub, &argv, &ctx.child_path, sub.deadline());
     if let (Sub::Pending, Outcome::Ok { doc, .. }) = (sub, &out) {
         // Bound to the queue file orq printed (`file`, canonical), which the answer runs on.
+        // A good read that cannot be bound (no `file`, a path that cannot be normalized)
+        // clears the old snapshot: an answer is never checked against an older read.
         let file = doc["file"].as_str().map(str::to_string);
-        if let (Some(asked), Some(file), Ok(mut slot)) =
-            (normalize(&path), file, state.last_pending.lock())
-        {
-            *slot = Some(PendingSnapshot {
-                asked,
-                file,
-                doc: doc.clone(),
-            });
+        if let Ok(mut slot) = state.last_pending.lock() {
+            *slot = match (normalize(&path), file) {
+                (Some(asked), Some(file)) => Some(PendingSnapshot {
+                    asked,
+                    file,
+                    doc: doc.clone(),
+                }),
+                _ => None,
+            };
         }
     }
     if let (Sub::Status, Outcome::Ok { doc, .. }) = (sub, &out) {
@@ -308,20 +311,43 @@ pub fn check_ack(doc: &Value, file: &str, id: &str, choice: &str) -> Result<(), 
             ));
         }
     }
-    if !a["at"].as_str().is_some_and(|t| !t.is_empty()) {
-        return Err("orq-answer answer.at is not a time".into());
+    if !a["at"].as_str().is_some_and(is_orq_time) {
+        return Err(format!(
+            "orq-answer answer.at is {:?}, not a time of the form 2026-01-05T10:00:00.000Z",
+            a["at"]
+        ));
     }
     Ok(())
 }
 
-/// Whether orq certainly wrote nothing: it refused, it was not started, or the app stopped
-/// the call before it. Anything else that is not a checked success may have written.
+/// orq's time form (item 082's frozen interface): `YYYY-MM-DDTHH:MM:SS.mmmZ`, digits where the
+/// form has them. Only the form is checked, not that the date exists.
+fn is_orq_time(t: &str) -> bool {
+    const FORM: &[u8] = b"dddd-dd-ddTdd:dd:dd.dddZ";
+    t.len() == FORM.len()
+        && t.bytes().zip(FORM).all(|(c, f)| {
+            if *f == b'd' {
+                c.is_ascii_digit()
+            } else {
+                c == *f
+            }
+        })
+}
+
+/// Whether orq certainly wrote nothing: it refused with its document, it was never started,
+/// or the app stopped the call before it. Anything else that is not a checked success may have written.
 fn wrote_nothing(out: &Outcome) -> bool {
     matches!(
         out,
-        Outcome::Refused { .. }
-            | Outcome::Usage { .. }
-            | Outcome::NotFound { .. }
+        // A refusal only with orq's document (classify turns an exit 1 or 2 without one into
+        // Uncertain for the write): orq refused before writing.
+        Outcome::Refused {
+            refusal: Some(_),
+            ..
+        } | Outcome::Usage {
+            refusal: Some(_),
+            ..
+        } | Outcome::NotFound { .. }
             | Outcome::SpawnFailed { .. }
             | Outcome::Busy
             | Outcome::InvalidRequest { .. }
@@ -373,12 +399,10 @@ pub fn answer(
     let Some(snap) = taken else {
         return not_offered(id, choice, NotOffered::NoPending);
     };
+    // The slot is held, so no read can store a snapshot meanwhile: putting it back is safe.
     let put_back = |snap: PendingSnapshot| {
         if let Ok(mut s) = state.last_pending.lock() {
-            // A read that came in meanwhile is newer: keep it.
-            if s.is_none() {
-                *s = Some(snap);
-            }
+            *s = Some(snap);
         }
     };
     if let Err(why) = offered(&snap, &queue, id, choice) {
@@ -457,6 +481,7 @@ pub fn summary(out: &Outcome) -> String {
         Outcome::BadJson { detail } => format!("bad_json: {detail}"),
         Outcome::Busy => "busy".into(),
         Outcome::InvalidRequest { detail } => format!("invalid_request: {detail}"),
+        Outcome::WaitFailed { detail } => format!("wait_failed: {detail}"),
         Outcome::Uncertain { reason, detail } => format!("uncertain ({reason}): {detail}"),
     }
 }
@@ -593,6 +618,18 @@ mod tests {
     fn ack(file: &str, id: &str, choice: &str) -> Value {
         json!({"schema": "orq-answer", "version": 1, "file": file, "text": "orq: answered",
                "answer": {"id": id, "choice": choice, "at": "2026-12-12T04:31:07.768Z", "at_row": "2026-01-05T10:05:00.000Z"}})
+    }
+
+    /// orq's own refusal, with its document (fixtures/answer/answer-unknown-id.json).
+    fn orq_refused() -> Outcome {
+        let p =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/answer/answer-unknown-id.json");
+        let (refusal, text) =
+            orq::parse_error_doc(std::fs::read_to_string(p).unwrap().as_bytes()).unwrap();
+        Outcome::Refused {
+            refusal: Some(refusal),
+            text,
+        }
     }
 
     fn not_offered_reason(o: &Outcome) -> Option<String> {
@@ -848,51 +885,247 @@ mod tests {
         }
     }
 
+    /// The slot is taken before the snapshot is checked, and the snapshot is out of the state
+    /// while orq runs: a second answer during the run finds the slot held (Busy), and after it
+    /// finds no snapshot. With the check before the slot, the snapshot would still be there
+    /// during the run, so a call that checked then could run orq a second time.
     #[test]
-    fn two_answers_at_once_run_orq_once() {
+    fn a_second_answer_during_the_run_is_busy_and_after_it_finds_no_pending() {
         let (state, c) = (AppState::default(), ctx());
         let q = abs("/fixture/queues/q.toml");
         read_pending(&state, &c, &q, pending_fixture());
-        let runs = std::sync::atomic::AtomicUsize::new(0);
-        let gate = std::sync::Barrier::new(2);
-        let results: Vec<Outcome> = std::thread::scope(|sc| {
-            let hs: Vec<_> = (0..2)
-                .map(|_| {
-                    sc.spawn(|| {
-                        gate.wait();
-                        answer(
-                            &state,
-                            &c,
-                            &q,
-                            ID,
-                            "hold",
-                            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
-                                runs.fetch_add(1, Ordering::SeqCst);
-                                std::thread::sleep(Duration::from_millis(50));
-                                Outcome::Ok {
-                                    doc: ack("/fixture/queues/q.toml", ID, "hold"),
-                                    ms: 1,
-                                }
-                            },
-                        )
-                    })
-                })
-                .collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        assert_eq!(runs.load(Ordering::SeqCst), 1, "{results:?}");
-        assert_eq!(
-            results
-                .iter()
-                .filter(|o| matches!(o, Outcome::Ok { .. }))
-                .count(),
-            1
+        let runs = RefCell::new(0);
+        let inner: RefCell<Option<Outcome>> = RefCell::new(None);
+        let first = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+                *runs.borrow_mut() += 1;
+                assert!(
+                    state.last_pending.lock().unwrap().is_none(),
+                    "the snapshot is out while orq runs"
+                );
+                let nested = answer(
+                    &state,
+                    &c,
+                    &q,
+                    ID,
+                    "hold",
+                    &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+                        *runs.borrow_mut() += 1;
+                        Outcome::Busy
+                    },
+                );
+                *inner.borrow_mut() = Some(nested);
+                Outcome::Ok {
+                    doc: ack("/fixture/queues/q.toml", ID, "hold"),
+                    ms: 1,
+                }
+            },
         );
+        assert!(matches!(first, Outcome::Ok { .. }), "{first:?}");
         assert!(
-            results.iter().any(|o| matches!(o, Outcome::Busy)
-                || not_offered_reason(o).as_deref() == Some("no_pending")),
-            "{results:?}"
+            matches!(inner.borrow().as_ref(), Some(Outcome::Busy)),
+            "{:?}",
+            inner.borrow()
         );
+        let after = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+                *runs.borrow_mut() += 1;
+                Outcome::Busy
+            },
+        );
+        assert_eq!(not_offered_reason(&after).as_deref(), Some("no_pending"));
+        assert_eq!(*runs.borrow(), 1);
+    }
+
+    /// Every outcome of the write: orq certainly wrote nothing (the pending goes back, so a
+    /// second answer runs), or it may have (uncertain, the pending is spent).
+    #[test]
+    fn each_outcome_gives_the_pending_back_or_reads_as_uncertain() {
+        let q = abs("/fixture/queues/q.toml");
+        let usage = {
+            let p =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/answer/answer-usage.json");
+            let (refusal, text) =
+                orq::parse_error_doc(std::fs::read_to_string(p).unwrap().as_bytes()).unwrap();
+            Outcome::Usage {
+                refusal: Some(refusal),
+                text,
+            }
+        };
+        let back: Vec<Outcome> = vec![
+            orq_refused(),
+            usage,
+            Outcome::NotFound { detail: "d".into() },
+            Outcome::SpawnFailed { detail: "d".into() },
+            Outcome::Busy,
+            Outcome::InvalidRequest { detail: "d".into() },
+        ];
+        for o in back {
+            let (state, c) = (AppState::default(), ctx());
+            read_pending(&state, &c, &q, pending_fixture());
+            let kind = o.kind();
+            let cell = RefCell::new(Some(o));
+            let got = answer(
+                &state,
+                &c,
+                &q,
+                ID,
+                "hold",
+                &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+                    cell.borrow_mut().take().unwrap()
+                },
+            );
+            assert_eq!(got.kind(), kind);
+            let again = answer(
+                &state,
+                &c,
+                &q,
+                ID,
+                "hold",
+                &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Ok {
+                    doc: ack("/fixture/queues/q.toml", ID, "hold"),
+                    ms: 1,
+                },
+            );
+            assert!(
+                matches!(again, Outcome::Ok { .. }),
+                "{kind}: the pending was not given back: {again:?}"
+            );
+        }
+        let uncertain: Vec<(Outcome, &str)> = vec![
+            (Outcome::TooLarge { limit_bytes: 1 }, "too_large"),
+            (
+                Outcome::OutputHeld {
+                    exit: Some(0),
+                    stuck: vec!["stdout"],
+                    after_ms: 1,
+                },
+                "output_held",
+            ),
+            (
+                Outcome::Failed {
+                    exit: Some(101),
+                    stderr: "panic".into(),
+                },
+                "failed",
+            ),
+            (
+                Outcome::Failed {
+                    exit: Some(3),
+                    stderr: String::new(),
+                },
+                "failed",
+            ),
+            (Outcome::WaitFailed { detail: "d".into() }, "wait_failed"),
+            (
+                Outcome::Refused {
+                    refusal: None,
+                    text: "x".into(),
+                },
+                "refused",
+            ),
+        ];
+        for (o, reason) in uncertain {
+            let (state, c) = (AppState::default(), ctx());
+            read_pending(&state, &c, &q, pending_fixture());
+            let cell = RefCell::new(Some(o));
+            let got = answer(
+                &state,
+                &c,
+                &q,
+                ID,
+                "hold",
+                &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+                    cell.borrow_mut().take().unwrap()
+                },
+            );
+            match &got {
+                Outcome::Uncertain { reason: r, .. } => assert_eq!(r, reason),
+                o => panic!("{reason}: {o:?}"),
+            }
+            let again = answer(
+                &state,
+                &c,
+                &q,
+                ID,
+                "hold",
+                &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
+            );
+            assert_eq!(
+                not_offered_reason(&again).as_deref(),
+                Some("no_pending"),
+                "{reason}"
+            );
+        }
+    }
+
+    /// orq runs on the queue file the pending printed, which differs from the path as asked
+    /// (a symlink, /tmp and /private/tmp); a pending that cannot be bound clears the snapshot.
+    #[test]
+    fn the_answer_runs_on_the_printed_file_and_an_unbound_pending_clears_the_snapshot() {
+        let (state, c) = (AppState::default(), ctx());
+        let q = abs("/fixture/queues/q.toml");
+        let mut doc = pending_fixture();
+        doc["file"] = json!("/canonical/q.toml");
+        read_pending(&state, &c, &q, doc);
+        let argv = RefCell::new(vec![]);
+        let o = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, _: Sub, a: &[String], _: &OsStr, _: Duration| {
+                *argv.borrow_mut() = a.to_vec();
+                Outcome::Ok {
+                    doc: ack("/canonical/q.toml", ID, "hold"),
+                    ms: 1,
+                }
+            },
+        );
+        assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+        assert_eq!(argv.borrow()[1], "/canonical/q.toml");
+        // A good read with no `file` (or a path that cannot be normalized) clears the old one.
+        read_pending(&state, &c, &q, pending_fixture());
+        let mut no_file = pending_fixture();
+        no_file.as_object_mut().unwrap().remove("file");
+        read_pending(&state, &c, &q, no_file);
+        let o = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
+        );
+        assert_eq!(not_offered_reason(&o).as_deref(), Some("no_pending"));
+    }
+
+    #[test]
+    fn answer_at_must_have_orq_time_form() {
+        assert!(is_orq_time("2026-12-12T04:31:07.768Z"));
+        for bad in [
+            "",
+            "2026-12-12",
+            "2026-12-12T04:31:07Z",
+            "2026-12-12T04:31:07.768+00:00",
+            "x026-12-12T04:31:07.768Z",
+        ] {
+            assert!(!is_orq_time(bad), "{bad}");
+            let mut d = ack("/f", ID, "hold");
+            d["answer"]["at"] = json!(bad);
+            assert!(check_ack(&d, "/f", ID, "hold").is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -966,10 +1199,7 @@ mod tests {
         let ran = RefCell::new(0);
         let refuse = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
             *ran.borrow_mut() += 1;
-            Outcome::Refused {
-                refusal: None,
-                text: "orq refused: x".into(),
-            }
+            orq_refused()
         };
         assert!(matches!(
             answer(&state, &c, &q, ID, "hold", &refuse),
@@ -978,7 +1208,10 @@ mod tests {
         // orq refused: the pending is kept, so the person can try again after a fresh read.
         assert!(matches!(
             answer(&state, &c, &q, ID, "hold", &refuse),
-            Outcome::Refused { refusal: None, .. }
+            Outcome::Refused {
+                refusal: Some(_),
+                ..
+            }
         ));
         assert_eq!(*ran.borrow(), 2);
         for (id, choice) in [

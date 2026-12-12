@@ -1,7 +1,9 @@
-//! Closed executor for `orq`: only `status`, `pending` and `report`, always with `--json`,
-//! no shell, with a deadline per call, and the result classified for the front.
+//! Closed executor for `orq`: the reads `status`, `pending` and `report`, and the one write,
+//! `answer` (which commands::answer alone builds), always with `--json`, no shell, with a
+//! deadline per call, and the result classified for the front.
 //!
-//! Nothing here writes a file or runs any program other than the resolved `orq` binary.
+//! Nothing here writes a file or runs any program other than the resolved `orq` binary; the
+//! write is orq's own (`orq answer` appends to the queue's answers file).
 
 use serde::Serialize;
 use serde_json::Value;
@@ -17,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The only subcommands the app runs. There is no variant for `run`, `queue` or `answer`.
+/// The only subcommands the app runs. There is no variant for `run` or `queue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sub {
     Status,
@@ -202,6 +204,11 @@ pub enum Outcome {
     InvalidRequest {
         detail: String,
     },
+    /// orq was started, but waiting for it failed: it may have run. Unlike `SpawnFailed`
+    /// (orq never started).
+    WaitFailed {
+        detail: String,
+    },
     /// An answer whose result is not known: orq may have written it (it writes before it
     /// prints). `reason` is the kind of what happened (`timeout`, `failed`, `bad_json`,
     /// `too_large`, `output_held`), or `mismatch` when its document does not match the request.
@@ -222,6 +229,7 @@ impl Outcome {
             Outcome::Timeout { .. } => "timeout",
             Outcome::NotFound { .. } => "not_found",
             Outcome::SpawnFailed { .. } => "spawn_failed",
+            Outcome::WaitFailed { .. } => "wait_failed",
             Outcome::BadJson { .. } => "bad_json",
             Outcome::TooLarge { .. } => "too_large",
             Outcome::OutputHeld { .. } => "output_held",
@@ -355,6 +363,13 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
                 refusal: Some(refusal),
                 text,
             },
+            // orq 082 and later always print an orq-error document with exit 1 under --json
+            // (item 082's frozen interface). For the write, an exit 1 without one is outside
+            // that contract: orq may have written, so it is not a refusal.
+            None if sub == Sub::Answer => Outcome::Uncertain {
+                reason: "refused_without_document".into(),
+                detail: fallback_text(stdout, err),
+            },
             None => Outcome::Refused {
                 refusal: parse_refusal(&err),
                 text: fallback_text(stdout, err),
@@ -364,6 +379,10 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
             Some((refusal, text)) => Outcome::Usage {
                 refusal: Some(refusal),
                 text,
+            },
+            None if sub == Sub::Answer => Outcome::Uncertain {
+                reason: "refused_without_document".into(),
+                detail: fallback_text(stdout, err),
             },
             None => Outcome::Usage {
                 refusal: None,
@@ -575,8 +594,9 @@ fn run_counted(
                 group.stop();
                 let _ = group.reap();
                 wait_eof(out, err, Instant::now() + AFTER_STOP_GRACE);
+                // orq was started: it may have run, so this is not "never started".
                 let detail = format!("waiting for orq failed: {e}");
-                return (Outcome::SpawnFailed { detail }, readers.open());
+                return (Outcome::WaitFailed { detail }, readers.open());
             }
         }
     };
@@ -836,6 +856,7 @@ mod tests {
             },
             Outcome::Busy,
             Outcome::InvalidRequest { detail: "d".into() },
+            Outcome::WaitFailed { detail: "d".into() },
             Outcome::Uncertain {
                 reason: "timeout".into(),
                 detail: "d".into(),
@@ -855,6 +876,37 @@ mod tests {
 
     /// The documents the real orq (main with item 082) printed for `orq answer --json`:
     /// fixtures/answer/, from a throwaway queue (scripts/make-answer-queue.sh).
+    /// For the write, an exit 1 or 2 without orq's document is outside item 082's contract:
+    /// uncertain, not a refusal. For a read it stays a refusal (an orq before 082).
+    #[test]
+    fn an_answer_exit_without_a_document_is_uncertain_a_read_stays_refused() {
+        for code in [1, 2] {
+            match classify(
+                Sub::Answer,
+                Some(code),
+                b"",
+                b"orq refused: x\nWhy: y\nNext: z\n",
+                1,
+            ) {
+                Outcome::Uncertain { reason, .. } => assert_eq!(reason, "refused_without_document"),
+                o => panic!("{code}: {o:?}"),
+            }
+        }
+        assert!(matches!(
+            classify(
+                Sub::Status,
+                Some(1),
+                b"",
+                b"orq refused: x\nWhy: y\nNext: z\n",
+                1
+            ),
+            Outcome::Refused {
+                refusal: Some(_),
+                ..
+            }
+        ));
+    }
+
     #[test]
     fn real_answer_documents_read_as_ok_refused_and_usage() {
         let fx = |n: &str| fixture(&format!("answer/{n}.json"));
@@ -1066,7 +1118,7 @@ mod tests {
                 "timeout",
                 "-k",
                 "2",
-                "19",
+                "16",
                 "orq",
                 "status",
                 "/q.toml",

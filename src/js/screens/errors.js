@@ -106,6 +106,7 @@ export const OUTCOME_KEYS = {
   timeout: ['after_ms'],
   not_found: ['detail'],
   spawn_failed: ['detail'],
+  wait_failed: ['detail'],
   bad_json: ['detail'],
   too_large: ['limit_bytes'],
   output_held: ['exit', 'stuck', 'after_ms'],
@@ -119,6 +120,7 @@ function extra(i, out) {
   switch (out.kind) {
     case 'not_found':
     case 'spawn_failed':
+    case 'wait_failed':
     case 'bad_json':
     case 'invalid_request':
       return html`<p class="small mono mt6">${out.detail}</p>`;
@@ -132,7 +134,9 @@ function extra(i, out) {
       return html`${out.stderr ? html`<pre class="small pre" lang="en">${out.stderr}</pre>` : ''}
         <p class="small mt6">${out.exit == null ? i.t('outcome.by_signal') : i.t('outcome.exit', { code: out.exit })}</p>`;
     case 'uncertain':
-      return html`<p class="small mt6">${i.t('outcome.uncertain_detail', { reason: i.label('outcome', out.reason) })}</p>
+      return html`<p class="small mt6" data-uncertain-reason="${String(out.reason)}">
+          ${i.t('outcome.uncertain_detail', { reason: uncertainReason(i, out.reason) })}
+        </p>
         <p class="small mono mt4" lang="en">${out.detail}</p>`;
     default:
       return '';
@@ -154,6 +158,28 @@ function refusalBody(i, r, text, what) {
   }
   return html`${by}${parts(i, r)}${hint}${text ? whole(i, text, what) : ''}`;
 }
+
+/** Why an answer's result is uncertain, by the backend's reason (commands.rs, orq.rs). */
+const UNCERTAIN_REASON = {
+  mismatch: 'uncertain_reason.mismatch',
+  timeout: 'uncertain_reason.timeout',
+  failed: 'uncertain_reason.failed',
+  bad_json: 'uncertain_reason.bad_json',
+  too_large: 'uncertain_reason.too_large',
+  output_held: 'uncertain_reason.output_held',
+  wait_failed: 'uncertain_reason.wait_failed',
+  refused: 'uncertain_reason.refused_without_document',
+  refused_without_document: 'uncertain_reason.refused_without_document',
+  join_failed: 'uncertain_reason.join_failed',
+  ipc_failed: 'uncertain_reason.ipc_failed',
+};
+/** Every reason the backend sends, for the tests. */
+export const UNCERTAIN_REASONS = Object.keys(UNCERTAIN_REASON);
+/** @param {import('../i18n.js').I18n} i @param {unknown} r */
+const uncertainReason = (i, r) => {
+  const k = typeof r === 'string' && Object.hasOwn(UNCERTAIN_REASON, r) ? UNCERTAIN_REASON[/** @type {keyof typeof UNCERTAIN_REASON} */ (r)] : null;
+  return k ? i.t(k) : i.t('uncertain_reason.other', { code: String(r) });
+};
 
 /**
  * The card for a call that gave no document. The backend's value is checked for a `kind`; the

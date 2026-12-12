@@ -341,7 +341,7 @@ mod tests {
                 "timeout".into(),
                 "-k".into(),
                 "2".into(),
-                "89".into(),
+                "86".into(),
                 "/home/me/.cargo/bin/orq".into()
             ]
         );

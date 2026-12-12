@@ -300,6 +300,10 @@ pub enum Launcher {
     },
 }
 
+/// Seconds the Linux `timeout` under WSL starts before the app's deadline: its own `-k 2`
+/// grace, plus 2 s, so orq is gone before the app gives the call slot back.
+pub const WSL_MARGIN_SECS: u64 = 4;
+
 impl Launcher {
     pub fn program(&self) -> &Path {
         match self {
@@ -307,13 +311,16 @@ impl Launcher {
             Launcher::Wsl { wsl, .. } => wsl,
         }
     }
-    /// Arguments before orq's own; `deadline` is the call's, so under WSL orq gets a little
-    /// less, and the app's own stop stays the backstop.
+    /// Arguments before orq's own; `deadline` is the call's. Under WSL the Linux `timeout`
+    /// ends orq, its `-k 2` grace included, before the app's own deadline: TERM at
+    /// `deadline - 4` s, KILL 2 s later, so orq is gone 2 s before the app stops `wsl.exe`
+    /// (which may not reach the Linux process) and frees the call slot. The write never
+    /// outlives the slot.
     pub fn prefix(&self, deadline: Duration) -> Vec<String> {
         match self {
             Launcher::Native(_) => vec![],
             Launcher::Wsl { orq, path, .. } => {
-                let secs = deadline.as_secs().saturating_sub(1).max(1);
+                let secs = deadline.as_secs().saturating_sub(WSL_MARGIN_SECS).max(1);
                 vec![
                     "-e".into(),
                     "env".into(),
@@ -393,7 +400,7 @@ mod tests {
                 "timeout",
                 "-k",
                 "2",
-                "59",
+                "56",
                 "orq"
             ]
         );

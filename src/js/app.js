@@ -5,7 +5,7 @@
 // changes nothing touches no DOM; one that changes a part replaces only that part. main.js
 // builds the app over the real window; tests build it over their own.
 import { html, raw, str } from './html.js';
-import { arr, obj } from './contract.js';
+import { arr, obj, offeredAnswers } from './contract.js';
 import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
@@ -77,6 +77,7 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
  *   reportMs?: number,
  *   fatalMs?: number,
  *   answerBusyMs?: number,
+ *   answerBusyBudgetMs?: number,
  *   unusableWaitMs?: number,
  *   now?: () => number,
  * }} Env
@@ -87,7 +88,9 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
 const ESCAPE = 'Escape';
 const LOG_AGAIN_MS = 10 * 60_000;
 /** How many times a "busy" answer is tried again (a read holds the one call slot). */
-const ANSWER_BUSY_TRIES = 10;
+/** How long an answer waits for the call slot while reads hold it: the longest read (report,
+ * 90 s) and a margin. Spent in answerBusyMs steps, "Answering…" meanwhile. */
+const ANSWER_BUSY_BUDGET_MS = 100_000;
 /** Most notices at once; more new entries than this get one summary notice. */
 const NOTICE_MAX = 3;
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -130,6 +133,7 @@ export function createApp(env) {
   const fatalMs = env.fatalMs ?? 60_000;
   /** Answers: the wait before trying a busy call again, and before the one retry of answers_unusable. */
   const answerBusyMs = env.answerBusyMs ?? 300;
+  const answerBusyTries = Math.max(1, Math.ceil((env.answerBusyBudgetMs ?? ANSWER_BUSY_BUDGET_MS) / answerBusyMs));
   const notices = createNotices();
   /** The pending document last given to notices.js. */
   /** @type {unknown} */
@@ -215,11 +219,12 @@ export function createApp(env) {
       try {
         out = env.invoke ? await env.invoke('orq_answer', { queue: req.queue, id, choice }) : { kind: 'invalid_request', detail: i.t('err.no_backend') };
       } catch (e) {
-        out = { kind: 'spawn_failed', detail: String(e) };
+        // The call to the backend itself failed: orq may have run.
+        out = { kind: 'uncertain', reason: 'ipc_failed', detail: String(e) };
       }
       if (!current()) break;
       const code = out && out.refusal && out.refusal.code;
-      if (out && out.kind === 'busy' && busyTries++ < ANSWER_BUSY_TRIES) {
+      if (out && out.kind === 'busy' && busyTries++ < answerBusyTries) {
         await sleep(answerBusyMs);
         if (!current()) break;
         continue;
@@ -233,7 +238,11 @@ export function createApp(env) {
       break;
     }
     if (!current()) {
-      log('warn', 'orq answer ' + id + ' ' + choice + ' came back after the queue or the answer changed; dropped: ' + String(out && out.kind));
+      log('warn', 'orq answer ' + id + ' ' + choice + ' came back after the queue or the answer changed; dropped: ' + describe(out));
+      // Not shown on the new queue's screen, but a write that did (or may have) happen is said.
+      const kind = out && out.kind;
+      if (kind === 'ok' || kind === 'uncertain')
+        toast(i.t(kind === 'ok' ? 'answer.dropped_ok' : 'answer.dropped_uncertain', { id, choice: i.t(inbox.answerLabel(choice)), queue: req.queue }));
       return;
     }
     UI.ask = null;
@@ -244,22 +253,72 @@ export function createApp(env) {
       UI.lastAnswer = null;
       toast(i.t('answer.done', { id, choice: i.t(inbox.answerLabel(choice)) }));
     } else {
-      UI.lastAnswer = { seq: req.seq, queue: req.queue, id, choice, out, reread: 'reading', unusableTried };
-      log('warn', 'orq answer ' + id + ' ' + choice + ' did not go through: ' + String(out && out.kind));
+      // `before`: the pending shown now; the re-read message is derived from it (rereadOf).
+      UI.lastAnswer = { seq: req.seq, queue: req.queue, id, choice, out, reread: 'reading', reading: true, before: sched.state.pending, unusableTried };
+      log('warn', 'orq answer ' + id + ' ' + choice + ' did not go through: ' + describe(out));
     }
     render();
-    focusAnswerResult(id);
+    focusAfterAnswer(id);
+    const card = document.querySelector('[data-answer-result="' + cssEsc(id) + '"]');
+    if (card) announce(card.textContent || '');
     await sched.refresh();
     if (UI.answerSeq !== req.seq || sched.state.queue !== req.queue) return;
-    const good = !sched.state.err.pending && sched.state.pending !== (UI.answerLock && UI.answerLock.pending);
-    if (UI.lastAnswer && UI.lastAnswer.seq === req.seq) UI.lastAnswer.reread = good ? 'ok' : 'failed';
+    if (UI.lastAnswer && UI.lastAnswer.seq === req.seq) UI.lastAnswer.reading = false;
     render();
+    focusAfterAnswer(id);
   }
 
-  /** Focus after an answer: its result card if there is one, else the entry. @param {string} id */
-  function focusAnswerResult(id) {
-    const el = /** @type {HTMLElement | null} */ (document.querySelector('[data-answer-result="' + cssEsc(id) + '"]'));
-    if (el) el.focus();
+  /** An outcome for the log: its kind, and an uncertain one's reason and detail. @param {any} out */
+  const describe = (out) => String(out && out.kind) + (out && out.kind === 'uncertain' ? ' (' + String(out.reason) + ': ' + String(out.detail) + ')' : '');
+
+  /**
+   * The re-read message, from the real state each time it is drawn: reading while the refresh
+   * after the answer runs; then "read again" only if a good pending read landed after the
+   * answer (a new document, no pending error), else "failed", until a later good read.
+   * @param {NonNullable<typeof UI.lastAnswer>} l
+   * @returns {'reading' | 'ok' | 'failed'}
+   */
+  const rereadOf = (l) => (l.reading ? 'reading' : !sched.state.err.pending && sched.state.pending !== l.before ? 'ok' : 'failed');
+
+  /** Says a text once in the page's #announce region (role=status, outside the redrawn view). @param {string} text */
+  function announce(text) {
+    const el = document.getElementById('announce');
+    if (!el) return;
+    el.textContent = '';
+    el.textContent = text.replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * Focus after an answer, in a set place: its result card if there is one, else the entry's
+   * card, else the view. Never taken from the top bar (the queue field, the language): only
+   * when the focus is nowhere or already in the view. @param {string} id
+   */
+  function focusAfterAnswer(id) {
+    const act = document.activeElement;
+    const view = $('view');
+    if (act && act !== document.body && !view.contains(act)) return;
+    const el = /** @type {HTMLElement | null} */ (
+      document.querySelector('[data-answer-result="' + cssEsc(id) + '"]') || document.querySelector('[data-key="entry-' + cssEsc(id) + '"]')
+    );
+    (el || view).focus();
+  }
+
+  /**
+   * A confirmation for a choice the shown pending no longer offers (the entry left, or its
+   * answers changed in a background read) is closed, and the focus goes to the entry.
+   * @returns {string | null} the id whose confirmation closed
+   */
+  function pruneAsk() {
+    const ask = UI.ask;
+    if (!ask || ask.phase !== 'confirm') return null;
+    const e = arr(obj(/** @type {any} */ (sched.state.pending)).entries)
+      .map(obj)
+      .find((x) => x.id === ask.id);
+    const offered = e ? offeredAnswers(e) : null;
+    if (offered && offered.includes(ask.choice)) return null;
+    log('warn', 'answer ' + ask.id + ' ' + ask.choice + ': no longer offered; the confirmation closed');
+    UI.ask = null;
+    return ask.id;
   }
 
   /** The answer buttons are off while the lock's pending is still the one shown. */
@@ -337,7 +396,12 @@ export function createApp(env) {
   /** @returns {Ctx} */
   function ctx() {
     const v = sched.reportView(UI.project);
-    const answer = { queue: sched.state.queue, ask: UI.ask, last: UI.lastAnswer, locked: answersLocked() };
+    const answer = {
+      queue: sched.state.queue,
+      ask: UI.ask,
+      last: UI.lastAnswer && { ...UI.lastAnswer, reread: rereadOf(UI.lastAnswer) },
+      locked: answersLocked(),
+    };
     return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer };
   }
 
@@ -508,9 +572,12 @@ export function createApp(env) {
 
   function render() {
     try {
+      const closed = pruneAsk();
+      const inDialog = !!(closed && document.activeElement && document.activeElement.closest('[role="dialog"]'));
       renderNav();
       renderTop();
       patch($('view'), viewMarkup());
+      if (closed && (inDialog || document.activeElement === document.body)) focusAfterAnswer(closed);
     } catch (e) {
       log('error', 'render: ' + errText(e));
       forget($('view'));
@@ -595,7 +662,9 @@ export function createApp(env) {
   });
   document.addEventListener('keydown', (ev) => {
     // Escape closes an answer's confirmation, never one being sent.
-    if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm') closeConfirm();
+    // Only from inside the dialog (or with the focus nowhere): Escape in the queue field is the field's.
+    const act = document.activeElement;
+    if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm' && (!act || act === document.body || act.closest('[role="dialog"]'))) closeConfirm();
   });
   document.addEventListener('input', (ev) => {
     const el = /** @type {HTMLInputElement} */ (ev.target);
@@ -674,6 +743,8 @@ export function createApp(env) {
     render,
     sched,
     ui: UI,
+    /** What the confirmation's Confirm button does (tests call it twice in one tick). */
+    answer: sendAnswer,
     /** An uncaught error: a banner over the screen until a later clean cycle, and a log line. */
     fatal(/** @type {unknown} */ e) {
       UI.fatal = errText(e);

@@ -29,7 +29,7 @@ function card(c, pe) {
     ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: i.label('choice', ans.choice), at: i.time(ans.at) })}</div>`
     : '';
   const answers = answerControls(c, pe);
-  return html`<div class="card pend mb8" data-id="${pe.id}" data-action="${action}">
+  return html`<div class="card pend mb8" data-id="${pe.id}" data-action="${action}" data-key="entry-${pe.id}" tabindex="-1">
     <div class="row">
       <b class="mono grow">${pe.id}</b
       ><span class="badge${merge ? ' info' : ''}" title="${i.t('inbox.action_code', { code: pe.action })}">${i.label('action', action)}</span
@@ -104,20 +104,30 @@ function answerControls(c, pe) {
   const label = (/** @type {string} */ ch) => i.t(answerLabel(ch));
   const button = (/** @type {string} */ ch) =>
     ask && ask.phase === 'busy' && ask.choice === ch
-      ? html`<button class="btn sm" disabled aria-busy="true" data-answer="${ch}" data-busy>${i.t('answer.busy')}</button>`
+      ? html`<button class="btn sm" disabled aria-busy="true" data-answer="${ch}" data-key="answer-${id}-${ch}" data-busy>${i.t('answer.busy')}</button>`
       : anyBusy || locked || (ask && ask.phase === 'confirm')
-        ? html`<button class="btn sm" disabled data-answer="${ch}" title="${locked ? i.t('answer.locked') : ''}">${label(ch)}</button>`
-        : html`<button class="btn sm" data-act="answer" data-id="${id}" data-v="${ch}" data-answer="${ch}">${label(ch)}</button>`;
+        ? html`<button class="btn sm" disabled data-answer="${ch}" data-key="answer-${id}-${ch}" title="${locked ? i.t('answer.locked') : ''}">
+            ${label(ch)}
+          </button>`
+        : html`<button class="btn sm" data-act="answer" data-id="${id}" data-v="${ch}" data-answer="${ch}" data-key="answer-${id}-${ch}">${label(ch)}</button>`;
   const file = typeof c.pending.file === 'string' ? c.pending.file : st ? st.queue : '';
   const titleId = 'confirm-' + id;
   const confirm =
     ask && ask.phase === 'confirm'
-      ? html`<div class="card confirm mt6" data-confirm="${ask.choice}" role="dialog" aria-modal="false" aria-labelledby="${titleId}">
-          <p class="small m0" id="${titleId}">${i.t('answer.confirm_lead', { choice: label(ask.choice) })}</p>
+      ? html`<div
+          class="card confirm mt6"
+          data-confirm="${ask.choice}"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="${titleId}"
+          aria-describedby="${titleId}-lead"
+        >
+          <h3 class="m0" id="${titleId}">${i.t('answer.confirm_title')}</h3>
+          <p class="small m0" id="${titleId}-lead">${i.t('answer.confirm_lead', { choice: label(ask.choice) })}</p>
           <code class="mono small break" data-answer-command>${answerCommand(file, id, ask.choice)}</code>
           <div class="row mt6">
-            <button class="btn sm" data-act="answer-cancel">${i.t('answer.cancel')}</button
-            ><button class="btn sm primary" data-act="answer-confirm" data-id="${id}" data-v="${ask.choice}">
+            <button class="btn sm" data-act="answer-cancel" data-key="answer-cancel-${id}">${i.t('answer.cancel')}</button
+            ><button class="btn sm primary" data-act="answer-confirm" data-id="${id}" data-v="${ask.choice}" data-key="answer-confirm-${id}">
               ${i.t('answer.confirm', { choice: label(ask.choice) })}
             </button>
           </div>
@@ -143,9 +153,11 @@ export function lastAnswer(c, last, file) {
   const uncertain = out.kind === 'uncertain' ? html`<p class="small mt6" data-uncertain>${i.t('answer.uncertain')}</p>` : '';
   const reread = html`<p class="small mt6" data-reread="${last.reread}">${i.t(REREAD[last.reread])}</p>`;
   const tried = code === 'answers_unusable' && last.unusableTried ? html`<p class="small mt6" data-tried-again>${i.t('answer.tried_again')}</p>` : '';
-  return html`<div class="mt6" data-answer-result="${last.id}" tabindex="-1" role="alert">
+  // No role="alert" here: a re-render replaces this node and would announce it again; the
+  // app announces the result once, in the page's #announce region.
+  return html`<div class="mt6" data-answer-result="${last.id}" data-key="answer-result-${last.id}" tabindex="-1">
     ${outcomeCard(i, answerCommand(file, last.id, last.choice), last.out)}${uncertain}${tried}${reread}
-    <div class="row mt6"><button class="btn sm" data-act="answer-dismiss">${i.t('answer.dismiss')}</button></div>
+    <div class="row mt6"><button class="btn sm" data-act="answer-dismiss" data-key="answer-dismiss-${last.id}">${i.t('answer.dismiss')}</button></div>
   </div>`;
 }
 

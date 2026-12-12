@@ -274,7 +274,21 @@ export const CODES = /** @type {const} */ ({
   ],
   slotkind: ['runner', 'session'],
   tokens: ['input', 'cache_read', 'cache_write', 'output', 'reasoning'],
-  outcome: ['ok', 'refused', 'usage', 'failed', 'timeout', 'not_found', 'spawn_failed', 'bad_json', 'busy', 'invalid_request', 'too_large', 'output_held'],
+  outcome: [
+    'ok',
+    'refused',
+    'usage',
+    'failed',
+    'timeout',
+    'not_found',
+    'spawn_failed',
+    'wait_failed',
+    'bad_json',
+    'busy',
+    'invalid_request',
+    'too_large',
+    'output_held',
+  ],
 });
 
 /** Pending actions the app knows; an unknown one is read as read_status (orq's item 053). */
