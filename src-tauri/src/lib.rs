@@ -13,6 +13,7 @@ pub mod platform;
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 use tauri::Manager;
+use tauri_plugin_notification::NotificationExt;
 
 use commands::{AppState, Ctx};
 use config::FileConfig;
@@ -71,7 +72,13 @@ struct AppInfo {
     front: &'static str,
     platform: &'static str,
     log_file: Option<String>,
+    /// A notice of a new pending entry was clicked since the last app_info: the front opens
+    /// "Needs you". Read once (taken).
+    notice_clicked: bool,
 }
+
+/// Set when a notice is clicked (the plugin's on_action), taken by the next app_info.
+static NOTICE_CLICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[tauri::command]
 fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> AppInfo {
@@ -91,6 +98,7 @@ fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> Ap
         front: FRONT_HASH,
         platform: std::env::consts::OS,
         log_file: applog::file().map(|p| p.display().to_string()),
+        notice_clicked: NOTICE_CLICKED.swap(false, std::sync::atomic::Ordering::SeqCst),
     }
 }
 
@@ -159,8 +167,20 @@ fn log_front(level: String, message: String) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(Arc::new(AppState::default()))
         .setup(|app| {
+            // A click on a notice brings the window to the front; the front reads app_info
+            // when the window gets the focus and opens "Needs you".
+            let handle = app.handle().clone();
+            let _ = app.notification().on_action(move |_| {
+                NOTICE_CLICKED.store(true, std::sync::atomic::Ordering::SeqCst);
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            });
             if let Ok(dir) = app.path().app_log_dir() {
                 applog::init(&dir);
             }

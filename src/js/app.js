@@ -9,6 +9,7 @@ import { arr, obj } from './contract.js';
 import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
+import { createNotices } from './notices.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
 import * as roadmap from './screens/roadmap.js';
@@ -87,6 +88,8 @@ const ESCAPE = 'Escape';
 const LOG_AGAIN_MS = 10 * 60_000;
 /** How many times a "busy" answer is tried again (a read holds the one call slot). */
 const ANSWER_BUSY_TRIES = 10;
+/** Most notices at once; more new entries than this get one summary notice. */
+const NOTICE_MAX = 3;
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 /** A value for a CSS attribute selector in double quotes. */
 const cssEsc = (/** @type {string} */ s) => s.replace(/["\\]/g, '\\$&');
@@ -117,6 +120,8 @@ export function createApp(env) {
     /** @type {import('./ui.js').AnswerState['last']} */ lastAnswer: null,
     /** Each answer's number: a result for an older one is dropped. */
     answerSeq: 0,
+    /** The system's notice permission as the app learned it: unknown until there is a notice. */
+    /** @type {'unknown' | 'granted' | 'denied'} */ noticePerm: 'unknown',
     /** After an answer that may have reached orq: off until a good pending read of that queue. */
     /** @type {{ queue: string, pending: unknown } | null} */ answerLock: null,
   };
@@ -125,6 +130,10 @@ export function createApp(env) {
   const fatalMs = env.fatalMs ?? 60_000;
   /** Answers: the wait before trying a busy call again, and before the one retry of answers_unusable. */
   const answerBusyMs = env.answerBusyMs ?? 300;
+  const notices = createNotices();
+  /** The pending document last given to notices.js. */
+  /** @type {unknown} */
+  let lastNoticed = null;
   const unusableWaitMs = env.unusableWaitMs ?? 1500;
   /** Catalog keys that are missing go to the log (through `log`, declared below, called later). */
   const i18nOpts = { onMissing: (/** @type {string} */ text) => log('warn', text) };
@@ -157,7 +166,10 @@ export function createApp(env) {
       if (out && (out.kind === 'not_found' || out.kind === 'spawn_failed')) await refreshInfo();
       return out;
     },
-    onChange: () => render(),
+    onChange: () => {
+      render();
+      noticeNew();
+    },
     onBadDoc: (sub, path, problem) => log('warn', 'orq ' + sub + ' ' + path + ' answered ok, but the app refuses the document: ' + problem),
     pollMs: env.pollMs,
     reportMs: env.reportMs,
@@ -167,6 +179,8 @@ export function createApp(env) {
     if (!env.invoke) return;
     try {
       UI.info = await env.invoke('app_info');
+      // A notice was clicked (the backend brought the window to the front): open "Needs you".
+      if (UI.info && UI.info.notice_clicked && UI.view !== 'inbox') go('inbox');
     } catch (e) {
       // The backend did not answer: not the same as "orq not found".
       UI.info = { ...(UI.info || {}), info_error: String(e) };
@@ -271,6 +285,47 @@ export function createApp(env) {
     if (back) back.focus();
   }
 
+  /**
+   * Notices of new pending entries (notices.js decides which). After each good pending read of
+   * the current queue; with notices off, the ids are still learned, so turning them on does
+   * not bring a burst. The system permission is checked, and asked for, the first time there
+   * is something to say; a refusal is shown beside the language and never asked again while
+   * the app runs. At most NOTICE_MAX notices at once; the rest in one more.
+   */
+  function noticeNew() {
+    const doc = sched.state.pending;
+    if (!doc || doc === lastNoticed) return;
+    lastNoticed = doc;
+    const fresh = notices.see(sched.state.queue, doc);
+    if (!fresh.length || !noticesOn() || UI.noticePerm === 'denied' || !env.invoke) return;
+    sendNotices(fresh).catch((e) => log('warn', 'notice failed: ' + String(e)));
+  }
+
+  /** @param {Record<string, any>[]} fresh */
+  async function sendNotices(fresh) {
+    const invoke = /** @type {NonNullable<typeof env.invoke>} */ (env.invoke);
+    if (UI.noticePerm !== 'granted') {
+      const granted = await invoke('plugin:notification|is_permission_granted');
+      const state = granted === true ? 'granted' : granted === false ? 'denied' : await invoke('plugin:notification|request_permission');
+      UI.noticePerm = state === 'granted' ? 'granted' : 'denied';
+      renderTop();
+      if (UI.noticePerm !== 'granted') return;
+    }
+    const title = i.t('notice.title');
+    for (const e of fresh.slice(0, NOTICE_MAX)) {
+      const reason = i.label('reason', e.reason);
+      const body =
+        e.item == null
+          ? i.t('notice.body_project', { project: String(e.project), reason })
+          : i.t('notice.body', { project: String(e.project), item: String(e.item), reason });
+      await invoke('plugin:notification|notify', { options: { title, body } });
+    }
+    if (fresh.length > NOTICE_MAX)
+      await invoke('plugin:notification|notify', { options: { title, body: i.t('notice.more', { n: fresh.length - NOTICE_MAX }) } });
+  }
+
+  const noticesOn = () => env.storage.get('notices') !== 'off';
+
   function toast(/** @type {string} */ msg) {
     const d = document.createElement('div');
     d.className = 'toast';
@@ -355,7 +410,8 @@ export function createApp(env) {
           <select id="lang" class="small" aria-label="${i.t('top.language')}">
             ${LOCALES.map((l) => html`<option value="${l}">${i.t('lang.' + l)}</option>`)}
           </select>
-          <span class="small muted" id="readstate"></span
+          <button class="btn sm" id="noticebtn" data-act="notices" title="${i.t('notice.toggle_tip')}"></button
+          ><span class="small muted" id="noticestate"></span> <span class="small muted" id="readstate"></span
           ><button class="btn icon" id="reloadbtn" data-act="reload" title="${i.t('top.reload')}" aria-label="${i.t('top.reload')}">${ico('reload')}</button>`,
       );
     }
@@ -366,6 +422,10 @@ export function createApp(env) {
     const s = sched.state;
     $('readstate').textContent = s.busy ? i.t('top.reading') : i.t('top.read_at', { at: s.at.status ? i.timeSec(s.at.status) : i.t('top.never') });
     /** @type {HTMLButtonElement} */ ($('reloadbtn')).disabled = s.busy;
+    const nb = $('noticebtn');
+    nb.textContent = i.t(noticesOn() ? 'notice.on' : 'notice.off');
+    nb.setAttribute('aria-pressed', noticesOn() ? 'true' : 'false');
+    $('noticestate').textContent = noticesOn() && UI.noticePerm === 'denied' ? i.t('notice.denied') : '';
   }
 
   function setupProblem() {
@@ -523,6 +583,9 @@ export function createApp(env) {
     } else if (b.dataset.act === 'answer-dismiss') {
       UI.lastAnswer = null;
       render();
+    } else if (b.dataset.act === 'notices') {
+      env.storage.set('notices', noticesOn() ? 'off' : 'on');
+      renderTop();
     } else if (b.dataset.act === 'copy') {
       (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error(i.t('toast.no_clipboard')))).then(
         () => toast(i.t('toast.copied')),

@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: the two read commands, the one write (orq_answer: retry or hold on a pending entry) and the front log line. No core plugin (menu, tray, events, paths) is allowed.",
-  "windows": ["main"],
-  "permissions": ["allow-app-info", "allow-orq-read", "allow-orq-answer", "allow-log-front"]
+  "description": "Main window: the two read commands, the one write (orq_answer: retry or hold on a pending entry), the front log line, and the notice of a new pending entry (notification: notify, and the permission check and request only). No core plugin (menu, tray, events, paths) is allowed.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-app-info",
+    "allow-orq-read",
+    "allow-orq-answer",
+    "allow-log-front",
+    "notification:allow-notify",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission"
+  ]
 }
