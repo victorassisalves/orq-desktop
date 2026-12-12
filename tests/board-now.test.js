@@ -71,8 +71,8 @@ test('board: a quiet line counts Next and Later, opens the Roadmap, follows the 
 
 test('roadmap: Now, Next and Later in that order, each card in its list with its execution badge', () => {
   for (const [i, want] of /** @type {const} */ ([
-    [PT, { 'n-run': 'RED · tentativa 1 · há 4 minutos', 'n-can': 'Pode começar', 'n-done': PT.label('state', 'done'), 'x-next': 'Espera' }],
-    [EN, { 'n-run': 'RED · attempt 1 · 4 minutes ago', 'n-can': 'Can start', 'n-done': EN.label('state', 'done'), 'x-next': 'Waits' }],
+    [PT, { 'n-run': 'RED|tentativa 1 · há 4 min.', 'n-can': 'Pode começar', 'n-done': PT.label('state', 'done'), 'x-next': 'Espera' }],
+    [EN, { 'n-run': 'RED|attempt 1 · 4 min. ago', 'n-can': 'Can start', 'n-done': EN.label('state', 'done'), 'x-next': 'Waits' }],
   ])) {
     const h = render(SCREENS.roadmap, { status: status(), i });
     const lanes = [...h.matchAll(/data-lane="([a-z]+)"/g)].map((m) => m[1]);
@@ -86,6 +86,7 @@ test('roadmap: Now, Next and Later in that order, each card in its list with its
       assert.ok(
         card(id)
           .replace(/<[^>]+>/g, '|')
+          .replace(/\s*\|[|\s]*/g, '|')
           .includes(text),
         id + ': ' + text,
       );

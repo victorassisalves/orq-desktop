@@ -79,29 +79,34 @@ test('board: Running is split by stage, in order, with a header and a count, in 
   }
 });
 
-test('board: each card has a coloured phase badge with the attempt and the time since the row', () => {
+test('board: each card has a short coloured phase badge, and the attempt and time on a small line under it', () => {
   const s = runningStatus();
   const pt = str(SCREENS.board.render(ctx({ status: s, i: PT })));
   const en = str(SCREENS.board.render(ctx({ status: s, i: EN })));
+  const card = (/** @type {string} */ h, /** @type {string} */ id) => h.slice(h.indexOf('data-entry="orq/' + id + '"')).split('data-entry=')[1];
   const badge = (/** @type {string} */ h, /** @type {string} */ id) => {
-    const c = h.slice(h.indexOf('data-entry="orq/' + id + '"')).split('data-entry=')[1];
-    const m = c.match(/<span class="phase ph-([a-z]+)" data-phase="[a-z]+"[^>]*>([^<]*)<\/span>/);
+    const m = card(h, id).match(/<span class="phase ph-([a-z]+)" data-phase="[a-z]+"[^>]*>([^<]*)<\/span>/);
     return m ? [m[1], m[2]] : null;
   };
-  assert.deepEqual(badge(pt, 'green'), ['green', 'GREEN · tentativa 1 · há 3 minutos']);
-  assert.deepEqual(badge(en, 'green'), ['green', 'GREEN · attempt 1 · 3 minutes ago']);
-  assert.deepEqual(badge(pt, 'green-failed'), ['green', 'GREEN · tentativa 2 · ' + PT.label('result', 'failed') + ' · há 5 minutos']);
-  assert.deepEqual(badge(pt, 'pr'), ['pr', 'PR e CI · tentativa 1 · há 1 hora']);
-  assert.deepEqual(badge(en, 'spec'), ['spec', 'Spec · attempt 1 · 2 minutes ago']);
-  // No row: the state badge; and only a running card has the phase (Victor: phase or state).
+  const meta = (/** @type {string} */ h, /** @type {string} */ id) => (card(h, id).match(/data-phase-meta>([^<]*)</) || [])[1] || null;
+  assert.deepEqual(badge(pt, 'green'), ['green', 'GREEN']);
+  assert.equal(meta(pt, 'green'), 'tentativa 1 · há 3 min.');
+  assert.deepEqual(badge(en, 'green'), ['green', 'GREEN']);
+  assert.equal(meta(en, 'green'), 'attempt 1 · 3 min. ago');
+  assert.deepEqual(badge(pt, 'green-failed'), ['green', 'GREEN']);
+  assert.equal(meta(pt, 'green-failed'), 'tentativa 2 · ' + PT.label('result', 'failed') + ' · há 5 min.');
+  assert.deepEqual(badge(pt, 'pr'), ['pr', 'PR e CI']);
+  assert.equal(meta(pt, 'pr'), 'tentativa 1 · há 1 h');
+  assert.deepEqual(badge(en, 'spec'), ['spec', 'Spec']);
+  assert.equal(meta(en, 'spec'), 'attempt 1 · 2 min. ago');
+  // No row: the state badge and no meta line; a done card has its state badge.
   assert.equal(badge(pt, 'none'), null, 'no row, no phase badge');
-  assert.match(pt.slice(pt.indexOf('data-entry="orq/none"')).split('data-entry=')[1], /class="badge info">Rodando</);
+  assert.equal(meta(pt, 'none'), null);
+  assert.match(card(pt, 'none'), /class="badge info">Rodando</);
   assert.equal(badge(pt, 'shipped'), null, 'a done card has its state badge');
-  // The raw "GREEN 1 ok 03:23" line is gone from the card's text; it stays in the badge's
-  // title, for the exact time on hover.
-  const card = pt.slice(pt.indexOf('data-entry="orq/green"')).split('data-entry=')[1];
-  assert.doesNotMatch(card.replace(/title="[^"]*"/g, ''), /GREEN 1/);
-  assert.match(card, /data-phase="green" title="GREEN 1 /);
+  // The raw "GREEN 1 ok 03:23" line stays only in the badge's title, for the exact time.
+  assert.doesNotMatch(card(pt, 'green').replace(/title="[^"]*"/g, ''), /GREEN 1/);
+  assert.match(card(pt, 'green'), /data-phase="green" title="GREEN 1 /);
 });
 
 test('areas are chips that wrap, each with its whole text in title, in the card panel only', () => {

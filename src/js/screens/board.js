@@ -2,7 +2,7 @@
 // Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
-import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge } from '../ui.js';
+import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -32,7 +32,7 @@ function card(c, e) {
   >
     <div class="t"><span class="mono">${e.project} ${e.item}</span></div>
     <div class="m">${cardBadge(i, e, it.last_row)}</div>
-    ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
+    ${phaseMeta(i, e, it.last_row)} ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
   </div>`;
 }
 

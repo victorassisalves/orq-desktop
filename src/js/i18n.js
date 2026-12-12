@@ -56,6 +56,7 @@ export function makeI18n(locale, opts = {}) {
   const dayf = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' });
   const listf = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' });
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'long' });
+  const rtfShort = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'short' });
   const own = (/** @type {object} */ o, /** @type {string} */ k) => Object.prototype.hasOwnProperty.call(o, k);
   const has = (/** @type {string} */ k) => own(cat, k);
   const isNum = (/** @type {unknown} */ n) => typeof n === 'number' && isFinite(n);
@@ -133,15 +134,16 @@ export function makeI18n(locale, opts = {}) {
       const d = date(iso);
       return d ? (today(d) ? timesf : thisYear(d) ? whenf : yearf).format(d) : '';
     },
-    /** How long ago: "há 3 minutos", "2 hours ago"; whole units, never in the future. */
-    ago: (/** @type {unknown} */ iso) => {
+    /** How long ago: "há 3 minutos", "2 hours ago" ("há 3 min.", "2 hr. ago" when short); whole units, never in the future. */
+    ago: (/** @type {unknown} */ iso, short = false) => {
       const d = date(iso);
       if (!d) return '';
+      const f = short ? rtfShort : rtf;
       const s = Math.max(0, Math.floor((now() - d.getTime()) / 1000));
-      if (s < 60) return rtf.format(-s, 'second');
-      if (s < 3600) return rtf.format(-Math.floor(s / 60), 'minute');
-      if (s < 48 * 3600) return rtf.format(-Math.floor(s / 3600), 'hour');
-      return rtf.format(-Math.floor(s / 86400), 'day');
+      if (s < 60) return f.format(-s, 'second');
+      if (s < 3600) return f.format(-Math.floor(s / 60), 'minute');
+      if (s < 48 * 3600) return f.format(-Math.floor(s / 3600), 'hour');
+      return f.format(-Math.floor(s / 86400), 'day');
     },
     day: (/** @type {unknown} */ iso) => {
       const d = date(iso);

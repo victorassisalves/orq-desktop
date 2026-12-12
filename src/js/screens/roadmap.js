@@ -3,7 +3,7 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, inScope, heading, itemOf, off, cardBadge } from '../ui.js';
+import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -34,7 +34,7 @@ export function render(c) {
         >
           <span class="muted small">${n + 1}</span><span class="mono small nowrap grow">${e.project} ${e.item}</span>${
             e.reason && e.reason !== 'not_in_now' ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
-          }${cardBadge(i, e, it.last_row)}
+          }${cardBadge(i, e, it.last_row)}${phaseMeta(i, e, it.last_row)}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${i.t('roadmap.none')}</p>`}
     </section>`;

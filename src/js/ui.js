@@ -99,7 +99,7 @@ export function stageOf(/** @type {{ state?: unknown }} */ e, /** @type {import(
   return s;
 }
 
-/** The card's phase badge: "GREEN · tentativa 1 · há 3 minutos"; nothing without a row. */
+/** The card's phase badge, short: "GREEN", "PR e CI"; nothing without a row (phaseMeta has the rest). */
 export function phaseBadge(
   /** @type {I18n} */ i,
   /** @type {{ state?: unknown }} */ e,
@@ -108,12 +108,23 @@ export function phaseBadge(
   const r = obj(row);
   const stage = stageOf(e, r);
   if (stage === 'none') return '';
-  const parts = [i.t('stage.' + stage)];
+  return html`<span class="phase ph-${stage}" data-phase="${stage}" title="${lastRowText(i, r)}">${i.t('stage.' + stage)}</span>`;
+}
+
+/** Under the phase badge, small: "tentativa 1 · há 7 min." (and the result of an attempt that did not end ok). */
+export function phaseMeta(
+  /** @type {I18n} */ i,
+  /** @type {{ state?: unknown }} */ e,
+  /** @type {import('./docs.js').LastRow | Record<string, any> | undefined} */ row,
+) {
+  const r = obj(row);
+  if (e.state !== 'running' || stageOf(e, r) === 'none') return '';
+  const parts = [];
   if (typeof r.attempt === 'number') parts.push(i.t('ui.attempt', { n: r.attempt }));
   if (r.kind === 'end' && r.result && r.result !== 'ok') parts.push(i.label('result', r.result));
-  const ago = i.ago(r.at);
+  const ago = i.ago(r.at, true);
   if (ago) parts.push(ago);
-  return html`<span class="phase ph-${stage}" data-phase="${stage}" title="${lastRowText(i, r)}">${parts.join(i.t('ui.badge_sep'))}</span>`;
+  return parts.length ? html`<div class="small muted phase-meta" data-phase-meta>${parts.join(i.t('ui.badge_sep'))}</div>` : '';
 }
 
 /** The state as a badge: "Espera", "Pode começar (nova)". orq's own line is in the card's panel. */
