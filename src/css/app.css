@@ -196,3 +196,15 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
   border-color: var(--accent);
   color: var(--on-accent);
 }
+
+/* A card opens its side panel (screens/detail.js). */
+.kc[data-act="detail"],.ri[data-act="detail"]{cursor:pointer}
+.kc[data-act="detail"]:focus-visible,.ri[data-act="detail"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,92vw);box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;padding:18px 20px 32px;background:var(--surface);box-shadow:-8px 0 28px rgba(0,0,0,.28);border-left:.5px solid var(--line);z-index:40}
+:root[data-theme="dark"] .drawer{background:var(--surface2)}
+.drawer h2{margin:0;font-size:15px}
+.dlist{margin:14px 0 0}
+.drow{display:grid;grid-template-columns:128px minmax(0,1fr);gap:4px 12px;padding:8px 0;border-top:.5px solid var(--line)}
+.drow dt{color:var(--text3);font-size:12px}
+.drow dd{margin:0;min-width:0}
+.chips{display:flex;flex-wrap:wrap;gap:4px}

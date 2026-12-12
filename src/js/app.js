@@ -85,6 +85,9 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
 /** How long the log keeps quiet about a message it already has. */
 // eslint-disable-next-line orq/no-prose -- a key name (KeyboardEvent.key), never shown
 const ESCAPE = 'Escape';
+// eslint-disable-next-line orq/no-prose -- key names (KeyboardEvent.key), never shown
+const ENTER = 'Enter',
+  SPACE = ' ';
 const LOG_AGAIN_MS = 10 * 60_000;
 /** How long an answer waits for the call slot while reads hold it: the longest read (report,
  * 90 s) and a margin. Spent in answerBusyMs steps, "Answering…" meanwhile. */
@@ -127,6 +130,8 @@ export function createApp(env) {
     /** @type {'none' | 'sending' | 'ok' | 'failed'} */ noticeConfig: 'none',
     /** After an answer that may have reached orq: off until a good pending read of that queue. */
     /** @type {{ queue: string, pending: unknown } | null} */ answerLock: null,
+    /** The board or roadmap card whose side panel is open ("project/item"), or none. */
+    /** @type {string | null} */ detail: null,
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -410,7 +415,7 @@ export function createApp(env) {
       locked: answersLocked(),
       session: !!(UI.info && UI.info.in_agent_session),
     };
-    return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer };
+    return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer, detail: UI.detail };
   }
 
   function renderNav() {
@@ -598,6 +603,7 @@ export function createApp(env) {
   const wantsReports = () => !!(SCREENS[UI.view] || SCREENS.board).report;
   function go(/** @type {string} */ view) {
     UI.view = SCREENS[view] ? view : 'board';
+    UI.detail = null;
     $('view').scrollTop = 0;
     render();
     return sched.wantReports(wantsReports());
@@ -632,11 +638,29 @@ export function createApp(env) {
     return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
   }
 
+  /** Opens a card's side panel, with the focus on its close button. */
+  function openDetail(/** @type {string} */ key) {
+    UI.detail = key;
+    render();
+    const close = /** @type {HTMLElement | null} */ (document.querySelector('.drawer [data-act="detail-close"]'));
+    if (close) close.focus();
+  }
+  /** Closes it, with the focus back on the card that opened it. */
+  function closeDetail() {
+    const key = UI.detail;
+    UI.detail = null;
+    render();
+    const card = key && /** @type {HTMLElement | null} */ (document.querySelector('[data-act="detail"][data-v="' + cssEsc(key) + '"]'));
+    if (card) card.focus();
+  }
+
   document.addEventListener('click', (ev) => {
     const b = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest('[data-act]'));
     if (!b || /** @type {HTMLButtonElement} */ (b).disabled) return;
     const v = b.dataset.v || '';
     if (b.dataset.act === 'go') go(v);
+    else if (b.dataset.act === 'detail') openDetail(v);
+    else if (b.dataset.act === 'detail-close') closeDetail();
     else if (b.dataset.act === 'project') {
       UI.project = v;
       $('view').scrollTop = 0;
@@ -677,6 +701,13 @@ export function createApp(env) {
     // Only from inside the dialog (or with the focus nowhere): Escape in the queue field is the field's.
     const act = document.activeElement;
     if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm' && (!act || act === document.body || act.closest('[role="dialog"]'))) closeConfirm();
+    // A card's panel: Escape closes it, unless the focus is in a field (the queue field's own Escape).
+    else if (ev.key === ESCAPE && UI.detail && !(act && act.closest('input, select, textarea'))) closeDetail();
+    // A card is a button: Enter or Space opens its panel.
+    else if ((ev.key === ENTER || ev.key === SPACE) && act && act.getAttribute('data-act') === 'detail') {
+      ev.preventDefault();
+      openDetail(act.getAttribute('data-v') || '');
+    }
   });
   document.addEventListener('input', (ev) => {
     const el = /** @type {HTMLInputElement} */ (ev.target);

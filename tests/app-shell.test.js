@@ -357,7 +357,7 @@ test('the board keeps its horizontal scroll when the status changes', async () =
   const wrap = b.$('#view [data-key="board-columns"]');
   wrap.scrollLeft = 140;
   doc = clone(STATUS);
-  doc.entries[0].text = 'changed';
+  doc.entries[0].reason = 'same_area';
   await b.app.cycle();
   await settle();
   const again = b.$('#view [data-key="board-columns"]');

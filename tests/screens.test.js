@@ -54,8 +54,12 @@ test('board: one card per Now entry, in its state column, with counts and the pe
   const loja = R(board, { status: STATUS_LOJA });
   assert.ok(loja.includes('data-attention="person"'));
   assert.ok(loja.includes(PT.t('board.waiting_you', { n: 2 })));
-  assert.ok(loja.includes('Espera você: sessão recusou'));
-  assert.ok(R(board, { status: STATUS_LOJA, i: EN }).includes('Waits for you: session refused'));
+  // The card: the state badge and the reason line (the panel has the rest).
+  assert.match(loja, /class="badge crit">Espera você<\/span><\/div>\s*<div class="small muted mt4" data-reason>sessão recusou</);
+  assert.match(
+    R(board, { status: STATUS_LOJA, i: EN }),
+    /class="badge crit">Waits for you<\/span><\/div>\s*<div class="small muted mt4" data-reason>session refused</,
+  );
   assert.ok(!R(board).includes('data-attention="person"'));
 });
 
@@ -67,13 +71,15 @@ test('board: the empty queue and an unknown state', () => {
   s.entries[0].state = 'paused_new';
   s.entries[1].reason = 'reason_new';
   const h = R(board, { status: s });
-  assert.ok(h.includes('data-col="other"') && h.includes('paused_new') && h.includes('Espera você: reason_new'));
+  assert.ok(h.includes('data-col="other"') && h.includes('paused_new') && h.includes('data-reason>reason_new<'));
 });
 
 test('text from orq is escaped', () => {
   const s = clone(STATUS_LOJA);
   s.entries[0].text = '<img src=x onerror=alert(1)>';
-  const h = R(board, { status: s });
+  // orq's raw line shows in the card's panel.
+  const h = R(board, { status: s, detail: s.entries[0].project + '/' + s.entries[0].item });
+  assert.ok(h.includes('data-field="text"'));
   assert.ok(!h.includes('<img src=x'));
   assert.ok(h.includes('&lt;img src=x onerror=alert(1)&gt;'));
 });
@@ -213,11 +219,11 @@ test('an orq refusal shows its three lines apart; other outcomes show their own 
   assert.ok(str(outcomeCard(PT, 'x', { kind: 'new_kind' })).includes('new_kind'));
 });
 
-test('an answered entry (orq-status gives the choice by name) shows its label on the board', () => {
+test('an answered entry (orq-status gives the choice by name) shows its label in the card panel', () => {
   const s = clone(STATUS);
   s.entries[0].answer = 'retry';
   assert.equal(docProblem('status', s), null, 'a real status with an answer is in the contract');
-  const h = str(SCREENS.board.render(ctx({ status: s })));
+  const h = str(SCREENS.board.render(ctx({ status: s, detail: s.entries[0].project + '/' + s.entries[0].item })));
   assert.match(h, /resposta: tentar de novo/i);
 });
 

@@ -2,30 +2,37 @@
 // Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
-import { src, inScope, heading, limitBadge, usedOf, itemOf, entryTitle, gapList, baseBadge, STAGES, stageOf, phaseBadge, areaChips } from '../ui.js';
+import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge } from '../ui.js';
+import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
 const stateCls = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) =>
   e.state === 'waits_for_person' ? 'bad' : e.state === 'done' ? 'ok' : e.state === 'running' ? 'run' : 'wait';
 
-/** @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e */
+/**
+ * A short card: the id, the phase or state badge, and the reason it waits; the rest opens in
+ * the side panel (detail.js) on a click or Enter.
+ * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e
+ */
 function card(c, e) {
   const { i } = c;
   const it = itemOf(c.status, e.project, e.item);
-  const cardInfo = obj(it.card);
-  const gaps = arr(cardInfo.gaps);
-  const meta = [
-    phaseBadge(i, e, it.last_row),
-    areaChips(it.areas),
-    e.answer ? html`<span>${i.t('board.answer', { choice: i.label('choice', e.answer) })}</span>` : '',
-  ];
-  return html`<div class="kc ${stateCls(e)}" data-entry="${e.project + '/' + e.item}" data-state="${e.state}">
-    <div class="t"><span class="mono">${c.scope === 'all' ? e.project + ' ' : ''}${e.item}</span>${i.t('ui.dot_sep')}${entryTitle(i, e)}</div>
-    <div class="m"><span>${i.label('list', e.list)}</span>${meta}</div>
-    <div class="st mono" lang="en" title="${i.t('board.orq_text')}">${e.text}</div>
-    ${cardInfo.complete === false && gaps.length ? html`<div class="small warn-text">${i.t('board.card_gaps', { gaps: gapList(i, gaps) })}</div>` : ''}
-    ${it.item_file_error ? html`<div class="small warn-text">${i.t('board.item_file', { why: it.item_file_error })}</div>` : ''}
+  const k = detailKey(e);
+  return html`<div
+    class="kc ${stateCls(e)}"
+    data-entry="${k}"
+    data-state="${e.state}"
+    data-act="detail"
+    data-v="${k}"
+    data-key="${'card ' + k}"
+    tabindex="0"
+    role="button"
+    aria-haspopup="dialog"
+  >
+    <div class="t"><span class="mono">${e.project} ${e.item}</span></div>
+    <div class="m">${cardBadge(i, e, it.last_row)}</div>
+    ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
   </div>`;
 }
 
@@ -62,7 +69,7 @@ export function render(c) {
       </p>`
     : '';
   if (!entries.length) {
-    return html`${head}${toRoadmap}
+    return html`${head}${toRoadmap}${detailPanel(c)}
       <div class="card" data-empty="board">
         <b>${scope === 'all' ? i.t('board.empty') : i.t('board.empty_project', { project: scope })}</b>
         <p class="small muted">${i.t('board.empty_hint', { file: doc.file })}</p>
@@ -137,5 +144,6 @@ export function render(c) {
               </tr>`,
           )}
       </tbody>
-    </table>`;
+    </table>
+    ${detailPanel(c)}`;
 }

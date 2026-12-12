@@ -93,8 +93,10 @@ test('board: each card has a coloured phase badge with the attempt and the time 
   assert.deepEqual(badge(pt, 'green-failed'), ['green', 'GREEN · tentativa 2 · ' + PT.label('result', 'failed') + ' · há 5 minutos']);
   assert.deepEqual(badge(pt, 'pr'), ['pr', 'PR e CI · tentativa 1 · há 1 hora']);
   assert.deepEqual(badge(en, 'spec'), ['spec', 'Spec · attempt 1 · 2 minutes ago']);
-  assert.equal(badge(pt, 'none'), null, 'no row, no badge');
-  assert.deepEqual(badge(pt, 'shipped'), ['green', 'GREEN · tentativa 1 · há 10 horas']);
+  // No row: the state badge; and only a running card has the phase (Victor: phase or state).
+  assert.equal(badge(pt, 'none'), null, 'no row, no phase badge');
+  assert.match(pt.slice(pt.indexOf('data-entry="orq/none"')).split('data-entry=')[1], /class="badge info">Rodando</);
+  assert.equal(badge(pt, 'shipped'), null, 'a done card has its state badge');
   // The raw "GREEN 1 ok 03:23" line is gone from the card's text; it stays in the badge's
   // title, for the exact time on hover.
   const card = pt.slice(pt.indexOf('data-entry="orq/green"')).split('data-entry=')[1];
@@ -102,9 +104,11 @@ test('board: each card has a coloured phase badge with the attempt and the time 
   assert.match(card, /data-phase="green" title="GREEN 1 /);
 });
 
-test('board: areas are chips that wrap, each with its whole text in title', () => {
-  const h = str(SCREENS.board.render(ctx({ status: runningStatus(), i: PT })));
-  const c = h.slice(h.indexOf('data-entry="orq/red"')).split('data-entry=')[1];
+test('areas are chips that wrap, each with its whole text in title, in the card panel only', () => {
+  const card = str(SCREENS.board.render(ctx({ status: runningStatus(), i: PT })));
+  assert.doesNotMatch(card.slice(card.indexOf('data-entry="orq/red"')).split('data-entry=')[1], /class="chip"/);
+  const h = str(SCREENS.board.render(ctx({ status: runningStatus(), i: PT, detail: 'orq/red' })));
+  const c = h.slice(h.indexOf('data-field="areas"'));
   const chips = [...c.matchAll(/<span class="chip" title="([^"]*)">([^<]*)<\/span>/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(
     chips.map((x) => x[1]),

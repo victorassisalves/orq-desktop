@@ -26,6 +26,7 @@ import { arr, obj } from './contract.js';
  *   status: import('./docs.js').StatusDoc, pending: import('./docs.js').PendingDoc,
  *   reports: { project: string, path: string, doc: import('./docs.js').ReportDoc }[] | null,
  *   answer?: AnswerState,
+ *   detail?: string | null,
  *   info: any,
  * }} Ctx
  */
@@ -114,6 +115,18 @@ export function phaseBadge(
   if (ago) parts.push(ago);
   return html`<span class="phase ph-${stage}" data-phase="${stage}" title="${lastRowText(i, r)}">${parts.join(i.t('ui.badge_sep'))}</span>`;
 }
+
+/** The state as a badge: "Espera", "Pode começar (nova)". orq's own line is in the card's panel. */
+export function stateBadge(/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e) {
+  const cls = e.state === 'done' ? 'good' : e.state === 'waits_for_person' ? 'crit' : e.state === 'running' ? 'info' : e.reason === 'not_in_now' ? '' : 'warn';
+  let s = i.label('state', e.state);
+  if (e.state === 'can_start' && e.start) s += i.t('ui.paren', { x: i.label('start', e.start) });
+  return html`<span class="badge ${cls}">${s}</span>`;
+}
+
+/** The card's badge: the phase while it runs (when the journal has one), else the state. */
+export const cardBadge = (/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e, /** @type {any} */ row) =>
+  (e.state === 'running' && phaseBadge(i, e, row)) || stateBadge(i, e);
 
 /** An item's areas (orq writes them joined by commas) as chips that wrap. */
 export const areaChips = (/** @type {unknown} */ areas) =>
