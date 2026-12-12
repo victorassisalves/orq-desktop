@@ -2,7 +2,7 @@
 // Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
-import { src, inScope, heading, limitBadge, usedOf, itemOf, lastRowText, entryTitle, gapList, baseBadge } from '../ui.js';
+import { src, inScope, heading, limitBadge, usedOf, itemOf, entryTitle, gapList, baseBadge, STAGES, stageOf, phaseBadge, areaChips } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -16,8 +16,8 @@ function card(c, e) {
   const cardInfo = obj(it.card);
   const gaps = arr(cardInfo.gaps);
   const meta = [
-    it.areas ? html`<span>${it.areas}</span>` : '',
-    it.last_row ? html`<span>${lastRowText(i, it.last_row)}</span>` : '',
+    phaseBadge(i, e, it.last_row),
+    areaChips(it.areas),
     e.answer ? html`<span>${i.t('board.answer', { choice: i.label('choice', e.answer) })}</span>` : '',
   ];
   return html`<div class="kc ${stateCls(e)}" data-entry="${e.project + '/' + e.item}" data-state="${e.state}">
@@ -27,6 +27,23 @@ function card(c, e) {
     ${cardInfo.complete === false && gaps.length ? html`<div class="small warn-text">${i.t('board.card_gaps', { gaps: gapList(i, gaps) })}</div>` : ''}
     ${it.item_file_error ? html`<div class="small warn-text">${i.t('board.item_file', { why: it.item_file_error })}</div>` : ''}
   </div>`;
+}
+
+/**
+ * Running, split by where each run is (stageOf): one stacked group per stage that has a card,
+ * in STAGES order, with its header and count.
+ * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>[]} l
+ */
+function stages(c, l) {
+  const { i } = c;
+  const by = (/** @type {string} */ s) => l.filter((e) => stageOf(e, itemOf(c.status, e.project, e.item).last_row) === s);
+  return STAGES.filter((s) => by(s).length).map(
+    (s) =>
+      html`<section class="stage" data-stage="${s}">
+        <header><span>${i.t('stage.' + s)}</span><span class="n">${i.num(by(s).length)}</span></header>
+        ${by(s).map((e) => card(c, e))}
+      </section>`,
+  );
 }
 
 /** @param {Ctx} c */
@@ -74,7 +91,9 @@ export function render(c) {
           const l = inCol(id);
           return html`<section class="col" data-col="${id}">
             <header><span>${i.t('col.' + id)}</span><span class="n">${i.num(l.length)}</span></header>
-            <div class="cards">${l.length ? l.map((e) => card(c, e)) : html`<span class="muted small pad6">${i.t('common.none_item')}</span>`}</div>
+            <div class="cards">
+              ${!l.length ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>` : id === 'running' ? stages(c, l) : l.map((e) => card(c, e))}
+            </div>
           </section>`;
         })}
       </div>

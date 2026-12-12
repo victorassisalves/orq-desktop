@@ -82,6 +82,49 @@ export function lastRowText(/** @type {I18n} */ i, /** @type {import('./docs.js'
   });
 }
 
+/**
+ * Where a run is, from the item's last journal row (orq status `last_row`). The journal's
+ * phases are draft, red, green and fix; there is no review phase (the tests' review is inside
+ * the RED). After a GREEN that ended ok the journal has no phase, so a running entry there is
+ * in PR, CI and merge (`pr`), inferred; any other entry keeps its row's phase.
+ */
+export const STAGES = /** @type {const} */ (['spec', 'red', 'green', 'fix', 'pr', 'none']);
+/** @typedef {typeof STAGES[number]} Stage */
+const PHASE_STAGE = /** @type {Record<string, Stage>} */ ({ draft: 'spec', red: 'red', green: 'green', fix: 'fix' });
+export function stageOf(/** @type {{ state?: unknown }} */ e, /** @type {import('./docs.js').LastRow | Record<string, any> | undefined} */ row) {
+  const r = obj(row);
+  const s = typeof r.phase === 'string' && Object.prototype.hasOwnProperty.call(PHASE_STAGE, r.phase) ? PHASE_STAGE[r.phase] : 'none';
+  if (s === 'green' && e.state === 'running' && r.kind === 'end' && r.result === 'ok') return 'pr';
+  return s;
+}
+
+/** The card's phase badge: "GREEN · tentativa 1 · há 3 minutos"; nothing without a row. */
+export function phaseBadge(
+  /** @type {I18n} */ i,
+  /** @type {{ state?: unknown }} */ e,
+  /** @type {import('./docs.js').LastRow | Record<string, any> | undefined} */ row,
+) {
+  const r = obj(row);
+  const stage = stageOf(e, r);
+  if (stage === 'none') return '';
+  const parts = [i.t('stage.' + stage)];
+  if (typeof r.attempt === 'number') parts.push(i.t('ui.attempt', { n: r.attempt }));
+  if (r.kind === 'end' && r.result && r.result !== 'ok') parts.push(i.label('result', r.result));
+  const ago = i.ago(r.at);
+  if (ago) parts.push(ago);
+  return html`<span class="phase ph-${stage}" data-phase="${stage}" title="${lastRowText(i, r)}">${parts.join(i.t('ui.badge_sep'))}</span>`;
+}
+
+/** An item's areas (orq writes them joined by commas) as chips that wrap. */
+export const areaChips = (/** @type {unknown} */ areas) =>
+  typeof areas === 'string' && areas
+    ? areas
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean)
+        .map((a) => html`<span class="chip" title="${a}">${a}</span>`)
+    : '';
+
 /** "Waits: same area", "Can start (fresh)": from state, reason and start. */
 export function entryTitle(/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e) {
   let s = i.label('state', e.state);
