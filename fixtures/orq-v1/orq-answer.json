@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "at": "<now>",
+    "at_row": "2026-01-05T10:05:00.000Z",
+    "choice": "retry",
+    "id": "p1/901/refused/red-1"
+  },
+  "file": "<root>/queues/q.toml",
+  "schema": "orq-answer",
+  "text": "orq: answered p1/901/refused/red-1 with retry; orq queue starts it once, within its limits and areas, and orq status names the answer",
+  "version": 1
+}

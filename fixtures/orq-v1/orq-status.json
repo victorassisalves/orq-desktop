@@ -1,0 +1,295 @@
+{
+  "entries": [
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "901",
+      "list": "now",
+      "phase": "red",
+      "project": "p1",
+      "reason": "refused",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: red ended refused"
+    },
+    {
+      "answer": "hold",
+      "area": null,
+      "holder": null,
+      "item": "902",
+      "list": "now",
+      "phase": "green",
+      "project": "p1",
+      "reason": "wrong_test",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: green ended wrong_test"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "903",
+      "list": "now",
+      "phase": null,
+      "project": "p1",
+      "reason": "branch_exists",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: branch item/903-w exists and has no worktree"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "905",
+      "list": "next",
+      "phase": "green",
+      "project": "p1",
+      "reason": "ok_end",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: green ended ok"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "904",
+      "list": "later",
+      "phase": null,
+      "project": "p1",
+      "reason": null,
+      "start": null,
+      "state": "running",
+      "text": "running (pid 4242)"
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "item_locks_error": null,
+  "limits": {
+    "runners": {
+      "allowed": 1,
+      "used": 0
+    },
+    "sessions": {
+      "allowed": 2,
+      "used": 0
+    },
+    "wip": {
+      "allowed": 2,
+      "used": 4
+    }
+  },
+  "projects": [
+    {
+      "card_gate": false,
+      "in_progress": [
+        "901",
+        "902",
+        "904",
+        "905"
+      ],
+      "items": [
+        {
+          "areas": "cli",
+          "branches": [
+            "item/901-w"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "901",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-01-05T10:05:00.000Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "red",
+            "result": "refused"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": "<root>/p1.orq/item-901"
+        },
+        {
+          "areas": "cli",
+          "branches": [
+            "item/902-w"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "902",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-01-05T10:05:00.000Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "green",
+            "result": "wrong_test"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": "<root>/p1.orq/item-902"
+        },
+        {
+          "areas": "cli",
+          "branches": [
+            "item/903-w"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "903",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": null,
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": null
+        },
+        {
+          "areas": "cli",
+          "branches": [],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": "docs",
+          "id": "904",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "docs",
+            "held": true,
+            "path": "<root>/queues/q.toml.orq/items/p1-904.lock",
+            "pid": 4242,
+            "since": "2026-01-05T10:10:00.000Z"
+          },
+          "item_lock_error": null,
+          "last_row": null,
+          "old_layout": false,
+          "run_lock": {
+            "item": "904",
+            "path": "<root>/p1/.git/orq/run.lock",
+            "pid": 4444,
+            "since": "2026-01-05T10:10:00.000Z"
+          },
+          "run_lock_error": null,
+          "worktree": null
+        },
+        {
+          "areas": "cli",
+          "branches": [
+            "item/905-w"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "905",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-01-05T10:10:00.000Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "green",
+            "result": "ok"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": "<root>/p1.orq/item-905"
+        }
+      ],
+      "name": "p1",
+      "path": "<root>/p1",
+      "problem": null,
+      "stale_base": "not_checked",
+      "stale_base_behind": null,
+      "stale_base_detail": "no origin remote",
+      "wip": {
+        "allowed": 2,
+        "used": 4
+      }
+    }
+  ],
+  "schema": "orq-status",
+  "slots": {
+    "runners": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "<root>/queues/q.toml.orq/runner-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ],
+    "sessions": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "<root>/queues/q.toml.orq/session-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      },
+      {
+        "alive": null,
+        "detail": null,
+        "index": 2,
+        "path": "<root>/queues/q.toml.orq/session-2.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ]
+  },
+  "version": 1
+}

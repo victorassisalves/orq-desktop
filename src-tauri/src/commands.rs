@@ -1407,6 +1407,28 @@ mod tests {
         assert!(cfg.text.reasons.contains_key("refused"));
     }
 
+    /// orq's own v1 examples (orq item 085, fixtures/orq-v1/): the refusal reads with its code
+    /// and string args, and the answer document passes check_ack. orq's example masks the
+    /// answer's time as "<now>"; a real one has orq's form, as its `at_row` does.
+    #[test]
+    fn orq_real_v1_error_and_answer_examples_read() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/orq-v1");
+        let err = std::fs::read(dir.join("orq-error.json")).unwrap();
+        let (refusal, text) = orq::parse_error_doc(&err).expect("an orq-error v1 document");
+        assert_eq!(refusal.code, "answer_choice_not_taken");
+        assert_eq!(refusal.by, "orq");
+        assert!(refusal.why.is_some() && refusal.next.is_some() && !text.is_empty());
+        assert_eq!(refusal.args.get("choice").map(String::as_str), Some("hold"));
+        let mut ans: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("orq-answer.json")).unwrap()).unwrap();
+        assert!(is_orq_time(ans["answer"]["at_row"].as_str().unwrap()));
+        ans["answer"]["at"] = ans["answer"]["at_row"].clone();
+        let file = ans["file"].as_str().unwrap().to_string();
+        let id = ans["answer"]["id"].as_str().unwrap().to_string();
+        let choice = ans["answer"]["choice"].as_str().unwrap().to_string();
+        assert_eq!(check_ack(&ans, &file, &id, &choice), Ok(()));
+    }
+
     #[test]
     fn answer_at_must_have_orq_time_form() {
         assert!(is_orq_time("2026-12-12T04:31:07.768Z"));

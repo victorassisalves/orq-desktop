@@ -1,0 +1,162 @@
+{
+  "count": 4,
+  "entries": [
+    {
+      "action": "rerun",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "<orq>",
+          "run",
+          "<root>/p1",
+          "901",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<orq> run <root>/p1 901 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/p1/docs/items/item-901-w.md",
+        "journal": "<root>/p1/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "<root>/p1.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/refused/red-1",
+      "item": "901",
+      "list": "now",
+      "next": "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again",
+      "phase": "red",
+      "pr": null,
+      "project": "p1",
+      "reason": "refused",
+      "refusal": null,
+      "why": "waits for a person: red ended refused",
+      "wrong_test": null
+    },
+    {
+      "action": "judge_test",
+      "answer": {
+        "at": "2026-01-05T10:10:00.000Z",
+        "at_row": "2026-01-05T10:05:00.000Z",
+        "choice": "hold",
+        "id": "p1/902/wrong_test/green-1"
+      },
+      "answers": [
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/902-w"
+      ],
+      "command": null,
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/p1/docs/items/item-902-w.md",
+        "journal": "<root>/p1/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "<root>/p1.orq/item-902",
+        "wrong_test_report": null
+      },
+      "held": true,
+      "id": "p1/902/wrong_test/green-1",
+      "item": "902",
+      "list": "now",
+      "next": "decide whether the reported test is wrong; the log says why the GREEN thinks so; if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; orq run does not run this repair again, so no command is given",
+      "phase": "green",
+      "pr": null,
+      "project": "p1",
+      "reason": "wrong_test",
+      "refusal": null,
+      "why": "waits for a person: green ended wrong_test; answered hold",
+      "wrong_test": null
+    },
+    {
+      "action": "clean_branch",
+      "answer": null,
+      "answers": [],
+      "attempt": null,
+      "branches": [
+        "item/903-w"
+      ],
+      "command": null,
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/p1/docs/items/item-903-w.md",
+        "journal": "<root>/p1/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": null,
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/903/branch_exists",
+      "item": "903",
+      "list": "now",
+      "next": "delete branch item/903-w once its work is merged, or start the item by hand; orq queue never starts an item whose branch has no worktree",
+      "phase": null,
+      "pr": null,
+      "project": "p1",
+      "reason": "branch_exists",
+      "refusal": null,
+      "why": "waits for a person: branch item/903-w exists and has no worktree",
+      "wrong_test": null
+    },
+    {
+      "action": "pr_stage",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/905-w"
+      ],
+      "command": {
+        "argv": [
+          "<orq>",
+          "run",
+          "<root>/p1",
+          "905",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<orq> run <root>/p1 905 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/p1/docs/items/item-905-w.md",
+        "journal": "<root>/p1/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "<root>/p1.orq/item-905",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/905/ok_end/green-1",
+      "item": "905",
+      "list": "next",
+      "next": "the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again",
+      "phase": "green",
+      "pr": null,
+      "project": "p1",
+      "reason": "ok_end",
+      "refusal": null,
+      "why": "waits for a person: green ended ok",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 1,
+  "schema": "orq-pending",
+  "version": 1
+}

@@ -1,0 +1,949 @@
+{
+  "items": [
+    {
+      "attempts": [
+        {
+          "agent": "codex",
+          "attempt": 1,
+          "cost_usd": null,
+          "effort": "medium",
+          "ended": "2026-12-06T10:00:59.999Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [],
+          "model": "gpt-6.1-sol",
+          "pack": "none",
+          "phase": "red",
+          "reason": null,
+          "result": "interrupted",
+          "started": "2026-12-06T10:00:00.000Z",
+          "tokens": null,
+          "wall_ms": null
+        },
+        {
+          "agent": "codex",
+          "attempt": 2,
+          "cost_usd": null,
+          "effort": "medium",
+          "ended": "2026-12-06T10:06:00.000Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [
+            ".shipcraft/locks/66a3beb6a1da.json"
+          ],
+          "model": "gpt-6.1-sol",
+          "pack": "none",
+          "phase": "red",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-06T10:05:00.000Z",
+          "tokens": {
+            "cache_read": 40,
+            "cache_write": 0,
+            "input": 100,
+            "output": 10,
+            "reasoning": 2
+          },
+          "wall_ms": 60000
+        },
+        {
+          "agent": "claude",
+          "attempt": 1,
+          "cost_usd": 0.25,
+          "effort": null,
+          "ended": "2026-12-06T10:05:00.000Z",
+          "fix_commit": null,
+          "guides": {
+            "AGENTS.md": "b063d404f141"
+          },
+          "head": null,
+          "locks": [
+            ".shipcraft/locks/66a3beb6a1da.json"
+          ],
+          "model": null,
+          "pack": "c760600c8920",
+          "phase": "green",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-06T10:06:00.010Z",
+          "tokens": {
+            "cache_read": 1000,
+            "cache_write": 200,
+            "input": 5,
+            "output": 50,
+            "reasoning": 7
+          },
+          "wall_ms": null
+        },
+        {
+          "agent": "claude",
+          "attempt": 1,
+          "cost_usd": 0.2,
+          "effort": null,
+          "ended": "2026-12-06T10:12:30.500Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "locks": [
+            ".shipcraft/locks/66a3beb6a1da.json"
+          ],
+          "model": null,
+          "pack": "none",
+          "phase": "fix",
+          "reason": "ci",
+          "result": "failed",
+          "started": "2026-12-06T10:10:00.000Z",
+          "tokens": {
+            "cache_read": 300,
+            "cache_write": 30,
+            "input": 3,
+            "output": 20,
+            "reasoning": 4
+          },
+          "wall_ms": 150500
+        },
+        {
+          "agent": "claude",
+          "attempt": 2,
+          "cost_usd": 0.1,
+          "effort": null,
+          "ended": "2026-12-06T10:21:00.000Z",
+          "fix_commit": "cccccccccccccccccccccccccccccccccccccccc",
+          "guides": null,
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "locks": [
+            ".shipcraft/locks/66a3beb6a1da.json"
+          ],
+          "model": null,
+          "pack": "none",
+          "phase": "fix",
+          "reason": "ci",
+          "result": "ok",
+          "started": "2026-12-06T10:20:00.000Z",
+          "tokens": {
+            "cache_read": 200,
+            "cache_write": 20,
+            "input": 2,
+            "output": 10,
+            "reasoning": 1
+          },
+          "wall_ms": 60000
+        },
+        {
+          "agent": "claude",
+          "attempt": 3,
+          "cost_usd": null,
+          "effort": null,
+          "ended": null,
+          "fix_commit": null,
+          "guides": null,
+          "head": "cccccccccccccccccccccccccccccccccccccccc",
+          "locks": [
+            ".shipcraft/locks/66a3beb6a1da.json"
+          ],
+          "model": null,
+          "pack": "none",
+          "phase": "fix",
+          "reason": "review",
+          "result": null,
+          "started": "2026-12-06T10:30:00.000Z",
+          "tokens": null,
+          "wall_ms": null
+        },
+        {
+          "agent": null,
+          "attempt": 2,
+          "cost_usd": null,
+          "effort": null,
+          "ended": "2026-12-06T10:40:00.000Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [],
+          "model": null,
+          "pack": null,
+          "phase": "green",
+          "reason": null,
+          "result": "ok",
+          "started": null,
+          "tokens": {
+            "cache_read": 10,
+            "cache_write": 1,
+            "input": 1,
+            "output": 1,
+            "reasoning": 0
+          },
+          "wall_ms": null
+        }
+      ],
+      "ci_fix_rounds": 1,
+      "human_minutes": null,
+      "item": "901",
+      "locks": [
+        ".shipcraft/locks/66a3beb6a1da.json"
+      ],
+      "phases": [
+        {
+          "attempts": 2,
+          "closed": 2,
+          "cost_known": 0,
+          "cost_usd": null,
+          "open": 0,
+          "phase": "red",
+          "results": {
+            "failed": 0,
+            "interrupted": 1,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "codex",
+              "cache_read": 40,
+              "cache_write": 0,
+              "input": 100,
+              "output": 10,
+              "reasoning": 2
+            }
+          ],
+          "wall_ms": 60000
+        },
+        {
+          "attempts": 2,
+          "closed": 2,
+          "cost_known": 1,
+          "cost_usd": 0.25,
+          "open": 0,
+          "phase": "green",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 2,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 0,
+          "tokens": [
+            {
+              "agent": "claude",
+              "cache_read": 1000,
+              "cache_write": 200,
+              "input": 5,
+              "output": 50,
+              "reasoning": 7
+            },
+            {
+              "agent": null,
+              "cache_read": 10,
+              "cache_write": 1,
+              "input": 1,
+              "output": 1,
+              "reasoning": 0
+            }
+          ],
+          "wall_ms": null
+        },
+        {
+          "attempts": 3,
+          "closed": 2,
+          "cost_known": 2,
+          "cost_usd": 0.30000000000000004,
+          "open": 1,
+          "phase": "fix",
+          "results": {
+            "failed": 1,
+            "interrupted": 0,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 2,
+          "tokens": [
+            {
+              "agent": "claude",
+              "cache_read": 500,
+              "cache_write": 50,
+              "input": 5,
+              "output": 30,
+              "reasoning": 5
+            }
+          ],
+          "wall_ms": 210500
+        }
+      ],
+      "review_fix_rounds": 1,
+      "rounds": [
+        {
+          "attempts": 2,
+          "fix_commit": "cccccccccccccccccccccccccccccccccccccccc",
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "last": "ok",
+          "reason": "ci"
+        },
+        {
+          "attempts": 1,
+          "fix_commit": null,
+          "head": "cccccccccccccccccccccccccccccccccccccccc",
+          "last": null,
+          "reason": "review"
+        }
+      ],
+      "total": {
+        "attempts": 7,
+        "closed": 6,
+        "cost_known": 3,
+        "cost_usd": 0.55,
+        "open": 1,
+        "results": {
+          "failed": 1,
+          "interrupted": 1,
+          "ok": 4,
+          "refused": 0,
+          "wrong_test": 0
+        },
+        "timed": 3,
+        "tokens": [
+          {
+            "agent": "codex",
+            "cache_read": 40,
+            "cache_write": 0,
+            "input": 100,
+            "output": 10,
+            "reasoning": 2
+          },
+          {
+            "agent": "claude",
+            "cache_read": 1500,
+            "cache_write": 250,
+            "input": 10,
+            "output": 80,
+            "reasoning": 12
+          },
+          {
+            "agent": null,
+            "cache_read": 10,
+            "cache_write": 1,
+            "input": 1,
+            "output": 1,
+            "reasoning": 0
+          }
+        ],
+        "wall_ms": 270500
+      }
+    },
+    {
+      "attempts": [
+        {
+          "agent": "claude",
+          "attempt": 1,
+          "cost_usd": 0.5,
+          "effort": null,
+          "ended": "2026-12-06T10:03:20.000Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [],
+          "model": null,
+          "pack": "none",
+          "phase": "green",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-06T10:01:00.000Z",
+          "tokens": {
+            "cache_read": 400,
+            "cache_write": 40,
+            "input": 4,
+            "output": 40,
+            "reasoning": 4
+          },
+          "wall_ms": 140000
+        }
+      ],
+      "ci_fix_rounds": 0,
+      "human_minutes": null,
+      "item": "902",
+      "locks": [],
+      "phases": [
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 1,
+          "cost_usd": 0.5,
+          "open": 0,
+          "phase": "green",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "claude",
+              "cache_read": 400,
+              "cache_write": 40,
+              "input": 4,
+              "output": 40,
+              "reasoning": 4
+            }
+          ],
+          "wall_ms": 140000
+        }
+      ],
+      "review_fix_rounds": 0,
+      "rounds": [],
+      "total": {
+        "attempts": 1,
+        "closed": 1,
+        "cost_known": 1,
+        "cost_usd": 0.5,
+        "open": 0,
+        "results": {
+          "failed": 0,
+          "interrupted": 0,
+          "ok": 1,
+          "refused": 0,
+          "wrong_test": 0
+        },
+        "timed": 1,
+        "tokens": [
+          {
+            "agent": "claude",
+            "cache_read": 400,
+            "cache_write": 40,
+            "input": 4,
+            "output": 40,
+            "reasoning": 4
+          }
+        ],
+        "wall_ms": 140000
+      }
+    },
+    {
+      "attempts": [
+        {
+          "agent": "claude",
+          "attempt": 1,
+          "cost_usd": 0.6991328000000001,
+          "effort": null,
+          "ended": "2026-12-06T18:16:51.436Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [],
+          "model": null,
+          "pack": "none",
+          "phase": "green",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-06T18:15:54.100Z",
+          "tokens": {
+            "cache_read": 699124,
+            "cache_write": 62486,
+            "input": 20,
+            "output": 2967,
+            "reasoning": 208
+          },
+          "wall_ms": 57336
+        }
+      ],
+      "ci_fix_rounds": 0,
+      "human_minutes": null,
+      "item": "014",
+      "locks": [],
+      "phases": [
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 1,
+          "cost_usd": 0.6991328000000001,
+          "open": 0,
+          "phase": "green",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "claude",
+              "cache_read": 699124,
+              "cache_write": 62486,
+              "input": 20,
+              "output": 2967,
+              "reasoning": 208
+            }
+          ],
+          "wall_ms": 57336
+        }
+      ],
+      "review_fix_rounds": 0,
+      "rounds": [],
+      "total": {
+        "attempts": 1,
+        "closed": 1,
+        "cost_known": 1,
+        "cost_usd": 0.6991328000000001,
+        "open": 0,
+        "results": {
+          "failed": 0,
+          "interrupted": 0,
+          "ok": 1,
+          "refused": 0,
+          "wrong_test": 0
+        },
+        "timed": 1,
+        "tokens": [
+          {
+            "agent": "claude",
+            "cache_read": 699124,
+            "cache_write": 62486,
+            "input": 20,
+            "output": 2967,
+            "reasoning": 208
+          }
+        ],
+        "wall_ms": 57336
+      }
+    },
+    {
+      "attempts": [
+        {
+          "agent": "codex",
+          "attempt": 1,
+          "cost_usd": null,
+          "effort": "medium",
+          "ended": "2026-12-06T22:51:23.044Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [
+            ".shipcraft/locks/2f681901527c.json"
+          ],
+          "model": "gpt-6.1-sol",
+          "pack": "none",
+          "phase": "red",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-06T22:42:00.108Z",
+          "tokens": {
+            "cache_read": 1653376,
+            "cache_write": 0,
+            "input": 1732101,
+            "output": 19709,
+            "reasoning": 2726
+          },
+          "wall_ms": 562936
+        },
+        {
+          "agent": "claude",
+          "attempt": 1,
+          "cost_usd": 7.761747800000001,
+          "effort": null,
+          "ended": "2026-12-06T23:03:08.703Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [
+            ".shipcraft/locks/2f681901527c.json"
+          ],
+          "model": null,
+          "pack": "none",
+          "phase": "green",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-06T22:51:23.057Z",
+          "tokens": {
+            "cache_read": 6375154,
+            "cache_write": 198380,
+            "input": 76,
+            "output": 30394,
+            "reasoning": 9902
+          },
+          "wall_ms": 705646
+        },
+        {
+          "agent": "claude",
+          "attempt": 1,
+          "cost_usd": 0.6272409999999999,
+          "effort": null,
+          "ended": "2026-12-06T23:15:09.231Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": "a199a10cdcee5352026da164c6f101b884e60d5f",
+          "locks": [
+            ".shipcraft/locks/2f681901527c.json"
+          ],
+          "model": null,
+          "pack": "none",
+          "phase": "fix",
+          "reason": "review",
+          "result": "refused",
+          "started": "2026-12-06T23:14:40.843Z",
+          "tokens": {
+            "cache_read": 327145,
+            "cache_write": 65204,
+            "input": 10,
+            "output": 2007,
+            "reasoning": 683
+          },
+          "wall_ms": 28388
+        }
+      ],
+      "ci_fix_rounds": 0,
+      "human_minutes": null,
+      "item": "017",
+      "locks": [
+        ".shipcraft/locks/2f681901527c.json"
+      ],
+      "phases": [
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 0,
+          "cost_usd": null,
+          "open": 0,
+          "phase": "red",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "codex",
+              "cache_read": 1653376,
+              "cache_write": 0,
+              "input": 1732101,
+              "output": 19709,
+              "reasoning": 2726
+            }
+          ],
+          "wall_ms": 562936
+        },
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 1,
+          "cost_usd": 7.761747800000001,
+          "open": 0,
+          "phase": "green",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "claude",
+              "cache_read": 6375154,
+              "cache_write": 198380,
+              "input": 76,
+              "output": 30394,
+              "reasoning": 9902
+            }
+          ],
+          "wall_ms": 705646
+        },
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 1,
+          "cost_usd": 0.6272409999999999,
+          "open": 0,
+          "phase": "fix",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 0,
+            "refused": 1,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "claude",
+              "cache_read": 327145,
+              "cache_write": 65204,
+              "input": 10,
+              "output": 2007,
+              "reasoning": 683
+            }
+          ],
+          "wall_ms": 28388
+        }
+      ],
+      "review_fix_rounds": 1,
+      "rounds": [
+        {
+          "attempts": 1,
+          "fix_commit": null,
+          "head": "a199a10cdcee5352026da164c6f101b884e60d5f",
+          "last": "refused",
+          "reason": "review"
+        }
+      ],
+      "total": {
+        "attempts": 3,
+        "closed": 3,
+        "cost_known": 2,
+        "cost_usd": 8.388988800000002,
+        "open": 0,
+        "results": {
+          "failed": 0,
+          "interrupted": 0,
+          "ok": 2,
+          "refused": 1,
+          "wrong_test": 0
+        },
+        "timed": 3,
+        "tokens": [
+          {
+            "agent": "codex",
+            "cache_read": 1653376,
+            "cache_write": 0,
+            "input": 1732101,
+            "output": 19709,
+            "reasoning": 2726
+          },
+          {
+            "agent": "claude",
+            "cache_read": 6702299,
+            "cache_write": 263584,
+            "input": 86,
+            "output": 32401,
+            "reasoning": 10585
+          }
+        ],
+        "wall_ms": 1296970
+      }
+    }
+  ],
+  "journal": "<root>/p1/.git/orq/journal.jsonl",
+  "not_measured": [
+    "human minutes: the journal records no person's action; the merge, a round run by hand and the time between runs have no row",
+    "sessions with no row: the review sessions shipcraft pr starts (orq runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums",
+    "items delivered without orq run: they have no row and are not listed",
+    "rounds outside orq: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock",
+    "a round that reached its cap: orq starts no session for it and writes no row",
+    "cost of attempts with no cost_usd: codex reports none, and orq keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill",
+    "tokens across agents, and tokens orq could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported",
+    "lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"
+  ],
+  "outside_waits": {
+    "effort_not_measured": "orq knows when an item stopped and when it moved again, not when a person worked",
+    "items": [
+      {
+        "item": "901",
+        "merge_waits_unknown": 0,
+        "open": 0,
+        "orq_actions": {
+          "repairs": 0,
+          "sessions": 6
+        },
+        "outside_actions": {
+          "hand_repairs": 0,
+          "merges": 0,
+          "reruns": 1
+        },
+        "waited_ms": 449500,
+        "waits": [
+          {
+            "attempt": 1,
+            "ended_by": "rerun",
+            "from": "2026-12-06T10:12:30.500Z",
+            "kind": "stop",
+            "lock": null,
+            "ms": 449500,
+            "phase": "fix",
+            "result": "failed",
+            "until": "2026-12-06T10:20:00.000Z"
+          }
+        ]
+      },
+      {
+        "item": "017",
+        "merge_waits_unknown": 0,
+        "open": 0,
+        "orq_actions": {
+          "repairs": 0,
+          "sessions": 3
+        },
+        "outside_actions": {
+          "hand_repairs": 0,
+          "merges": 1,
+          "reruns": 0
+        },
+        "waited_ms": 1289769,
+        "waits": [
+          {
+            "attempt": 1,
+            "ended_by": "merge",
+            "from": "2026-12-06T23:15:09.231Z",
+            "kind": "stop",
+            "lock": null,
+            "ms": 1289769,
+            "phase": "fix",
+            "result": "refused",
+            "until": "2026-12-06T23:36:39.000Z"
+          },
+          {
+            "attempt": null,
+            "ended_by": "merge",
+            "from": "2026-12-06T23:33:06.000Z",
+            "kind": "merge",
+            "lock": "2f681901527c",
+            "ms": 213000,
+            "phase": null,
+            "result": null,
+            "until": "2026-12-06T23:36:39.000Z"
+          }
+        ]
+      }
+    ],
+    "left_out_merge_wait_unknown": 0,
+    "left_out_open": 0,
+    "median_items": 1,
+    "median_ms": 1289769
+  },
+  "schema": "orq-report",
+  "shipcraft": {
+    "items": [
+      {
+        "item": "901",
+        "locks": [
+          {
+            "change_kind": "feature",
+            "first_review_approved": null,
+            "fixes_release": null,
+            "lock": "66a3beb6a1da",
+            "not_measured": null,
+            "recorded": true,
+            "red_to_merge": null,
+            "redos": 0,
+            "reviews": {
+              "error": 0,
+              "passed": 0,
+              "refused": 0
+            },
+            "state": "closed",
+            "unobserved": []
+          }
+        ],
+        "not_measured": null,
+        "prs": []
+      },
+      {
+        "item": "902",
+        "locks": [],
+        "not_measured": "orq recorded no lock for this item",
+        "prs": []
+      },
+      {
+        "item": "014",
+        "locks": [],
+        "not_measured": "orq recorded no lock for this item",
+        "prs": []
+      },
+      {
+        "item": "017",
+        "locks": [
+          {
+            "change_kind": "feature",
+            "first_review_approved": false,
+            "fixes_release": null,
+            "lock": "2f681901527c",
+            "not_measured": null,
+            "recorded": true,
+            "red_to_merge": 2737,
+            "redos": 0,
+            "reviews": {
+              "error": 0,
+              "passed": 1,
+              "refused": 2
+            },
+            "state": "merged",
+            "unobserved": []
+          },
+          {
+            "change_kind": "feature",
+            "first_review_approved": false,
+            "fixes_release": null,
+            "lock": "607770c8f440",
+            "not_measured": null,
+            "recorded": false,
+            "red_to_merge": 1052,
+            "redos": 0,
+            "reviews": {
+              "error": 0,
+              "passed": 1,
+              "refused": 1
+            },
+            "state": "merged",
+            "unobserved": []
+          },
+          {
+            "change_kind": "feature",
+            "first_review_approved": true,
+            "fixes_release": null,
+            "lock": "dd9d9491528a",
+            "not_measured": null,
+            "recorded": false,
+            "red_to_merge": 407,
+            "redos": 0,
+            "reviews": {
+              "error": 0,
+              "passed": 1,
+              "refused": 0
+            },
+            "state": "merged",
+            "unobserved": []
+          }
+        ],
+        "not_measured": null,
+        "prs": [
+          {
+            "changes_requested": 2,
+            "first_round_approved": false,
+            "locks": [
+              "2f681901527c",
+              "607770c8f440",
+              "dd9d9491528a"
+            ],
+            "pr": 24,
+            "red_to_merge": 2737,
+            "rounds": 3
+          }
+        ]
+      }
+    ],
+    "measured": true,
+    "reason": null,
+    "skipped_lines": [
+      7,
+      8,
+      9
+    ],
+    "used": true
+  },
+  "skipped_lines": [
+    4,
+    9
+  ],
+  "version": 1
+}

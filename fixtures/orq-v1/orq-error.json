@@ -1,0 +1,22 @@
+{
+  "args": {
+    "action": "clean_branch",
+    "choice": "hold",
+    "file": "<root>/queues/q.toml",
+    "id": "p1/903/branch_exists"
+  },
+  "by": "orq",
+  "code": "answer_choice_not_taken",
+  "command": "answer",
+  "lines": [
+    "orq refused: p1/903/branch_exists takes no answer hold",
+    "Why: its action is clean_branch; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry",
+    "Next: do what its next line in orq pending <root>/queues/q.toml says"
+  ],
+  "next": "do what its next line in orq pending <root>/queues/q.toml says",
+  "schema": "orq-error",
+  "text": "orq refused: p1/903/branch_exists takes no answer hold\nWhy: its action is clean_branch; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry\nNext: do what its next line in orq pending <root>/queues/q.toml says",
+  "version": 1,
+  "what": "p1/903/branch_exists takes no answer hold",
+  "why": "its action is clean_branch; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry"
+}
