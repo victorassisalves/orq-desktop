@@ -1,4 +1,4 @@
-# Configured, never run: the repository has no remote yet (README, "Plataformas"). Runs the
+# Runs on every push and PR (first green on all three: run 48965309585, 5618a01). Runs the
 # same checks as `npm run check` on Linux, macOS and Windows, and builds each system's bundle.
 # Actions are pinned by commit; the job can only read the repository.
 name: ci
