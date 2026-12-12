@@ -33,6 +33,19 @@ const settle = async (n = 60) => {
   for (let k = 0; k < n; k++) await new Promise((r) => setImmediate(r));
 };
 const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Waits until `done()` holds, then settles. The app counts its tries, not wall time, so a test
+ * waits for the state, never a fixed time: Windows timers run at about 15 ms, so ten 1 ms
+ * sleeps take 150 ms there. Gives up after `ms` and lets the assertions say what is missing.
+ */
+const until = async (/** @type {() => unknown} */ done, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) {
+    await wait(5);
+    await settle();
+  }
+  await settle();
+};
 const Q = '/fixture/queues/q.toml';
 const Q2 = '/fixture/queues/other.toml';
 const ID = 'p1/901/refused/red-1';
@@ -231,8 +244,7 @@ test('answers_unusable is tried once more after a short wait, then its text show
   let b = boot(() => refusal('answer/answer-unusable.json'));
   await inbox(b);
   await b.confirm('hold');
-  await wait(20);
-  await settle();
+  await until(() => b.$('[data-tried-again]'));
   assert.equal(b.answers().length, 2, 'one more try, not more');
   assert.match(b.view(), /data-code="answers_unusable"/);
   assert.match(b.view(), /data-tried-again/);
@@ -241,8 +253,7 @@ test('answers_unusable is tried once more after a short wait, then its text show
   b = boot((n) => (n === 1 ? refusal('answer/answer-unusable.json') : ok()));
   await inbox(b);
   await b.confirm('hold');
-  await wait(20);
-  await settle();
+  await until(() => /Respondido/.test(b.$('#toasts').textContent));
   assert.equal(b.answers().length, 2);
   assert.equal(b.$('[data-answer-result]'), null);
 });
@@ -251,8 +262,7 @@ test('busy (a read holds the slot) is tried again, not shown as a failure', asyn
   const b = boot((n) => (n < 3 ? { kind: 'busy' } : ok()));
   await inbox(b);
   await b.confirm('hold');
-  await wait(20);
-  await settle();
+  await until(() => /Respondido/.test(b.$('#toasts').textContent));
   assert.equal(b.answers().length, 3);
   assert.equal(b.$('[data-answer-result]'), null);
   assert.match(b.$('#toasts').textContent, /Respondido/);
@@ -412,8 +422,7 @@ test('busy for the whole budget: tries in proportion to it, then the busy card, 
   const b = boot(() => ({ kind: 'busy' }), { env: { answerBusyBudgetMs: 10 } });
   await inbox(b);
   await b.confirm('hold');
-  await wait(80);
-  await settle();
+  await until(() => /data-kind="busy"/.test(b.view()));
   assert.equal(b.answers().length, 11, '1 + budget / step tries');
   assert.match(b.view(), /data-kind="busy"/);
   assert.equal(b.$('[data-locked]'), null);
@@ -425,8 +434,7 @@ test('busy for the whole budget: tries in proportion to it, then the busy card, 
   const d = boot((n) => (n < 40 ? { kind: 'busy' } : ok()), { env: { answerBusyMs: 0.01 } });
   await inbox(d);
   await d.confirm('hold');
-  await wait(400);
-  await settle();
+  await until(() => /Respondido/.test(d.$('#toasts').textContent));
   assert.equal(d.answers().length, 40);
   assert.match(d.$('#toasts').textContent, /Respondido/);
 });
@@ -435,8 +443,7 @@ test('answers_unusable: the one retry waits unusableWaitMs', async () => {
   const b = boot(() => refusal('answer/answer-unusable.json'), { env: { unusableWaitMs: 60 } });
   await inbox(b);
   await b.confirm('hold');
-  await wait(150);
-  await settle();
+  await until(() => b.answers().length >= 2);
   const [first, second] = b.answers();
   assert.ok(second, 'retried');
   assert.ok(second[2] - first[2] >= 55, 'waited ' + (second[2] - first[2]) + ' ms');
