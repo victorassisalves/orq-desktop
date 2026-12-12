@@ -2,6 +2,7 @@
 //! `orq_read` roda só `orq status|pending|report <caminho> --json`, uma chamada por vez.
 
 pub mod config;
+pub mod front_hash;
 pub mod orq;
 
 use serde::Serialize;
@@ -13,6 +14,8 @@ use tauri::Manager;
 
 use config::FileConfig;
 use orq::{Outcome, Sub};
+
+pub const FRONT_HASH: &str = env!("FRONT_HASH");
 
 #[derive(Default)]
 struct AppState {
@@ -86,6 +89,8 @@ struct AppInfo {
     orq_error: Option<String>,
     config_file: Option<String>,
     config_error: Option<String>,
+    /// O hash do front embutido neste binário (build.rs).
+    front: &'static str,
 }
 
 #[tauri::command]
@@ -106,6 +111,7 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
             .ok()
             .map(|d| d.join(config::CONFIG_FILE).display().to_string()),
         config_error: e.cfg_error,
+        front: FRONT_HASH,
     }
 }
 
@@ -182,4 +188,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![app_info, orq_read])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_binary_embeds_the_current_front() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        assert_eq!(
+            super::FRONT_HASH,
+            super::front_hash::hash_dir(&dir).unwrap(),
+            "o binário foi compilado com outro front: o build.rs não recompilou depois de mudar src/"
+        );
+    }
 }

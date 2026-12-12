@@ -87,7 +87,7 @@
     const projects = S.status ? C.arr(S.status.projects).map(C.obj) : [];
     const item = (id, n) => '<button class="navitem ' + (S.view === id ? 'on' : '') + '" data-act="go" data-v="' + id + '"' + (S.view === id ? ' aria-current="page"' : '') + '>' + ico(id) + esc(n) +
       (id === 'inbox' && need ? '<span class="count">' + need + '</span>' : '') + '</button>';
-    $('nav').innerHTML = '<div class="brand"><span class="logo" aria-hidden="true">orq</span><span>Orquestrador<small>app desktop, só leitura</small></span></div>' +
+    $('nav').innerHTML = '<div class="brand"><span class="logo" aria-hidden="true">orq</span><span>Orquestrador<small title="hash do front embutido no binário">app só leitura' + (S.info && S.info.front ? ' · front ' + esc(S.info.front.slice(0, 7)) : '') + '</small></span></div>' +
       '<div class="navgroup">Projetos</div>' +
       ['all'].concat(projects.map(p => p.name)).map(n => '<button class="navitem proj ' + (S.project === n ? 'sel' : '') + '" data-act="project" data-v="' + esc(n) + '"' + (S.project === n ? ' aria-pressed="true"' : '') + '><span class="pdot' + (n === 'all' ? ' all' : '') + '"></span><span class="pname">' + (n === 'all' ? 'Todos' : esc(n)) + '</span></button>').join('') +
       '<div class="navgroup">Operação</div>' + item('board', 'Quadro') + item('roadmap', 'Roadmap') + item('runners', 'Vagas, PR e CI') + item('inbox', 'Precisa de você') + item('gargalos', 'Gargalos') + item('uso', 'Uso e custo') +
@@ -126,9 +126,10 @@
     } else if (S.view === 'runners' || S.view === 'gargalos') {
       if (S.err.status) h += Vw.renderOutcomeError('orq status ' + S.queue + ' --json', S.err.status);
       Object.entries(S.err.report).filter(([n]) => S.project === 'all' || n === S.project).forEach(([n, out]) => { h += Vw.renderOutcomeError('orq report ' + n + ' --json', out); });
-      const reps = Object.keys(S.reports).map(n => ({ project: n, doc: S.reports[n] }));
+      // null enquanto nenhum report chegou e nenhum falhou: a tela mostra "lendo", não zero.
+      const names = Object.keys(S.reports);
+      const reps = names.length || Object.keys(S.err.report).length || S.reportAt ? names.map(n => ({ project: n, doc: S.reports[n] })) : null;
       if (S.status) h += S.view === 'runners' ? Vw.renderRunners(S.status, reps, opt) : Vw.renderGargalos(S.status, S.pending, reps, opt);
-      if (!reps.length) h += '<p class="small muted">Lendo o orq report de cada projeto para as rodadas, os PRs e as esperas…</p>';
     } else if (S.view === 'uso') {
       const names = Object.keys(S.reports).filter(n => S.project === 'all' || n === S.project);
       const errs = Object.entries(S.err.report).filter(([n]) => S.project === 'all' || n === S.project);

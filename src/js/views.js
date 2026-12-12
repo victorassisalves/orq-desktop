@@ -230,8 +230,10 @@
     return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
   };
   const pct = x => typeof x === 'number' && isFinite(x) ? Math.round(x * 100) + '%' : 'sem dado';
-  const tile = (key, v, l, d) => '<div class="card tile" data-tile="' + esc(key) + '"><div class="v">' + v + '</div><div class="l">' + esc(l) + '</div><div class="d">' + esc(d || '') + '</div></div>';
+  const tile = (key, v, l, d, wait) => '<div class="card tile" data-tile="' + esc(key) + '"' + (wait ? ' data-loading' : '') + '><div class="v">' + (wait ? '<span class="muted">…</span>' : v) + '</div><div class="l">' + esc(l) + '</div><div class="d">' + esc(d || '') + '</div></div>';
   const inScope = (scope, project) => scope === 'all' || project === scope;
+  // reports === null: o orq report ainda não chegou. A tela mostra "lendo", nunca zero.
+  const LOADING = '<span class="muted" data-loading>lendo o orq report…</span>';
 
   // Roadmap: as três listas do queue.toml, na ordem do arquivo, lidas do orq status.
   function renderRoadmap(doc, opt) {
@@ -264,7 +266,8 @@
       return '<div class="slot' + (busy ? ' busy' : '') + '" data-slot="' + esc(kind + '-' + sl.index) + '"><b>' + esc(kind + '-' + sl.index) + '</b> <span class="muted small">' + esc(busy ? sl.state + (sl.pid != null ? ', pid ' + sl.pid : '') : 'livre') + '</span>' +
         (sl.session_dir ? '<div class="small mono" style="word-break:break-all">' + esc(sl.session_dir) + '</div>' : '') + (sl.detail ? '<div class="small">' + esc(sl.detail) + '</div>' : '') + '</div>';
     };
-    const reps = reports.filter(r => inScope(scope, r.project));
+    const loading = reports == null;
+    const reps = (reports || []).filter(r => inScope(scope, r.project));
     const fixRows = reps.flatMap(({ project, doc }) => arr(obj(doc).items).map(obj).filter(i => arr(i.rounds).length).map(i => ({ project, i })));
     const prRows = reps.flatMap(({ project, doc }) => arr(obj(obj(doc).shipcraft).items).map(obj).flatMap(si => arr(si.prs).map(pr => ({ project, item: si.item, pr: obj(pr) }))));
     const merges = reps.flatMap(({ doc }) => arr(obj(obj(doc).outside_waits).items).flatMap(o => arr(obj(o).waits).map(obj).filter(w => w.kind === 'merge').map(w => w.ms)));
@@ -273,9 +276,9 @@
       '<p class="lead">Cada <span class="mono">shipcraft pr</span> roda o CI local e a revisão nesta máquina e segura uma vaga de runner e uma de sessão.</p>' +
       '<div class="grid g2">' + card('Vagas de runner', L.runners, 'runners') + card('Vagas de sessão', L.sessions, 'sessions') + '</div>' +
       '<div class="grid g2" style="margin-top:12px"><div class="card"><h2 style="margin-top:0">Rodadas de correção ' + srcb('orq report: rounds[]') + '</h2>' +
-      (fixRows.length ? '<table class="small"><tr><th>Item</th><th>ci</th><th>review</th><th>Rodadas</th></tr>' + fixRows.slice(-12).reverse().map(({ project, i }) => '<tr data-fix="' + esc(project + '/' + i.item) + '"><td class="mono">' + esc(project + ' ' + i.item) + '</td><td>' + esc(i.ci_fix_rounds) + '</td><td>' + esc(i.review_fix_rounds) + '</td><td>' + arr(i.rounds).map(x => esc(obj(x).reason) + ' (' + esc(obj(x).last) + ')').join(', ') + '</td></tr>').join('') + '</table>' : '<p class="muted small">Nenhuma rodada ainda.</p>') + '</div>' +
-      '<div class="card"><h2 style="margin-top:0">PRs mesclados ' + srcb('orq report: shipcraft.prs[]') + '</h2><p class="small" data-merge-median>Do CI verde até o seu merge: mediana ' + fmtMs(median(merges)) + ' em ' + merges.length + ' merges.</p>' +
-      (prRows.length ? '<table class="small"><tr><th>PR</th><th>Item</th><th>Rodadas de revisão</th><th>Aprovado de primeira</th><th class="num">RED até o merge</th></tr>' + prRows.slice(-10).reverse().map(({ project, item, pr }) => '<tr data-pr-row="' + esc(pr.pr) + '"><td>#' + esc(pr.pr) + '</td><td class="mono">' + esc(project + ' ' + item) + '</td><td>' + esc(pr.rounds) + '</td><td>' + (pr.first_round_approved === true ? 'sim' : pr.first_round_approved === false ? 'não' : '—') + '</td><td class="num">' + fmtMs(typeof pr.red_to_merge === 'number' ? pr.red_to_merge * 1000 : null) + '</td></tr>').join('') + '</table>' : '<p class="muted small">Nenhum PR mesclado ainda.</p>') + '</div></div>' +
+      (loading ? '<p class="small">' + LOADING + '</p>' : fixRows.length ? '<table class="small"><tr><th>Item</th><th>ci</th><th>review</th><th>Rodadas</th></tr>' + fixRows.slice(-12).reverse().map(({ project, i }) => '<tr data-fix="' + esc(project + '/' + i.item) + '"><td class="mono">' + esc(project + ' ' + i.item) + '</td><td>' + esc(i.ci_fix_rounds) + '</td><td>' + esc(i.review_fix_rounds) + '</td><td>' + arr(i.rounds).map(x => esc(obj(x).reason) + ' (' + esc(obj(x).last) + ')').join(', ') + '</td></tr>').join('') + '</table>' : '<p class="muted small">Nenhuma rodada ainda.</p>') + '</div>' +
+      '<div class="card"><h2 style="margin-top:0">PRs mesclados ' + srcb('orq report: shipcraft.prs[]') + '</h2><p class="small" data-merge-median>Do CI verde até o seu merge: ' + (loading ? LOADING : 'mediana ' + fmtMs(median(merges)) + ' em ' + merges.length + ' merges.') + '</p>' +
+      (loading ? '' : prRows.length ? '<table class="small"><tr><th>PR</th><th>Item</th><th>Rodadas de revisão</th><th>Aprovado de primeira</th><th class="num">RED até o merge</th></tr>' + prRows.slice(-10).reverse().map(({ project, item, pr }) => '<tr data-pr-row="' + esc(pr.pr) + '"><td>#' + esc(pr.pr) + '</td><td class="mono">' + esc(project + ' ' + item) + '</td><td>' + esc(pr.rounds) + '</td><td>' + (pr.first_round_approved === true ? 'sim' : pr.first_round_approved === false ? 'não' : '—') + '</td><td class="num">' + fmtMs(typeof pr.red_to_merge === 'number' ? pr.red_to_merge * 1000 : null) + '</td></tr>').join('') + '</table>' : '<p class="muted small">Nenhum PR mesclado ainda.</p>') + '</div></div>' +
       '<div class="card" style="margin-top:12px"><div class="row"><h2 class="grow" style="margin:0">Releases</h2>' + seal('Later', 'O orq não sabe de release; o trem de release está em Later.') + '</div></div>';
   }
 
@@ -286,7 +289,8 @@
     const groups = {};
     es.filter(e => e.state === 'waits' || e.state === 'waits_for_person').forEach(e => { const k = e.state + ':' + e.reason; (groups[k] = groups[k] || []).push(e); });
     const gk = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length), max = Math.max(1, ...gk.map(k => groups[k].length));
-    const reps = reports.filter(r => inScope(scope, r.project));
+    const loading = reports == null;
+    const reps = (reports || []).filter(r => inScope(scope, r.project));
     const its = reps.flatMap(({ doc }) => arr(obj(doc).items).map(obj));
     const prs = reps.flatMap(({ doc }) => arr(obj(obj(doc).shipcraft).items).flatMap(si => arr(obj(si).prs).map(obj)));
     const ows = reps.map(({ doc }) => obj(doc).outside_waits).filter(Boolean).map(obj);
@@ -298,18 +302,18 @@
     const medianItems = ows.reduce((s, o) => s + (typeof o.median_items === 'number' ? o.median_items : 0), 0);
     return '<div class="row"><h1 class="grow">Gargalos' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status + orq pending + orq report') + '</div>' +
       '<p class="lead">O retrato de agora (orq status, sem histórico) e as latências medidas por item (orq report).</p>' +
-      '<div class="grid g6">' + tile('merged', medianItems, 'Itens mesclados', 'median_items do orq report') +
-      tile('outside', ows.length === 1 ? fmtMs(ows[0].median_ms) : fmtMs(median(owItems.filter(o => !o.open).map(o => o.waited_ms))), 'Espera fora do orq', 'mediana; latência, não esforço') +
-      tile('red-merge', prs.length ? fmtMs(median(prs.map(p => typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null))) : 'sem dado', 'RED até o merge', 'Shipcraft, mediana') +
-      tile('first-round', prs.length ? pct(prs.filter(p => p.first_round_approved === true).length / prs.length) : 'sem dado', 'Revisão aprovada de primeira', prs.length + ' PRs') +
-      tile('no-fix', its.length ? pct(noFix / its.length) : 'sem dado', 'Itens sem rodada de correção', its.length + ' itens') +
+      '<div class="grid g6">' + tile('merged', medianItems, 'Itens mesclados', loading ? 'lendo o orq report…' : 'median_items do orq report', loading) +
+      tile('outside', ows.length === 1 ? fmtMs(ows[0].median_ms) : fmtMs(median(owItems.filter(o => !o.open).map(o => o.waited_ms))), 'Espera fora do orq', loading ? 'lendo o orq report…' : 'mediana; latência, não esforço', loading) +
+      tile('red-merge', prs.length ? fmtMs(median(prs.map(p => typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null))) : 'sem dado', 'RED até o merge', loading ? 'lendo o orq report…' : 'Shipcraft, mediana', loading) +
+      tile('first-round', prs.length ? pct(prs.filter(p => p.first_round_approved === true).length / prs.length) : 'sem dado', 'Revisão aprovada de primeira', loading ? 'lendo o orq report…' : prs.length + ' PRs', loading) +
+      tile('no-fix', its.length ? pct(noFix / its.length) : 'sem dado', 'Itens sem rodada de correção', loading ? 'lendo o orq report…' : its.length + ' itens', loading) +
       tile('pending', pending && typeof pending.count === 'number' ? pending.count : '—', 'Esperando você agora', 'orq pending count') + '</div>' +
       (top ? '<div class="verdict" data-top="' + esc(groups[top][0].reason) + '"><b>Onde está parado agora: ' + esc(C.reasonLabel(groups[top][0].reason)) + '.</b> ' + groups[top].length + ' de ' + es.length + ' entradas ativas.</div>' : '<div class="verdict" data-top="">Nenhuma entrada de Now esperando agora.</div>') +
       '<div class="grid g2"><div class="card"><h2 style="margin-top:0">Quem espera agora e por quê</h2>' +
       (gk.length ? gk.map(k => { const e = groups[k][0]; return '<div class="hbar" data-group="' + esc(k) + '" title="' + esc(groups[k].map(x => x.project + ' ' + x.item).join(', ')) + '"><span class="small">' + (e.state === 'waits_for_person' ? 'você: ' : '') + esc(C.reasonLabel(e.reason)) + '</span><div class="track"><i' + (k === top ? ' class="top"' : '') + ' style="width:' + (100 * groups[k].length / max) + '%"></i></div><span class="val">' + groups[k].length + '</span></div>'; }).join('') : '<p class="muted small">Ninguém espera.</p>') + '</div>' +
       '<div class="card"><h2 style="margin-top:0">Recursos agora</h2>' + meter('Itens em andamento (geral)', L.wip) + arr(doc.projects).map(obj).filter(p => inScope(scope, p.name)).map(p => meter('Em andamento em ' + p.name, p.wip)).join('') + meter('Sessões de agente', L.sessions) + meter('Vagas de runner', L.runners) + '</div></div>' +
       '<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Esperas fora do orq por item</h2>' +
-      (owItems.length ? '<table class="small"><tr><th>Item</th><th>Esperas</th><th class="num">Total</th><th>Fora do orq</th></tr>' + owItems.slice(-12).reverse().map(o => '<tr data-wait="' + esc(o.item) + '"><td class="mono">' + esc(o.item) + '</td><td>' + arr(o.waits).map(obj).map(w => w.kind === 'merge' ? 'merge ' + fmtMs(w.ms) : 'parou (' + esc(w.phase) + ' ' + esc(w.result) + ') ' + (typeof w.ms === 'number' ? fmtMs(w.ms) : 'aberta')).join('; ') + '</td><td class="num">' + fmtMs(o.waited_ms) + '</td><td>merges ' + esc(obj(o.outside_actions).merges) + ', reruns ' + esc(obj(o.outside_actions).reruns) + ', reparos ' + esc(obj(o.outside_actions).hand_repairs) + '</td></tr>').join('') + '</table>' : '<p class="muted small">Sem esperas medidas ainda.</p>') + '</div>' +
+      (loading ? '<p class="small">' + LOADING + '</p>' : owItems.length ? '<table class="small"><tr><th>Item</th><th>Esperas</th><th class="num">Total</th><th>Fora do orq</th></tr>' + owItems.slice(-12).reverse().map(o => '<tr data-wait="' + esc(o.item) + '"><td class="mono">' + esc(o.item) + '</td><td>' + arr(o.waits).map(obj).map(w => w.kind === 'merge' ? 'merge ' + fmtMs(w.ms) : 'parou (' + esc(w.phase) + ' ' + esc(w.result) + ') ' + (typeof w.ms === 'number' ? fmtMs(w.ms) : 'aberta')).join('; ') + '</td><td class="num">' + fmtMs(o.waited_ms) + '</td><td>merges ' + esc(obj(o.outside_actions).merges) + ', reruns ' + esc(obj(o.outside_actions).reruns) + ', reparos ' + esc(obj(o.outside_actions).hand_repairs) + '</td></tr>').join('') + '</table>' : '<p class="muted small">Sem esperas medidas ainda.</p>') + '</div>' +
       '<div class="card" style="margin-top:12px"><div class="row"><h2 class="grow" style="margin:0">Entradas por estado ao longo do tempo</h2>' + seal('amostrado pelo app', 'O orq status é um retrato; o histórico precisaria ser amostrado pelo app.') + '</div></div>';
   }
 

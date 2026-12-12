@@ -6,9 +6,10 @@
   "type": "commonjs",
   "scripts": {
     "dev": "tauri dev",
-    "build:app": "tauri build --bundles app",
+    "build:app": "tauri build --bundles app && node scripts/check-bundle.js",
     "icons": "tauri icon icon-source.svg",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "check:bundle": "node scripts/check-bundle.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"

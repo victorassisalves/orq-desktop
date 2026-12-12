@@ -102,3 +102,18 @@ test('median', () => {
   assert.equal(V.median([4, 1, 2, 3]), 2.5);
   assert.equal(V.median([null, 'x']), null);
 });
+
+test('enquanto o orq report não chegou, Vagas e Gargalos mostram "lendo", nunca zero', () => {
+  const r = V.renderRunners(STATUS, null);
+  assert.ok(r.includes('data-loading'));
+  assert.ok(!r.includes('Nenhum PR mesclado ainda.'));
+  assert.ok(!r.includes('Nenhuma rodada ainda.'));
+  assert.ok(!r.includes('em 0 merges'));
+  const g = V.renderGargalos(STATUS, PENDING, null);
+  for (const k of ['merged', 'outside', 'red-merge', 'first-round', 'no-fix']) assert.ok(g.includes('data-tile="' + k + '" data-loading'), k);
+  assert.ok(!g.includes('Sem esperas medidas ainda.'));
+  assert.ok(!/data-tile="merged"[^>]*><div class="v">0</.test(g));
+  // O que vem do status e do pending continua aparecendo.
+  assert.ok(g.includes('data-tile="pending"><div class="v">2<'));
+  assert.ok(r.includes('data-slot="session-1"'));
+});

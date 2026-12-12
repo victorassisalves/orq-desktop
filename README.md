@@ -47,7 +47,7 @@ npm run dev
 npm run build:app
 ```
 
-O app sai em `src-tauri/target/release/bundle/macos/orq.app`. Ele não é assinado: na primeira vez, abra com o botão direito → Abrir.
+O app sai em `src-tauri/target/release/bundle/macos/orq.app`. No fim, `scripts/check-bundle.js` confere que o binário do `.app` embute o front atual de `src/` (o hash que o `build.rs` grava; a barra lateral mostra os 7 primeiros dígitos). O `build.rs` vigia `src/`, então mudar só o front recompila o binário. Se um `orq.app` já estiver aberto, feche-o antes de abrir o novo: o `open` só traz a instância antiga para a frente. Ele não é assinado: na primeira vez, abra com o botão direito → Abrir.
 
 ## Testes
 
