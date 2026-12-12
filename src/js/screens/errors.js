@@ -6,26 +6,33 @@
 import { html } from '../html.js';
 import { arr, obj, refusalCode } from '../contract.js';
 
-/** The rows of orq's own three parts. @param {import('../i18n.js').I18n} i @param {Record<string, any>} r */
+/** orq's whole text (lines past the three parts included), folded. @param {import('../i18n.js').I18n} i @param {string} text */
+const whole = (i, text, /** @type {string} */ what) =>
+  html`<details class="mt6" data-key="${'refusal-text ' + what}">
+    <summary class="small">${i.t('refusal.full_text')}</summary>
+    <pre class="small pre" lang="en">${text}</pre>
+  </details>`;
+
+/** The rows of orq's own three parts. @param {import('../i18n.js').I18n} i @param {Refusal} r */
 const parts = (i, r) =>
   html`<table class="small mt6">
     <tbody>
       <tr>
         <th scope="row" class="mono">${i.t('refusal.what')}</th>
-        <td class="mono" data-what>${r.what}</td>
+        <td class="mono" lang="en" data-what>${r.what}</td>
       </tr>
       ${
         r.why
           ? html`<tr>
               <th scope="row" class="mono">${i.t('refusal.why')}</th>
-              <td class="mono" data-why>${r.why}</td>
+              <td class="mono" lang="en" data-why>${r.why}</td>
             </tr>`
           : ''
       }${
         r.next
           ? html`<tr>
               <th scope="row" class="mono">${i.t('refusal.next')}</th>
-              <td class="mono" data-next>${r.next}</td>
+              <td class="mono" lang="en" data-next>${r.next}</td>
             </tr>`
           : ''
       }
@@ -35,19 +42,22 @@ const parts = (i, r) =>
 /**
  * The title of a refusal: the code's sentence with its args when orq gave a code the app
  * knows and the args it cites are there; else the generic one.
- * @param {import('../i18n.js').I18n} i @param {Record<string, any>} r
+ * @param {import('../i18n.js').I18n} i @param {Refusal} r
  */
 function refusalTitle(i, r) {
   const code = refusalCode(r.code);
   const args = obj(r.args);
   const key = 'refusal_code.' + code;
-  const needs = REFUSAL_ARGS[code] || [];
-  if (code !== 'refused' && needs.every((k) => typeof args[k] === 'string')) return i.t(key, Object.fromEntries(needs.map((k) => [k, args[k]])));
+  const needs = REFUSAL_ARGS[/** @type {keyof typeof REFUSAL_ARGS} */ (code)] || [];
+  // A choice is a code orq names (retry, hold): said in the person's language, as on the board.
+  const shown = (/** @type {string} */ k) => (k === 'choice' ? i.label('choice', args[k]) : args[k]);
+  if (code !== 'refused' && needs.every((k) => typeof args[k] === 'string')) return i.t(key, Object.fromEntries(needs.map((k) => [k, shown(k)])));
   return i.label('outcome', 'refused');
 }
 
 /** The args each code's sentence cites (the 082 table's last column, as far as the sentence uses them). */
-/** @type {Record<string, string[]>} */
+/** Every code of CODES.refusal_code has an entry (tsc checks it), so a new code cannot be missed. */
+/** @type {Record<import('../../../types/shapes.js').Code<'refusal_code'>, string[]>} */
 const REFUSAL_ARGS = {
   argument_not_utf8: ['argument'],
   queue_file_missing: ['file'],
@@ -64,24 +74,79 @@ const REFUSAL_ARGS = {
   answer_id_unknown: ['id'],
   answer_choice_not_taken: ['id', 'choice'],
   usage: [],
+  // The generic code: its title is the generic one (refusalTitle).
+  refused: [],
 };
 
-/** @param {import('../i18n.js').I18n} i @param {string} what @param {unknown} outcome */
+/** @typedef {import('../../../types/shapes.js').Outcome} Outcome */
+/** @typedef {import('../../../types/shapes.js').Refusal} Refusal */
+
+/**
+ * The keys of each outcome kind, as types/shapes.d.ts has them: tests/outcomes.test.js checks
+ * them against fixtures/outcomes.json, which the Rust side writes from its own `Outcome`.
+ * @type {Record<Outcome['kind'], string[]>}
+ */
+export const OUTCOME_KEYS = {
+  ok: ['doc', 'ms'],
+  refused: ['refusal', 'text'],
+  usage: ['refusal', 'text'],
+  failed: ['exit', 'stderr'],
+  timeout: ['after_ms'],
+  not_found: ['detail'],
+  spawn_failed: ['detail'],
+  bad_json: ['detail'],
+  too_large: ['limit_bytes'],
+  output_held: ['exit', 'stuck', 'after_ms'],
+  busy: [],
+  invalid_request: ['detail'],
+};
+
+/** The line under the title that only some kinds have. @param {import('../i18n.js').I18n} i @param {Outcome} out */
+function extra(i, out) {
+  switch (out.kind) {
+    case 'not_found':
+    case 'spawn_failed':
+    case 'bad_json':
+    case 'invalid_request':
+      return html`<p class="small mono mt6">${out.detail}</p>`;
+    case 'timeout':
+      return html`<p class="small mt6">${i.t('outcome.timeout_after', { d: i.dur(out.after_ms) })}</p>`;
+    case 'output_held':
+      return html`<p class="small mt6">${i.t('outcome.output_held_detail', { pipes: i.list(arr(out.stuck)) })}</p>`;
+    case 'too_large':
+      return html`<p class="small mt6">${i.t('outcome.too_large_limit', { mb: i.num(Math.round((out.limit_bytes || 0) / 1048576)) })}</p>`;
+    case 'failed':
+      return html`${out.stderr ? html`<pre class="small pre" lang="en">${out.stderr}</pre>` : ''}
+        <p class="small mt6">${out.exit == null ? i.t('outcome.by_signal') : i.t('outcome.exit', { code: out.exit })}</p>`;
+    default:
+      return '';
+  }
+}
+
+/** A refusal or usage error: orq's parts (or its text), the hint, who refused, the whole text. @param {import('../i18n.js').I18n} i @param {Refusal | null} r @param {string} text @param {string} what the call, which keys the card's folded text */
+function refusalBody(i, r, text, what) {
+  if (!r) return text ? html`<pre class="small pre" lang="en">${text}</pre>` : '';
+  const code = refusalCode(r.code);
+  const hint = i.has('refusal_hint.' + code) ? html`<p class="small mt6" data-hint>${i.t('refusal_hint.' + code)}</p>` : '';
+  const by = r.by && r.by !== 'orq' ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
+  return html`${by}${parts(i, r)}${hint}${text ? whole(i, text, what) : ''}`;
+}
+
+/**
+ * The card for a call that gave no document. The backend's value is checked for a `kind`; the
+ * rest is read as types/shapes.d.ts's `Outcome` (fixtures/outcomes.json ties it to the Rust side).
+ * @param {import('../i18n.js').I18n} i @param {string} what @param {unknown} outcome
+ */
 export function outcomeCard(i, what, outcome) {
-  const out = obj(outcome);
-  const r = out.refusal ? obj(out.refusal) : null;
+  const raw = obj(/** @type {Record<string, unknown>} */ (outcome));
+  const out = /** @type {Outcome} */ (typeof raw.kind === 'string' ? raw : { kind: 'bad_json', detail: String(outcome) });
+  const withRefusal = out.kind === 'refused' || out.kind === 'usage' ? out : null;
+  const r = withRefusal && withRefusal.refusal ? /** @type {Refusal} */ ({ ...withRefusal.refusal, args: withRefusal.refusal.args || {} }) : null;
   const code = r ? refusalCode(r.code) : '';
   const title = r ? refusalTitle(i, r) : i.label('outcome', out.kind);
-  const hint = r && i.has('refusal_hint.' + code) ? html`<p class="small mt6" data-hint>${i.t('refusal_hint.' + code)}</p>` : '';
-  const by = r && r.by && r.by !== 'orq' ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
   return html`<div class="card refusal" data-kind="${out.kind}" data-code="${code}">
     <div class="row"><b class="grow">${title}</b><span class="mono small">${what}</span></div>
-    ${by}${r ? parts(i, r) : out.stderr ? html`<pre class="small pre">${out.stderr}</pre>` : ''}${hint}
-    ${out.detail ? html`<p class="small mono mt6">${out.detail}</p>` : ''}
-    ${out.kind === 'timeout' ? html`<p class="small mt6">${i.t('outcome.timeout_after', { d: i.dur(out.after_ms) })}</p>` : ''}
-    ${out.kind === 'output_held' ? html`<p class="small mt6">${i.t('outcome.output_held_detail', { pipes: i.list(arr(out.stuck).map(String)) })}</p>` : ''}
-    ${out.kind === 'too_large' ? html`<p class="small mt6">${i.t('outcome.too_large_limit', { mb: Math.round((out.limit_bytes || 0) / 1048576) })}</p>` : ''}
-    ${out.kind === 'failed' ? html`<p class="small mt6">${out.exit == null ? i.t('outcome.by_signal') : i.t('outcome.exit', { code: out.exit })}</p>` : ''}
+    ${withRefusal ? refusalBody(i, r, withRefusal.text || '', what) : extra(i, out)}
   </div>`;
 }
 

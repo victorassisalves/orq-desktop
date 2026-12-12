@@ -29,15 +29,15 @@ export const off = (/** @type {I18n} */ i, /** @type {string} */ labelKey, /** @
   html`<button class="btn sm" disabled title="${i.t(tipKey)}">${i.t(labelKey)}</button>${seal(i, tipKey, tagKey)}`;
 
 /** "used of allowed" for a limit; `?` when orq does not know. */
-export function usedOf(/** @type {I18n} */ i, /** @type {unknown} */ l) {
+export function usedOf(/** @type {I18n} */ i, /** @type {import('./docs.js').Limit} */ l) {
   const o = obj(l);
   return i.t('ui.used_of', { used: o.used == null ? '?' : o.used, allowed: o.allowed == null ? '?' : o.allowed });
 }
-export function isFull(/** @type {unknown} */ l) {
+export function isFull(/** @type {import('./docs.js').Limit} */ l) {
   const o = obj(l);
   return typeof o.used === 'number' && typeof o.allowed === 'number' && o.used >= o.allowed;
 }
-export const limitBadge = (/** @type {I18n} */ i, /** @type {string} */ nameKey, /** @type {unknown} */ l) =>
+export const limitBadge = (/** @type {I18n} */ i, /** @type {string} */ nameKey, /** @type {import('./docs.js').Limit} */ l) =>
   html`<span class="badge ${isFull(l) ? 'warn' : 'info'}">${i.t(nameKey)} ${usedOf(i, l)}</span>`;
 
 /** A bar; its width is set from data-w after render (the CSP allows no inline style). */
@@ -56,7 +56,7 @@ export function itemOf(doc, project, id) {
   return p ? obj(arr(p.items).find((it) => obj(it).id === id)) : {};
 }
 
-export function lastRowText(/** @type {I18n} */ i, /** @type {unknown} */ row) {
+export function lastRowText(/** @type {I18n} */ i, /** @type {import('./docs.js').LastRow} */ row) {
   const r = obj(row);
   if (!r.phase) return '';
   return i.t('ui.last_row', {
@@ -68,7 +68,7 @@ export function lastRowText(/** @type {I18n} */ i, /** @type {unknown} */ row) {
 }
 
 /** "Waits: same area", "Can start (fresh)": from state, reason and start. */
-export function entryTitle(/** @type {I18n} */ i, /** @type {Record<string, any>} */ e) {
+export function entryTitle(/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e) {
   let s = i.label('state', e.state);
   if (e.reason) s += i.t('ui.colon') + i.label('reason', e.reason);
   if (e.state === 'can_start' && e.start) s += i.t('ui.paren', { x: i.label('start', e.start) });
@@ -76,7 +76,7 @@ export function entryTitle(/** @type {I18n} */ i, /** @type {Record<string, any>
 }
 
 /** The newest `started` of an item's attempts, for "latest N" across projects. */
-export function latestStart(/** @type {unknown} */ item) {
+export function latestStart(/** @type {Partial<import('./docs.js').ReportItem> | null | undefined} */ item) {
   let best = '';
   for (const a of arr(obj(item).attempts)) {
     const s = obj(a).started;
@@ -90,7 +90,7 @@ export const gapList = (/** @type {I18n} */ i, /** @type {unknown} */ gaps) =>
   i.list((Array.isArray(gaps) ? gaps : []).map((/** @type {unknown} */ g) => i.label('gap', g)));
 
 /** A project's base: how far behind (with orq's detail as a tip), or its state. */
-export const baseBadge = (/** @type {I18n} */ i, /** @type {Record<string, any>} */ p) =>
+export const baseBadge = (/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusProject>} */ p) =>
   p.stale_base_behind
     ? html`<span class="badge warn" title="${p.stale_base_detail}">${i.t('board.behind', { n: p.stale_base_behind })}</span>`
     : html`<span class="badge">${i.t('proj.base', { base: i.label('base', p.stale_base) })}</span>`;
@@ -103,6 +103,22 @@ export function median(/** @type {unknown[]} */ xs) {
   if (!v.length) return null;
   const m = Math.floor(v.length / 2);
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+/**
+ * The median outside wait across projects, by orq's own rule (orq-core outside_waits.rs,
+ * outside_median): only items with a merge, no open wait and no merge wait Shipcraft could not
+ * date are counted; an even count takes the two middle values' mean, rounded down to a whole ms.
+ * @param {{ open?: number | null, waited_ms?: number | null, merge_waits_unknown?: number | null, outside_actions?: { merges?: number | null } | null }[]} items
+ */
+export function outsideMedian(items) {
+  const v = items
+    .filter((e) => (e.outside_actions?.merges || 0) > 0 && !e.open && !e.merge_waits_unknown && typeof e.waited_ms === 'number')
+    .map((e) => /** @type {number} */ (e.waited_ms))
+    .sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.floor((v[m - 1] + v[m]) / 2);
 }
 
 /** A "reading orq report" line, never a zero. */

@@ -7,7 +7,9 @@
 import { arr, obj, docProblem } from './contract.js';
 
 /**
- * @typedef {{ kind: string, doc?: any, [k: string]: any }} Outcome
+ * The backend's answer (types/shapes.d.ts, tied to orq.rs by fixtures/outcomes.json). The
+ * scheduler reads only `kind`, `doc` and a refusal's code, so tests may pass partial ones.
+ * @typedef {import('../../types/shapes.js').Outcome | { kind: string, doc?: any, [k: string]: any }} Outcome
  * @typedef {{ doc: import('./docs.js').ReportDoc | null, at: number, err: Outcome | null, tried: number, name: string, noRuns?: boolean }} ReportSlot
  * @typedef {{
  *   queue: string, gen: number, busy: boolean,
@@ -17,8 +19,17 @@ import { arr, obj, docProblem } from './contract.js';
  * }} State
  */
 
-/** orq-error's journal_missing (orq item 082): the project has no run yet. */
-const noRunsYet = (/** @type {Outcome} */ out) => out.kind === 'refused' && !!out.refusal && out.refusal.code === 'journal_missing';
+/**
+ * The project has no run yet: orq-error's journal_missing (orq item 082), or, from an orq
+ * before 082, orq's own refusal whose first line starts with this (orq-cli tests/report.rs,
+ * missing_journal_refuses_without_creating_it).
+ */
+const NO_JOURNAL_BEFORE_082 = 'no attempt journal at ';
+const noRunsYet = (/** @type {Outcome} */ out) =>
+  out.kind === 'refused' &&
+  !!out.refusal &&
+  (out.refusal.code === 'journal_missing' ||
+    (out.refusal.by === 'orq' && typeof out.refusal.what === 'string' && out.refusal.what.startsWith(NO_JOURNAL_BEFORE_082)));
 
 /** An orq-report v1 with no items: what a project with no runs reads as. */
 const emptyReport = () => /** @type {import('./docs.js').ReportDoc} */ ({ schema: 'orq-report', version: 1, items: [], not_measured: [] });
@@ -97,8 +108,20 @@ export function createScheduler(deps) {
   /** The loop in flight: a second caller waits for it (it picks up what that caller asked for). */
   /** @type {Promise<void> | null} */
   let current = null;
+  /** Something asked for a read while the loop ran: run once more before resolving. */
+  let again = false;
   function loop() {
-    if (!current) current = run().finally(() => (current = null));
+    if (current) {
+      // The loop may be past its last check already: it runs once more for this caller.
+      again = true;
+      return current;
+    }
+    current = (async () => {
+      do {
+        again = false;
+        await run();
+      } while (again);
+    })().finally(() => (current = null));
     return current;
   }
 
@@ -146,10 +169,19 @@ export function createScheduler(deps) {
         forced.delete(p.path);
         if (gen !== s.gen) continue;
         /** @type {ReportSlot} */
-        const slot = { doc: prev ? prev.doc : null, at: prev ? prev.at : 0, err: null, tried: now(), name: String(p.name) };
+        const slot = {
+          doc: prev ? prev.doc : null,
+          at: prev ? prev.at : 0,
+          err: null,
+          tried: now(),
+          name: String(p.name),
+          // Kept with the document it describes: a later failed read keeps both.
+          noRuns: prev ? prev.noRuns : false,
+        };
         if (out.kind === 'ok') {
           slot.doc = out.doc;
           slot.at = now();
+          slot.noRuns = false;
         } else if (out.kind === 'busy') slot.tried = prev ? prev.tried : 0;
         else if (noRunsYet(out)) {
           // orq 082: a project no `orq run` has written a journal for yet is a normal empty

@@ -35,16 +35,16 @@ export function render(c) {
         .map((w) => w.ms),
     ),
   );
-  const cell = (/** @type {unknown} */ s, /** @type {string} */ kind) => {
+  const cell = (/** @type {import('../docs.js').Slot} */ s, /** @type {string} */ kind) => {
     const sl = obj(s),
       busy = sl.state && sl.state !== 'free';
     return html`<div class="slot${busy ? ' busy' : ''}" data-slot="${kind + '-' + sl.index}">
       <b>${i.t('runners.slot_name', { kind: i.label('slotkind', kind), n: sl.index })}</b>
       <span class="muted small">${busy ? i.label('slot', sl.state) + (sl.pid != null ? i.t('proj.pid', { pid: sl.pid }) : '') : i.t('slot.free')}</span
-      >${sl.session_dir ? html`<div class="small mono break">${sl.session_dir}</div>` : ''}${sl.detail ? html`<div class="small">${sl.detail}</div>` : ''}
+      >${sl.session_dir ? html`<div class="small mono break">${sl.session_dir}</div>` : ''}${sl.detail ? html`<div class="small" lang="en">${sl.detail}</div>` : ''}
     </div>`;
   };
-  const slotCard = (/** @type {string} */ key, /** @type {string} */ limit, /** @type {string} */ k, /** @type {string} */ kind) =>
+  const slotCard = (/** @type {string} */ key, /** @type {string} */ limit, /** @type {'runners' | 'sessions'} */ k, /** @type {string} */ kind) =>
     html`<div class="card">
       <div class="row">
         <h2 class="grow m0">${i.t(key)}</h2>

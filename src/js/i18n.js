@@ -80,7 +80,9 @@ export function makeI18n(locale, opts = {}) {
     if (typeof e === 'string') s = e;
     else {
       const n = vars && isNum(vars.n) ? /** @type {number} */ (vars.n) : 0;
-      s = e[plural.select(n)] ?? e.other ?? key;
+      // Zero takes `zero` when the entry has it, else `other`: pt-BR's rules put 0 with `one`
+      // ("0 pendência"), and both languages say "0 pendências" / "0 entries".
+      s = (n === 0 ? (e.zero ?? e.other) : e[plural.select(n)]) ?? e.other ?? key;
     }
     if (!vars) return s;
     return s.replace(/\{(\w+)\}/g, (m, k) => {

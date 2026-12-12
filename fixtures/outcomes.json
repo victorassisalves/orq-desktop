@@ -1,0 +1,78 @@
+[
+  {
+    "kind": "ok",
+    "doc": {
+      "schema": "orq-pending",
+      "version": 1
+    },
+    "ms": 12
+  },
+  {
+    "kind": "refused",
+    "refusal": {
+      "what": "queue file /nonexistent/q.toml cannot be read",
+      "why": "/nonexistent/q.toml does not exist",
+      "next": "give orq the path of a queue file it can read",
+      "code": "queue_file_missing",
+      "by": "orq",
+      "args": {
+        "file": "/nonexistent/q.toml"
+      }
+    },
+    "text": "orq refused: …"
+  },
+  {
+    "kind": "usage",
+    "refusal": {
+      "what": "queue file /nonexistent/q.toml cannot be read",
+      "why": "/nonexistent/q.toml does not exist",
+      "next": "give orq the path of a queue file it can read",
+      "code": "queue_file_missing",
+      "by": "orq",
+      "args": {
+        "file": "/nonexistent/q.toml"
+      }
+    },
+    "text": "orq: usage: …"
+  },
+  {
+    "kind": "failed",
+    "exit": 101,
+    "stderr": "panic"
+  },
+  {
+    "kind": "timeout",
+    "after_ms": 20000
+  },
+  {
+    "kind": "not_found",
+    "detail": "d"
+  },
+  {
+    "kind": "spawn_failed",
+    "detail": "d"
+  },
+  {
+    "kind": "bad_json",
+    "detail": "d"
+  },
+  {
+    "kind": "too_large",
+    "limit_bytes": 1
+  },
+  {
+    "kind": "output_held",
+    "exit": 0,
+    "stuck": [
+      "stdout"
+    ],
+    "after_ms": 1
+  },
+  {
+    "kind": "busy"
+  },
+  {
+    "kind": "invalid_request",
+    "detail": "d"
+  }
+]

@@ -8,7 +8,7 @@ import { src, inScope, heading, off } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
-/** @param {Ctx} c @param {Record<string, any>} pe */
+/** @param {Ctx} c @param {Partial<import('../docs.js').PendingEntry>} pe */
 function card(c, pe) {
   const { i } = c;
   const action = actionCode(pe.action);
@@ -16,7 +16,7 @@ function card(c, pe) {
   const cmd = obj(pe.command),
     ev = obj(pe.evidence),
     pr = pe.pr ? obj(pe.pr) : null;
-  const evidence = EVIDENCE_KEYS.filter((k) => typeof ev[k] === 'string' && ev[k]);
+  const evidence = EVIDENCE_KEYS.filter((k) => typeof ev[/** @type {keyof typeof ev} */ (k)] === 'string' && ev[/** @type {keyof typeof ev} */ (k)]);
   const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
   const decisions = arr(pe.decisions).map(obj);
   const copy = html`<button class="btn sm" data-act="copy" data-v="${cmd.text}">${i.t('inbox.copy')}</button>`;
@@ -37,14 +37,14 @@ function card(c, pe) {
       ><span class="badge${merge ? ' info' : ''}" title="${i.t('inbox.action_code', { code: pe.action })}">${i.label('action', action)}</span
       ><span class="badge">${i.label('reason', pe.reason)}</span>
     </div>
-    <div class="small mono" title="${i.t('inbox.why_tip')}">${pe.why}</div>
-    <div class="small mt4"><b>${i.t('inbox.next')}</b> <span class="mono">${pe.next}</span></div>
+    <div class="small mono" lang="en" title="${i.t('inbox.why_tip')}">${pe.why}</div>
+    <div class="small mt4"><b>${i.t('inbox.next')}</b> <span class="mono" lang="en">${pe.next}</span></div>
     ${pr ? html`<div class="small mt4" data-pr="${pr.number}"><b>${i.t('inbox.pr', { pr: pr.number })}</b> <span class="mono muted">${pr.url}</span></div>` : ''}
     ${
       refusal.length
         ? html`<div class="small mt6" data-refusal>
             <b>${i.t('inbox.last_refusal')}</b>
-            <pre class="pre">${refusal.join('\n')}</pre>
+            <pre class="pre" lang="en">${refusal.join('\n')}</pre>
           </div>`
         : ''
     }
@@ -64,7 +64,7 @@ function card(c, pe) {
         ? html`<div class="small muted mt6">
             ${i.t('inbox.evidence')}
             ${[
-              ...evidence.map((k) => html`${i.t('evidence.' + k)} <span class="mono">${ev[k]}</span>`),
+              ...evidence.map((k) => html`${i.t('evidence.' + k)} <span class="mono">${ev[/** @type {keyof typeof ev} */ (k)]}</span>`),
               ...(pe.wrong_test ? [html`${i.t('evidence.wrong_test')} <span class="mono">${pe.wrong_test}</span>`] : []),
               ...(arr(pe.branches).length ? [html`${i.t('evidence.branches')} <span class="mono">${i.list(arr(pe.branches).map(String))}</span>`] : []),
             ].map((x, n) => html`${n ? i.t('ui.dot_sep') : ''}${x}`)}
@@ -88,7 +88,7 @@ export function render(c) {
   // With a project chosen, the numbers are the project's; under "all", orq's own.
   const count = scope === 'all' && typeof doc.count === 'number' ? doc.count : mine.length;
   const heldN = scope === 'all' && typeof doc.held === 'number' ? doc.held : held.length;
-  const sec = (/** @type {string} */ key, /** @type {Record<string, any>[]} */ list, /** @type {string} */ emptyKey) =>
+  const sec = (/** @type {string} */ key, /** @type {Partial<import('../docs.js').PendingEntry>[]} */ list, /** @type {string} */ emptyKey) =>
     html`<h2>${i.t(key, { n: list.length })}</h2>
       ${list.length ? list.map((e) => card(c, e)) : html`<p class="muted">${i.t(emptyKey)}</p>`}`;
   return html`${heading(i, 'inbox.title', scope, src(i, 'orq pending --json'))}

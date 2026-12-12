@@ -259,6 +259,7 @@ export function createApp(env) {
             <b>${i.t('setup.no_orq')}</b>
             <p class="small mono">${info.orq_error}</p>
             <p class="small">${i.t('setup.no_orq_hint', { file: info.config_file || 'config.json' })}</p>
+            ${info.platform === 'windows' ? html`<p class="small" data-wsl-hint>${i.t('setup.no_orq_wsl_hint')}</p>` : ''}
           </div>`
         : ''
     }
@@ -413,7 +414,32 @@ export function createApp(env) {
    * One read cycle: the queue, then the due reports. A fatal banner clears after a whole cycle
    * with no new error that starts once the banner has been up for `fatalMs`.
    */
-  async function cycle() {
+  /**
+   * The cycle in flight. The window's focus and visibility fire in the same moment, for one
+   * cycle: a call in the same tick as the cycle's start joins it. A call later on (the cycle is
+   * reading reports, say) runs one more cycle after it, so it is never lost.
+   * @type {Promise<void> | null}
+   */
+  let cycling = null;
+  let justStarted = false;
+  let cycleAgain = false;
+  function cycle() {
+    if (cycling) {
+      if (!justStarted) cycleAgain = true;
+      return cycling;
+    }
+    justStarted = true;
+    setTimeout(() => (justStarted = false), 0);
+    cycling = (async () => {
+      do {
+        cycleAgain = false;
+        await runCycle();
+      } while (cycleAgain);
+    })().finally(() => (cycling = null));
+    return cycling;
+  }
+
+  async function runCycle() {
     const n = ++UI.cycles;
     const old = UI.fatal != null && now() - UI.fatalAt >= fatalMs;
     // Cheap: the backend reads config.json again only when it changed, so a fixed config

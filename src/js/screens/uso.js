@@ -10,8 +10,8 @@ const TOKEN_KEYS = ['input', 'cache_read', 'cache_write', 'output', 'reasoning']
 
 /** Sums for the screen. @param {{ project: string, doc: any }[]} reports */
 export function usage(reports) {
-  /** @type {Record<string, any>[]} */ const atts = [];
-  /** @type {{ project: string, it: Record<string, any> }[]} */ const items = [];
+  /** @type {import('../docs.js').Attempt[]} */ const atts = [];
+  /** @type {{ project: string, it: Partial<import('../docs.js').ReportItem> }[]} */ const items = [];
   for (const r of reports) {
     for (const it of arr(obj(r.doc).items).map(obj)) {
       items.push({ project: r.project, it });
@@ -19,7 +19,7 @@ export function usage(reports) {
     }
   }
   const known = atts.filter((a) => typeof a.cost_usd === 'number');
-  const cost = known.reduce((s, a) => s + a.cost_usd, 0);
+  const cost = known.reduce((s, a) => s + (a.cost_usd || 0), 0);
   const byAM = dict(),
     byPh = dict(),
     tok = dict();
@@ -42,18 +42,18 @@ export function usage(reports) {
     const ag = String(a.agent || '?');
     const t = (tok[ag] = tok[ag] || Object.fromEntries(TOKEN_KEYS.map((x) => [x, 0])));
     for (const x of TOKEN_KEYS) {
-      const v = obj(a.tokens)[x];
+      const v = obj(a.tokens)[/** @type {keyof NonNullable<typeof a.tokens>} */ (x)];
       if (typeof v === 'number') t[x] += v;
     }
   }
-  const itemsCost = items.filter(({ it }) => obj(it.total).cost_known > 0).length;
+  const itemsCost = items.filter(({ it }) => (obj(it.total).cost_known || 0) > 0).length;
   return { atts, known, cost, byAM, byPh, tok, items, itemsCost };
 }
 
-/** A total's cost with how many attempts it covers, or "unknown". @param {import('../ui.js').I18n} i @param {Record<string, any>} t */
+/** A total's cost with how many attempts it covers, or "unknown". @param {import('../ui.js').I18n} i @param {import('../docs.js').Total} t */
 function costOf(i, t) {
-  if (typeof t.cost_usd !== 'number' || !t.cost_known) return i.t('common.cost_unknown');
-  return i.t('uso.cost_of', { cost: i.usd(t.cost_usd), known: t.cost_known, n: t.attempts });
+  if (!t || typeof t.cost_usd !== 'number' || !t.cost_known) return i.t('common.cost_unknown');
+  return i.t('uso.cost_of', { cost: i.usd(t.cost_usd), known: i.num(t.cost_known), n: i.num(t.attempts || 0) });
 }
 
 /** @param {Ctx} c */
@@ -112,8 +112,8 @@ export function render(c) {
       </div>
       <div class="card">
         <h2>${i.t('uso.tokens')}</h2>
-        <div class="scrollx">
-          <table class="small" data-key="uso-table-1">
+        <div class="scrollx" data-key="uso-scroll-1">
+          <table class="small">
             <thead>
               <tr>
                 <th scope="col">${i.t('th.agent')}</th>
@@ -182,7 +182,7 @@ export function render(c) {
                     .join(', ');
                   return html`<tr data-item="${project + '/' + it.item}">
                     <td class="mono">${project} ${it.item}</td>
-                    <td>${t.attempts}${res ? i.t('ui.paren', { x: res }) : ''}</td>
+                    <td>${i.num(t.attempts || 0)}${res ? i.t('ui.paren', { x: res }) : ''}</td>
                     <td class="num">${i.dur(t.wall_ms)}</td>
                     <td class="num">${costOf(i, t)}</td>
                     <td>${i.t('uso.rounds', { ci: it.ci_fix_rounds ?? i.t('common.none'), review: it.review_fix_rounds ?? i.t('common.none') })}</td>
@@ -206,7 +206,8 @@ export function render(c) {
             ${ow.map(
               ({ project, o }) =>
                 html`<p class="small" data-outside="${project}">
-                  ${i.t('uso.outside_line', { project, d: i.dur(o.median_ms), n: o.median_items })} <span class="muted">${o.effort_not_measured}</span>
+                  ${i.t('uso.outside_line', { project, d: i.dur(o.median_ms), n: o.median_items })}
+                  <span class="muted" lang="en">${o.effort_not_measured}</span>
                 </p>`,
             )}
           </div>`
@@ -231,7 +232,7 @@ export function render(c) {
         ? html`<details class="card mt12" data-key="not-measured">
             <summary><b>${i.t('uso.not_measured')}</b></summary>
             <ul class="small">
-              ${notMeasured.map((x) => html`<li class="mono">${x}</li>`)}
+              ${notMeasured.map((x) => html`<li class="mono" lang="en">${x}</li>`)}
             </ul>
           </details>`
         : ''

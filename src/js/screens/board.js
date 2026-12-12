@@ -6,10 +6,10 @@ import { src, inScope, heading, limitBadge, usedOf, itemOf, lastRowText, entryTi
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
-const stateCls = (/** @type {Record<string, any>} */ e) =>
+const stateCls = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) =>
   e.state === 'waits_for_person' ? 'bad' : e.state === 'done' ? 'ok' : e.state === 'running' ? 'run' : 'wait';
 
-/** @param {Ctx} c @param {Record<string, any>} e */
+/** @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e */
 function card(c, e) {
   const { i } = c;
   const it = itemOf(c.status, e.project, e.item);
@@ -23,7 +23,7 @@ function card(c, e) {
   return html`<div class="kc ${stateCls(e)}" data-entry="${e.project + '/' + e.item}" data-state="${e.state}">
     <div class="t"><span class="mono">${c.scope === 'all' ? e.project + ' ' : ''}${e.item}</span>${i.t('ui.dot_sep')}${entryTitle(i, e)}</div>
     <div class="m"><span>${i.label('list', e.list)}</span>${meta}</div>
-    <div class="st mono" title="${i.t('board.orq_text')}">${e.text}</div>
+    <div class="st mono" lang="en" title="${i.t('board.orq_text')}">${e.text}</div>
     ${cardInfo.complete === false && gaps.length ? html`<div class="small warn-text">${i.t('board.card_gaps', { gaps: gapList(i, gaps) })}</div>` : ''}
     ${it.item_file_error ? html`<div class="small warn-text">${i.t('board.item_file', { why: it.item_file_error })}</div>` : ''}
   </div>`;
@@ -59,7 +59,7 @@ export function render(c) {
       >
     </div>
     ${doc.item_locks_error ? html`<div class="attention"><b>${i.t('board.locks_error')}</b> <span class="mono small">${doc.item_locks_error}</span></div>` : ''}
-    ${problems.map((p) => html`<div class="attention"><b>${i.t('board.project_unread', { project: p.name })}</b> <span class="mono small">${p.problem}</span></div>`)}
+    ${problems.map((p) => html`<div class="attention"><b>${i.t('board.project_unread', { project: p.name })}</b> <span class="mono small" lang="en">${p.problem}</span></div>`)}
     ${
       person.length
         ? html`<div class="attention" data-attention="person">
@@ -73,7 +73,7 @@ export function render(c) {
         ${cols.map((id) => {
           const l = inCol(id);
           return html`<section class="col" data-col="${id}">
-            <header><span>${i.t('col.' + id)}</span><span class="n">${l.length}</span></header>
+            <header><span>${i.t('col.' + id)}</span><span class="n">${i.num(l.length)}</span></header>
             <div class="cards">${l.length ? l.map((e) => card(c, e)) : html`<span class="muted small pad6">${i.t('common.none_item')}</span>`}</div>
           </section>`;
         })}

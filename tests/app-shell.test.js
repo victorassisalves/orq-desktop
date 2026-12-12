@@ -141,7 +141,7 @@ test('the app only asks for app_info and orq_read when nothing fails; answers ha
 });
 
 test('a refused status shows on every screen, Usage and Agents too, with no endless "reading"', async () => {
-  const refused = { kind: 'refused', refusal: { what: 'queue file /q cannot be read', why: '/q does not exist', next: 'give orq a queue file' }, stderr: '' };
+  const refused = { kind: 'refused', refusal: { what: 'queue file /q cannot be read', why: '/q does not exist', next: 'give orq a queue file' }, text: '' };
   const b = boot((cmd, a) => (a.sub === 'status' ? Promise.resolve(refused) : happy(cmd, a)));
   await b.app.start();
   await settle();
@@ -306,7 +306,7 @@ test('the chosen project falls back to all when the queue no longer has it', asy
 });
 
 test('Bottlenecks waits for the pending too, and shows its error', async () => {
-  const refused = { kind: 'refused', refusal: { what: 'pending refused', why: 'w', next: 'n' }, stderr: '' };
+  const refused = { kind: 'refused', refusal: { what: 'pending refused', why: 'w', next: 'n' }, text: '' };
   const b = boot((cmd, a) => (a.sub === 'pending' ? Promise.resolve(refused) : happy(cmd, a)));
   await b.app.start();
   await b.app.go('gargalos');
@@ -317,7 +317,7 @@ test('Bottlenecks waits for the pending too, and shows its error', async () => {
 
 test('Usage keeps its data when a later status fails, and says how old it is', async () => {
   let fail = false;
-  const refused = { kind: 'refused', refusal: { what: 'status refused', why: 'w', next: 'n' }, stderr: '' };
+  const refused = { kind: 'refused', refusal: { what: 'status refused', why: 'w', next: 'n' }, text: '' };
   const b = boot((cmd, a) => (a.sub === 'status' && fail ? Promise.resolve(refused) : happy(cmd, a)));
   await b.app.start();
   await b.app.go('uso');
@@ -377,7 +377,7 @@ test('switching the language keeps the focus on the language selector', async ()
 test('a project with no runs yet shows as such on Usage, not as an error', async () => {
   const noRuns = {
     kind: 'refused',
-    stderr: '',
+    text: '',
     refusal: { code: 'journal_missing', what: 'no journal', why: null, next: null, by: 'orq', args: { journal: '/j' } },
   };
   const b = boot((cmd, a) => (a.sub === 'report' ? Promise.resolve(noRuns) : happy(cmd, a)));
@@ -386,4 +386,83 @@ test('a project with no runs yet shows as such on Usage, not as an error', async
   await settle();
   assert.match(b.view(), /data-no-runs/);
   assert.doesNotMatch(b.view(), /data-kind="refused"|data-loading/);
+});
+
+test('focus and visibility firing together start one read cycle, not two', async () => {
+  const b = boot(happy);
+  await b.app.start();
+  await settle();
+  const before = b.calls.filter(([c, a]) => c === 'orq_read' && a.sub === 'status').length;
+  await Promise.all([b.app.cycle(), b.app.cycle()]);
+  await settle();
+  const after = b.calls.filter(([c, a]) => c === 'orq_read' && a.sub === 'status').length;
+  assert.equal(after - before, 1);
+});
+
+test('Usage keeps the horizontal scroll of its wide table (the key is on the box that scrolls)', async () => {
+  let rep = clone(REPORT);
+  const b = boot((cmd, a) => (a.sub === 'report' ? ok(rep) : happy(cmd, a)));
+  await b.app.start();
+  await b.app.go('uso');
+  await settle();
+  const box = b.$('#view .scrollx[data-key]');
+  assert.ok(box, 'the scrolling box has a key');
+  box.scrollLeft = 90;
+  rep = clone(REPORT);
+  rep.items[0].attempts[0].wall_ms = 1;
+  b.app.sched.wantReports(true, true);
+  await settle();
+  const again = b.$('#view .scrollx[data-key]');
+  assert.notEqual(again, box);
+  assert.equal(again.scrollLeft, 90);
+});
+
+test('no screen has two elements with the same data-key, with two report errors showing', async () => {
+  const two = clone(STATUS);
+  two.projects = [
+    { ...clone(STATUS.projects[0]), name: 'a', path: '/a' },
+    { ...clone(STATUS.projects[0]), name: 'b', path: '/b' },
+  ];
+  const refused = (/** @type {string} */ p) => ({
+    kind: 'refused',
+    text: 'orq refused: ' + p + '\nWhy: w\nNext: n\nmore',
+    refusal: { what: p, why: 'w', next: 'n', code: 'git_failed', by: 'orq', args: {} },
+  });
+  const b = boot((cmd, a) => (a.sub === 'status' ? ok(two) : a.sub === 'report' ? Promise.resolve(refused(a.path)) : happy(cmd, a)));
+  await b.app.start();
+  for (const v of ['board', 'inbox', 'roadmap', 'runners', 'gargalos', 'uso', 'projetos', 'agentes']) {
+    await b.app.go(v);
+    await settle();
+    const keys = [...b.win.document.querySelectorAll('#view [data-key]')].map((e) => e.getAttribute('data-key'));
+    assert.deepEqual(
+      keys.filter((k, n) => keys.indexOf(k) !== n),
+      [],
+      v,
+    );
+  }
+});
+
+test('a cycle asked while one is still reading runs once more after it, not lost', async () => {
+  /** @type {(v: any) => void} */
+  let release = () => {};
+  let hold = false;
+  const b = boot((cmd, a) => {
+    if (a.sub === 'status' && hold) {
+      hold = false;
+      return new Promise((r) => (release = r));
+    }
+    return happy(cmd, a);
+  });
+  await b.app.start();
+  await settle();
+  const statusReads = () => b.calls.filter(([c, a]) => c === 'orq_read' && a.sub === 'status').length;
+  hold = true;
+  const running = b.app.cycle(); // its status read is held
+  await new Promise((r) => setTimeout(r, 5)); // a later tick: not the same moment
+  const before = statusReads();
+  const late = b.app.cycle();
+  release({ kind: 'ok', ms: 1, doc: STATUS });
+  await Promise.all([running, late]);
+  await settle();
+  assert.ok(statusReads() > before, 'the late cycle read the queue again');
 });

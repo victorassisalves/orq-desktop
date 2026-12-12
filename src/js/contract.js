@@ -6,10 +6,20 @@
 
 export const SCHEMAS = { status: 'orq-status', pending: 'orq-pending', report: 'orq-report' };
 
-/** @param {unknown} v @returns {any[]} */
-export const arr = (v) => (Array.isArray(v) ? v : []);
-/** @param {unknown} v @returns {Record<string, any>} */
-export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? /** @type {any} */ (v) : {});
+/**
+ * The array, or an empty one. A typed array keeps its item type; anything else gives `unknown[]`.
+ * @template T
+ * @param {readonly T[] | null | undefined} v
+ * @returns {T[]}
+ */
+export const arr = (v) => (Array.isArray(v) ? /** @type {T[]} */ (v) : []);
+/**
+ * The object, or an empty one. A typed object keeps its keys, all optional (an empty one has none).
+ * @template {object} T
+ * @param {T | null | undefined} v
+ * @returns {Partial<T>}
+ */
+export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 /** A map keyed by document text, with no prototype (no `__proto__` surprises). */
 export const dict = () => /** @type {Record<string, any>} */ (Object.create(null));
 
@@ -174,6 +184,7 @@ export const SHAPES = /** @type {const} */ ({
           item: 'str?',
           open: 'num?',
           waited_ms: 'num?',
+          merge_waits_unknown: 'num?',
           waits: ['?', { kind: 'str?', ms: 'num?', phase: 'str?', result: 'str?' }],
           outside_actions: { '?': true, merges: 'num?', reruns: 'num?', hand_repairs: 'num?' },
         },
@@ -230,6 +241,10 @@ export const CODES = /** @type {const} */ ({
   phase: ['red', 'green', 'fix', 'draft'],
   result: ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'],
   choice: ['retry', 'hold'],
+  // Not a closed list of orq's: orq passes the role's effort through as written (orq-core
+  // lib.rs). These are the levels the agents take (Claude Code's --effort, Codex's
+  // model_reasoning_effort), so each has a label; any other shows as written.
+  effort: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
   round: ['review', 'ci'],
   slot: ['free', 'held', 'orphan', 'unjudged'],
   base: ['current', 'behind', 'not_checked', 'unknown'],

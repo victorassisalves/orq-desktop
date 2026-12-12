@@ -76,6 +76,9 @@ pub struct Refusal {
     pub args: BTreeMap<String, String>,
 }
 
+/// Longest `by` kept: a tool's name, never a paragraph.
+const MAX_BY: usize = 40;
+
 /// The generic code, and the one a code the app does not know reads as.
 pub const REFUSED: &str = "refused";
 
@@ -87,7 +90,7 @@ pub fn parse_refusal(stderr: &str) -> Option<Refusal> {
     for line in stderr.lines() {
         if head.is_none() {
             if let Some((by, rest)) = line.split_once(" refused: ") {
-                if !by.is_empty() && !by.contains(' ') {
+                if !by.is_empty() && !by.contains(' ') && by.chars().count() <= MAX_BY {
                     head = Some((by.to_string(), rest.trim_end().to_string()));
                 }
             }
@@ -135,6 +138,7 @@ pub fn parse_error_doc(stdout: &[u8]) -> Option<(Refusal, String)> {
             .unwrap_or_else(|| REFUSED.into()),
         by: s("by")
             .filter(|b| !b.is_empty())
+            .map(|b| b.chars().take(MAX_BY).collect())
             .unwrap_or_else(|| "orq".into()),
         args,
     };
@@ -149,14 +153,17 @@ pub enum Outcome {
         doc: Value,
         ms: u64,
     },
-    /// exit 1: orq's refusal.
+    /// exit 1: orq's refusal. `text` is the whole refusal as orq printed it (orq-error's
+    /// `text`, or stderr), or a piece of stdout when there was nothing else.
     Refused {
         refusal: Option<Refusal>,
-        stderr: String,
+        text: String,
     },
-    /// exit 2: usage error (the app built the call wrong).
+    /// exit 2: usage error (the app built the call wrong). `refusal` holds the usage document's
+    /// parts when orq printed one (orq item 082).
     Usage {
-        stderr: String,
+        refusal: Option<Refusal>,
+        text: String,
     },
     /// Any other exit, or death by signal (`exit` is null).
     Failed {
@@ -266,6 +273,21 @@ pub fn check_doc(sub: Sub, stdout: &[u8]) -> Result<Value, String> {
     }
 }
 
+/// Most characters of stdout kept as a refusal's text when orq printed nothing else.
+const STDOUT_SNIPPET: usize = 2000;
+
+/// A refusal's or usage error's text: stderr, else a piece of stdout, so the card is never
+/// blank.
+fn fallback_text(stdout: &[u8], err: String) -> String {
+    if !err.trim().is_empty() {
+        return err;
+    }
+    String::from_utf8_lossy(stdout)
+        .chars()
+        .take(STDOUT_SNIPPET)
+        .collect()
+}
+
 /// Classifies how the process ended.
 pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u64) -> Outcome {
     let err = String::from_utf8_lossy(stderr).into_owned();
@@ -279,16 +301,22 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
         Some(1) => match parse_error_doc(stdout) {
             Some((refusal, text)) => Outcome::Refused {
                 refusal: Some(refusal),
-                stderr: text,
+                text,
             },
             None => Outcome::Refused {
                 refusal: parse_refusal(&err),
-                stderr: err,
+                text: fallback_text(stdout, err),
             },
         },
         Some(2) => match parse_error_doc(stdout) {
-            Some((_, text)) => Outcome::Usage { stderr: text },
-            None => Outcome::Usage { stderr: err },
+            Some((refusal, text)) => Outcome::Usage {
+                refusal: Some(refusal),
+                text,
+            },
+            None => Outcome::Usage {
+                refusal: None,
+                text: fallback_text(stdout, err),
+            },
         },
         other => Outcome::Failed {
             exit: other,
@@ -316,7 +344,8 @@ fn lock(s: &Shared) -> std::sync::MutexGuard<'_, Stream> {
 
 /// Reader threads still blocked on a pipe that something outside orq's group holds open.
 static ABANDONED: AtomicUsize = AtomicUsize::new(0);
-/// Past this many, calls are refused until those pipes close: each costs a thread.
+/// Past this many held output streams (two per call at most), calls are refused until those
+/// pipes close: each costs a thread.
 const MAX_ABANDONED: usize = 16;
 
 /// Reads into a shared [`Stream`], keeping at most `cap` bytes and draining the rest so the
@@ -362,6 +391,27 @@ fn wait_eof(a: &Shared, b: &Shared, until: Instant) -> bool {
     }
 }
 
+/// The two readers of one call. Dropped on every return of [`run`]: a reader that has not
+/// ended then is abandoned and counted until its pipe closes, whatever the outcome.
+struct Readers {
+    out: Shared,
+    err: Shared,
+}
+
+impl Readers {
+    /// How many of the two have not ended (what dropping this abandons).
+    fn open(&self) -> usize {
+        usize::from(!lock(&self.out).eof) + usize::from(!lock(&self.err).eof)
+    }
+}
+
+impl Drop for Readers {
+    fn drop(&mut self) {
+        abandon(&self.out);
+        abandon(&self.err);
+    }
+}
+
 /// Stops waiting for a reader that has not ended; it is counted until its pipe closes.
 fn abandon(s: &Shared) {
     let mut s = lock(s);
@@ -396,6 +446,10 @@ pub fn command(
         .env("PATH", child_path)
         // A process the app starts is never an agent session.
         .env_remove("ORQ_SESSION");
+    if launcher.wants_unix_paths() {
+        // wsl.exe prints its own errors in UTF-16 unless told otherwise.
+        cmd.env("WSL_UTF8", "1");
+    }
     cmd
 }
 
@@ -416,34 +470,46 @@ pub fn run(
     deadline: Duration,
     cap: usize,
 ) -> Outcome {
+    run_counted(launcher, sub, argv, child_path, deadline, cap).0
+}
+
+/// [`run`], and how many of this call's output streams were left held open (0, 1 or 2).
+fn run_counted(
+    launcher: &Launcher,
+    sub: Sub,
+    argv: &[String],
+    child_path: &OsStr,
+    deadline: Duration,
+    cap: usize,
+) -> (Outcome, usize) {
     let held = ABANDONED.load(Ordering::SeqCst);
     if held >= MAX_ABANDONED {
-        return Outcome::SpawnFailed {
-            detail: format!(
-                "{held} earlier calls still have output held open by processes orq left outside its group; stop them and try again"
-            ),
-        };
+        let detail = format!(
+            "{held} output streams of earlier calls are still held open by processes orq left outside its group; stop them and try again"
+        );
+        return (Outcome::SpawnFailed { detail }, 0);
     }
     let started = Instant::now();
     let mut group = match platform::Group::spawn(&mut command(launcher, argv, child_path, deadline))
     {
         Ok(g) => g,
         Err(e) => {
-            return Outcome::SpawnFailed {
-                detail: format!("{}: {e}", launcher.describe()),
-            }
+            let detail = format!("{}: {e}", launcher.describe());
+            return (Outcome::SpawnFailed { detail }, 0);
         }
     };
     let (Some(stdout), Some(stderr)) = (group.child().stdout.take(), group.child().stderr.take())
     else {
         group.stop();
         let _ = group.reap();
-        return Outcome::SpawnFailed {
-            detail: "orq started without its output pipes".into(),
-        };
+        let detail = "orq started without its output pipes".into();
+        return (Outcome::SpawnFailed { detail }, 0);
     };
-    let out = reader(stdout, cap);
-    let err = reader(stderr, cap);
+    let readers = Readers {
+        out: reader(stdout, cap),
+        err: reader(stderr, cap),
+    };
+    let (out, err) = (&readers.out, &readers.err);
     let end = started + deadline;
     let timed_out = loop {
         match group.exited() {
@@ -453,67 +519,83 @@ pub fn run(
             Err(e) => {
                 group.stop();
                 let _ = group.reap();
-                return Outcome::SpawnFailed {
-                    detail: format!("waiting for orq failed: {e}"),
-                };
+                wait_eof(out, err, Instant::now() + AFTER_STOP_GRACE);
+                let detail = format!("waiting for orq failed: {e}");
+                return (Outcome::SpawnFailed { detail }, readers.open());
             }
         }
     };
     if timed_out {
         group.stop();
         let _ = group.reap();
-        if !wait_eof(&out, &err, Instant::now() + AFTER_STOP_GRACE) {
-            abandon(&out);
-            abandon(&err);
-        }
-        return Outcome::Timeout {
-            after_ms: started.elapsed().as_millis() as u64,
-        };
+        wait_eof(out, err, Instant::now() + AFTER_STOP_GRACE);
+        let after_ms = started.elapsed().as_millis() as u64;
+        return (Outcome::Timeout { after_ms }, readers.open());
     }
     // orq exited and is not reaped yet: its group can still be signalled safely.
-    let mut ended = wait_eof(
-        &out,
-        &err,
-        (Instant::now() + AFTER_EXIT_GRACE).min(end.max(Instant::now())),
-    );
+    let first_wait = (Instant::now() + AFTER_EXIT_GRACE).min(end.max(Instant::now()));
+    let mut ended = wait_eof(out, err, first_wait);
     if !ended {
         group.stop();
-        ended = wait_eof(&out, &err, Instant::now() + AFTER_STOP_GRACE);
+        ended = wait_eof(out, err, Instant::now() + AFTER_STOP_GRACE);
     }
     let code = group.reap().and_then(|s| s.code());
     let ms = started.elapsed().as_millis() as u64;
-    let (o, e) = (lock(&out), lock(&err));
+    let (o, e) = (lock(out), lock(err));
     if o.over || e.over {
-        return Outcome::TooLarge {
-            limit_bytes: cap as u64,
-        };
+        drop((o, e));
+        let limit_bytes = cap as u64;
+        return (Outcome::TooLarge { limit_bytes }, readers.open());
     }
-    let outcome = classify(sub, code, &o.buf, &e.buf, ms);
+    let mut outcome = classify(sub, code, &o.buf, &e.buf, ms);
+    // Only a held stdout needs to know whether a whole orq-error document already arrived.
+    let whole_doc = !o.eof && parse_error_doc(&o.buf).is_some();
     let stuck: Vec<&'static str> = [("stdout", o.eof), ("stderr", e.eof)]
         .into_iter()
         .filter(|(_, eof)| !eof)
         .map(|(n, _)| n)
         .collect();
     drop((o, e));
-    if ended {
-        return outcome;
+    // Under WSL the Linux `timeout` (see Launcher::prefix) ends orq first: 124 after its
+    // SIGTERM, 137 after its SIGKILL. That is the deadline, not a failure.
+    if launcher.wants_unix_paths()
+        && matches!(
+            outcome,
+            Outcome::Failed {
+                exit: Some(124 | 137),
+                ..
+            }
+        )
+    {
+        outcome = Outcome::Timeout { after_ms: ms };
     }
-    abandon(&out);
-    abandon(&err);
+    if ended {
+        return (outcome, 0);
+    }
     crate::applog::line(&format!(
         "orq {} exited, but {} stayed open (a process outside its group holds it)",
         sub.word(),
         stuck.join(" and ")
     ));
-    // stdout complete, or a whole document already in it: what arrived is the answer.
-    if !stuck.contains(&"stdout") || matches!(outcome, Outcome::Ok { .. }) {
-        return outcome;
+    // stdout complete, or a whole document already in it (a result, a refusal or a usage
+    // document): what arrived is the answer.
+    let whole = match &outcome {
+        Outcome::Ok { .. } => true,
+        Outcome::Refused { refusal, .. } | Outcome::Usage { refusal, .. } => {
+            refusal.is_some() && whole_doc
+        }
+        _ => false,
+    };
+    let open = readers.open();
+    if !stuck.contains(&"stdout") || whole {
+        return (outcome, open);
     }
-    Outcome::OutputHeld {
+    let held = Outcome::OutputHeld {
         exit: code,
         stuck,
         after_ms: ms,
-    }
+    };
+    (held, open)
 }
 
 #[cfg(test)]
@@ -614,7 +696,7 @@ mod tests {
         ) {
             Outcome::Refused {
                 refusal: Some(r),
-                stderr,
+                text: stderr,
             } => {
                 assert_eq!(r.code, "report_item_unknown");
                 assert_eq!(r.by, "orq");
@@ -663,6 +745,78 @@ mod tests {
         assert_eq!(r.args.len(), 2);
     }
 
+    /// One outcome of each kind, serialized as the front receives it, is fixtures/outcomes.json:
+    /// tests/outcomes.test.js checks the front's types (OUTCOME_KEYS) against it. Run with
+    /// ORQ_DESKTOP_WRITE_FIXTURES=1 to write it after changing `Outcome`.
+    #[test]
+    fn every_outcome_kind_matches_the_front_fixture() {
+        let (refusal, _) =
+            parse_error_doc(error_fixture("status-queue-file-missing").as_bytes()).unwrap();
+        let all = vec![
+            Outcome::Ok {
+                doc: serde_json::json!({"schema": "orq-pending", "version": 1}),
+                ms: 12,
+            },
+            Outcome::Refused {
+                refusal: Some(refusal.clone()),
+                text: "orq refused: …".into(),
+            },
+            Outcome::Usage {
+                refusal: Some(refusal),
+                text: "orq: usage: …".into(),
+            },
+            Outcome::Failed {
+                exit: Some(101),
+                stderr: "panic".into(),
+            },
+            Outcome::Timeout { after_ms: 20000 },
+            Outcome::NotFound { detail: "d".into() },
+            Outcome::SpawnFailed { detail: "d".into() },
+            Outcome::BadJson { detail: "d".into() },
+            Outcome::TooLarge { limit_bytes: 1 },
+            Outcome::OutputHeld {
+                exit: Some(0),
+                stuck: vec!["stdout"],
+                after_ms: 1,
+            },
+            Outcome::Busy,
+            Outcome::InvalidRequest { detail: "d".into() },
+        ];
+        let got = serde_json::to_string_pretty(&all).unwrap() + "\n";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/outcomes.json");
+        if std::env::var_os("ORQ_DESKTOP_WRITE_FIXTURES").is_some() {
+            std::fs::write(&path, &got).unwrap();
+        }
+        let want = std::fs::read_to_string(&path).unwrap_or_default();
+        assert_eq!(
+            got, want,
+            "fixtures/outcomes.json is stale: run with ORQ_DESKTOP_WRITE_FIXTURES=1"
+        );
+    }
+
+    /// stdout that is not an orq-error document and an empty stderr: the card still has text.
+    #[test]
+    fn a_refusal_with_nothing_readable_keeps_a_piece_of_stdout() {
+        let junk = "x".repeat(5000);
+        match classify(Sub::Status, Some(1), junk.as_bytes(), b"", 1) {
+            Outcome::Refused {
+                refusal: None,
+                text,
+            } => assert_eq!(text.len(), STDOUT_SNIPPET),
+            o => panic!("{o:?}"),
+        }
+        let long_by = format!("{} refused: x\nWhy: y\nNext: z\n", "b".repeat(100));
+        assert!(
+            parse_refusal(&long_by).is_none(),
+            "a 100-character tool name is not a `by`"
+        );
+        let mut doc: Value =
+            serde_json::from_str(&error_fixture("report-refused-by-shipcraft")).unwrap();
+        doc["by"] = Value::String("b".repeat(100));
+        let (r, _) = parse_error_doc(doc.to_string().as_bytes()).unwrap();
+        assert_eq!(r.by.chars().count(), MAX_BY);
+    }
+
     #[test]
     fn the_usage_document_on_stdout_is_a_usage_outcome_with_its_line() {
         match classify(
@@ -672,8 +826,9 @@ mod tests {
             b"",
             1,
         ) {
-            Outcome::Usage { stderr } => {
-                assert_eq!(stderr, "orq: usage: orq status <file> [--json]")
+            Outcome::Usage { refusal, text } => {
+                assert_eq!(text, "orq: usage: orq status <file> [--json]");
+                assert_eq!(refusal.map(|r| r.code), Some("usage".into()));
             }
             o => panic!("{o:?}"),
         }
@@ -853,7 +1008,8 @@ mod tests {
                 Sub::Status,
                 &[],
                 OsStr::new(SYS_PATH),
-                Duration::from_millis(400),
+                // Long enough for the fake orq to start its grandchild even under load.
+                Duration::from_millis(1500),
                 OUTPUT_CAP,
             );
             assert!(matches!(o, Outcome::Timeout { .. }), "{o:?}");
@@ -983,6 +1139,99 @@ mod tests {
                 other => panic!("{other:?}"),
             }
             assert!(t < Duration::from_secs(5), "{t:?}");
+        }
+
+        /// A process outside the group flooding stdout: the call ends as too large, and that
+        /// reader is counted as held (it was not before, on this return).
+        #[test]
+        fn a_flood_from_outside_the_group_is_too_large_and_its_reader_is_counted() {
+            let d = tmp("setsid-zero");
+            let pidfile = d.join("escaped.pid");
+            let l = orq(
+                &d,
+                &format!(
+                    "perl -MPOSIX -e 'POSIX::setsid(); open(my $f, \">\", \"{}\"); print $f $$; close $f; exec(\"cat\", \"/dev/zero\")' &\nsleep 0.3\nexit 0",
+                    pidfile.display()
+                ),
+            );
+            let (o, open) = run_counted(
+                &l,
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(20),
+                4096,
+            );
+            // The guard counted it on this return (other tests may hold some too: a lower bound).
+            let held = ABANDONED.load(Ordering::SeqCst);
+            reap_pidfile(&pidfile);
+            assert!(
+                matches!(o, Outcome::TooLarge { limit_bytes: 4096 }),
+                "{o:?}"
+            );
+            assert!(open >= 1, "the flooding reader was not counted");
+            assert!(held >= 1, "the guard did not add it to the held readers");
+        }
+
+        /// orq 082 prints its refusal and exits 1 while a process outside its group still holds
+        /// stdout: the whole orq-error document that arrived is the answer, not output_held.
+        #[test]
+        fn a_whole_refusal_document_with_stdout_held_is_kept() {
+            let d = tmp("setsid-refusal");
+            let pidfile = d.join("escaped.pid");
+            let docfile = d.join("doc.json");
+            std::fs::write(
+                &docfile,
+                super::error_fixture("status-queue-file-missing").trim_end(),
+            )
+            .unwrap();
+            let l = orq(
+                &d,
+                &format!(
+                    "cat '{}'\nperl -MPOSIX -e 'POSIX::setsid(); open(my $f, \">\", \"{}\"); print $f $$; close $f; sleep 30' &\nsleep 0.2\nexit 1",
+                    docfile.display(),
+                    pidfile.display()
+                ),
+            );
+            let (o, t) = call(&l);
+            reap_pidfile(&pidfile);
+            match o {
+                Outcome::Refused {
+                    refusal: Some(r), ..
+                } => assert_eq!(r.code, "queue_file_missing"),
+                other => panic!("{other:?}"),
+            }
+            assert!(t < Duration::from_secs(5), "{t:?}");
+        }
+
+        /// Under WSL the Linux `timeout` ends orq at the deadline with 124 (or 137): a timeout.
+        #[test]
+        fn under_wsl_the_exit_of_the_linux_timeout_is_a_timeout() {
+            let d = tmp("wsl-timeout");
+            for code in [124, 137] {
+                let Launcher::Native(fake) = orq(&d, &format!("exit {code}")) else {
+                    unreachable!()
+                };
+                let l = Launcher::Wsl {
+                    wsl: fake,
+                    orq: "orq".into(),
+                    path: "/usr/bin".into(),
+                };
+                let (o, _) = call(&l);
+                assert!(matches!(o, Outcome::Timeout { .. }), "{code}: {o:?}");
+            }
+            // The same exit from a native orq stays a failure.
+            let (o, _) = call(&orq(&d, "exit 124"));
+            assert!(
+                matches!(
+                    o,
+                    Outcome::Failed {
+                        exit: Some(124),
+                        ..
+                    }
+                ),
+                "{o:?}"
+            );
         }
 
         #[test]

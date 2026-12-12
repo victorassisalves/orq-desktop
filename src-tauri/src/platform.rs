@@ -97,7 +97,8 @@ const TERM_GRACE: Duration = Duration::from_millis(300);
 ///
 /// On Windows it is a Job Object with kill-on-close: stopping terminates every process in the
 /// job, wherever it is in the tree. A process orq starts in the instant before it joins the job
-/// is not in it.
+/// is not in it: creating orq suspended and resuming it once in the job would close that gap,
+/// but `std::process` gives no handle to the main thread to resume, so the app does not.
 pub struct Group {
     child: Child,
     #[cfg(windows)]
@@ -122,10 +123,6 @@ impl Group {
         }
         #[cfg(unix)]
         Ok(Group { child })
-    }
-
-    pub fn id(&self) -> u32 {
-        self.child.id()
     }
 
     pub fn child(&mut self) -> &mut Child {
@@ -236,6 +233,30 @@ mod job {
             Ok(())
         }
 
+        /// How many processes are in the job now (tests).
+        #[cfg(test)]
+        pub fn active(&self) -> u32 {
+            use windows_sys::Win32::System::JobObjects::{
+                JobObjectBasicAccountingInformation, QueryInformationJobObject,
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            };
+            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            // SAFETY: the pointer and size describe `info`, which outlives the call.
+            let ok = unsafe {
+                QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicAccountingInformation,
+                    (&raw mut info).cast(),
+                    std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return u32::MAX;
+            }
+            info.ActiveProcesses
+        }
+
         pub fn terminate(&self) {
             // SAFETY: the handle is ours and open.
             if unsafe { TerminateJobObject(self.0, 1) } == 0 {
@@ -321,6 +342,33 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows: a grandchild started by orq is in orq's job, and stopping the group ends it.
+    #[cfg(windows)]
+    #[test]
+    fn the_job_object_ends_a_grandchild_when_the_group_stops() {
+        let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let cmd_exe = PathBuf::from(system).join("System32").join("cmd.exe");
+        let mut cmd = Command::new(cmd_exe);
+        cmd.args([
+            "/C",
+            "start /B ping -n 30 127.0.0.1 >NUL & ping -n 30 127.0.0.1 >NUL",
+        ]);
+        let mut g = Group::spawn(&mut cmd).unwrap();
+        let job_active = |g: &Group| g.job.as_ref().map_or(0, |j| j.active());
+        let started = (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            job_active(&g) >= 3
+        });
+        assert!(started, "cmd and its two pings are in the job");
+        g.stop();
+        let gone = (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            job_active(&g) == 0
+        });
+        assert!(gone, "{} processes left in the job", job_active(&g));
+        let _ = g.reap();
+    }
 
     #[test]
     fn path_round_trips_through_the_system_separator() {

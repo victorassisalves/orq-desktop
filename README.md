@@ -8,7 +8,7 @@ App desktop do orq (Tauri 2), **só leitura**. Todas as telas vêm de três docu
 
 Gestor (PM), Saúde e Ajustes ainda não têm dado no back e ficam desabilitados na navegação.
 
-O backend Rust roda só esses três subcomandos do binário `orq`, sem shell, uma chamada por vez, com prazo (20 s para status e pending, 90 s para o report) e teto de 32 MiB na saída. No prazo, o app para o orq e tudo o que ele abriu (o grupo de processos inteiro). Uma recusa do orq (exit 1, as linhas `orq refused:` / `Why:` / `Next:`) aparece na tela. O app não roda `orq run`, `orq queue`, `orq answer` nem `shipcraft`: os controles desses comandos aparecem desabilitados com o selo "ainda sem back".
+O backend Rust roda só esses três subcomandos do binário `orq`, sem shell, uma chamada por vez, com prazo (20 s para status e pending, 90 s para o report) e teto de 32 MiB na saída. No prazo, o app para o orq e tudo o que ele abriu (o grupo de processos inteiro). Uma recusa do orq (exit 1) aparece na tela, lida nos dois formatos: o documento `orq-error` no stdout (orq com o item 082: código, quem recusou e os `args`) ou as linhas `orq refused:` / `Why:` / `Next:` no stderr (o orq de hoje). O texto completo fica num "detalhes"; sem nada legível, vai um trecho do stdout. Um projeto ainda sem execuções aparece como report vazio com o aviso "ainda sem execuções", não como falha. O app não roda `orq run`, `orq queue`, `orq answer` nem `shipcraft`: os controles desses comandos aparecem desabilitados com o selo "ainda sem back".
 
 **Respostas (`orq answer retry|hold`):** os botões aparecem desabilitados, sem clique, até o item 082 do orq trazer `orq answer --json` e o documento de erro. Quando chegar, entra um comando `orq_answer` novo no backend, com a própria permissão, e as regras de qual ação aceita qual resposta já estão em `canAnswer` (`src/js/contract.js`), iguais às do orq.
 
@@ -32,24 +32,24 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file lib
 
 Segue o ADR-011 do orq: macOS e Linux por inteiro; Windows por etapas. Tudo o que depende do sistema fica em `src-tauri/src/platform.rs` (`cfg(unix)` / `cfg(windows)`): grupo de processos e como pará-lo, PATH (`split_paths`/`join_paths`), `orq.exe`, e o lançador.
 
-Como o app para o orq no prazo: no macOS e no Linux, o orq roda no próprio grupo de processos, e o app manda SIGTERM e depois SIGKILL ao grupo inteiro (o orq ainda sem ser colhido, para o número do grupo não ser reaproveitado). No Windows, o orq entra num Job Object que mata tudo o que está nele quando o app encerra o job; nenhum console abre. Um processo que sai do grupo (`setsid`) fica fora de alcance: se ele segura a saída depois que o orq termina, o app fica com o que já chegou (um documento inteiro vale) ou mostra "saída presa".
+Como o app para o orq no prazo: no macOS e no Linux, o orq roda no próprio grupo de processos, e o app manda SIGTERM e depois SIGKILL ao grupo inteiro (o orq ainda sem ser colhido, para o número do grupo não ser reaproveitado). No Windows, o orq entra num Job Object que mata tudo o que está nele quando o app encerra o job; nenhum console abre. Ele entra no job logo depois de criado: um processo que o orq abra nesse instante fica fora (criar o orq suspenso fecharia essa janela, mas o `std::process` do Rust não dá a thread para retomá-lo). Um processo que sai do grupo (`setsid`) fica fora de alcance: se ele segura a saída depois que o orq termina, o app fica com o que já chegou (um documento inteiro vale, seja resultado, recusa ou uso) ou mostra "saída presa". Cada fluxo assim preso conta, qualquer que seja o desfecho (até saída grande demais); com 16 presos, o app recusa novas chamadas até eles fecharem.
 
-Se o orq não é achado no Windows, a mensagem lembra que, por ora, ele roda pelo WSL. Com `"wsl": true` no `config.json`, o app usa o `wsl.exe` do System32 e roda `wsl.exe -e env PATH=<PATH do Linux> timeout -k 2 <segundos> <orq> …` (o `env` e o `timeout` do Linux, nenhum shell). Sob WSL:
+Se o orq não é achado no Windows, a mensagem lembra que, por ora, ele roda pelo WSL. Com `"wsl": true` no `config.json`, o app usa o `wsl.exe` do System32 e roda `wsl.exe -e env PATH=<PATH do Linux> timeout -k 2 <segundos> <orq> …` (o `env` e o `timeout` do Linux, nenhum shell). Sob WSL (`WSL_UTF8=1`, para as mensagens do `wsl.exe` virem em UTF-8):
 
 - caminhos de fila e de projeto são caminhos do Linux, a partir de `/`; `~` é recusado com uma mensagem que diz o caminho a dar, porque a pasta pessoal do Windows não é a do Linux e nenhum shell a expande;
 - não há fila padrão: ponha `queue` no `config.json` ou digite o caminho no topo;
 - `orq` no `config.json` é o caminho do orq dentro do Linux (ou só `orq`);
 - o PATH do orq é o de `path_extra` (só pastas a partir de `/`) seguido das pastas usuais do Linux; ponha em `path_extra` as pastas da sua home do Linux (`/home/<você>/.cargo/bin` etc.);
-- o prazo vale dentro da distribuição pelo `timeout` do Linux (um segundo antes do prazo do app, com SIGKILL 2 s depois); o app ainda encerra o `wsl.exe` do lado do Windows. **Limite:** um processo que o orq abriu dentro da distribuição e saiu do grupo do `timeout` pode seguir até terminar sozinho.
+- o prazo vale dentro da distribuição pelo `timeout` do Linux (um segundo antes do prazo do app, com SIGKILL 2 s depois); o app ainda encerra o `wsl.exe` do lado do Windows, e o exit 124 ou 137 do `timeout` aparece como prazo esgotado, não como falha. **Limite:** um processo que o orq abriu dentro da distribuição e saiu do grupo do `timeout` pode seguir até terminar sozinho.
 
-O `npm run check:windows` compila e passa o clippy do lado Rust para Windows (MSVC) a partir do macOS ou do Linux; ele falha se o alvo `x86_64-pc-windows-msvc` não estiver instalado (dentro do `npm run check`, só avisa e pula). Ele não roda os testes no Windows.
+O `npm run check:windows` (`scripts/check-windows.cjs`, em Node: o `npm run check` não depende de `sh`) compila e passa o clippy do lado Rust para Windows (MSVC) a partir do macOS ou do Linux; ele falha se o alvo `x86_64-pc-windows-msvc` não estiver instalado (dentro do `npm run check`, só avisa e pula). Ele não roda os testes no Windows.
 
 **O que foi verificado e o que só está configurado:**
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
 | Testes do front e do Rust | rodam a cada `npm run check` | nunca rodaram | nunca rodaram |
-| Compila e passa no clippy | sim | sim, no `cargo test` do macOS só o código comum | sim, pelo `check:windows` |
+| Compila e passa no clippy | sim | não verificado: o código comum é o mesmo do macOS, mas nada foi compilado para Linux | sim, pelo `check:windows` (que também compila o teste do Job Object, sem rodá-lo) |
 | Pacote gerado | `orq.app`, a cada marco | `.deb` e AppImage configurados, nunca gerados | NSIS configurado, nunca gerado |
 | CI (`.github/workflows/ci.yml`) | configurado, nunca rodou | configurado, nunca rodou | configurado, nunca rodou |
 
@@ -111,13 +111,15 @@ Roda, em ordem: os testes do front (`node --test`), ESLint, Prettier, `tsc` estr
 O que os testes cobrem:
 
 - `tests/contract.test.js`: envelope e tipos dos três documentos, campo a campo pelos campos que `SHAPES` (em `src/js/contract.js`) lista, conferidos contra o código que gera o JSON no orq; um tipo errado é documento fora do contrato, nunca tela vazia, ações e respostas, colunas, mapas sem protótipo.
-- `tests/screens.test.js`: as oito telas sobre as fixtures reais nos dois idiomas; chaves desconhecidas não mudam nada; "lendo" em vez de zero; dois projetos; escape do texto do orq; a recusa em três linhas.
+- `tests/screens.test.js`: as oito telas sobre as fixtures reais nos dois idiomas; chaves desconhecidas não mudam nada; "lendo" em vez de zero; dois projetos; escape do texto do orq; a recusa nos dois formatos (três linhas e `orq-error`, com a frase do código, a dica, quem recusou e um código desconhecido lido como `refused`).
+- `tests/outcomes.test.js`: os desfechos que o Rust serializa (`fixtures/outcomes.json`, escrita pelo teste Rust `every_outcome_kind_matches_the_front_fixture`) têm as chaves que os tipos do front dizem, e cada um desenha um cartão nos dois idiomas.
+- `tests/ui.test.js`: a mediana de espera entre projetos pela regra do orq, o zero no plural, a escolha traduzida na recusa e a dica do WSL.
 - `tests/i18n.test.js`: os dois catálogos com as mesmas chaves e os mesmos `{marcadores}`; nenhuma chave faltando em nenhuma tela; rótulos para os códigos do orq; plural (`Intl.PluralRules`) e números formatados; data nos horários de outro dia; e o lint `orq/no-prose`, com os casos que ele tem de recusar.
 - `tests/fuzz.test.js`: 600 documentos com campos trocados por valores hostis ou estranhos; ou o documento é recusado pelo contrato, ou todas as telas desenham sem erro e sem deixar marcação passar.
-- `tests/scheduler.test.js`: o agendador com relógio falso e respostas adiadas (prioridade, geração por fila, report publicado um a um, prontidão por projeto e por escopo, fila sem projeto, cache, `busy`).
-- `tests/app-shell.test.js`: o `app.js` de verdade num DOM real (happy-dom): a fila aberta no campo, as oito telas, report parcial, status recusado, rascunho da fila, troca de idioma, tela que falha e vai ao log, aviso de erro que some, e o que um redesenho preserva (foco, seção fechada, rolagem, regiões que não mudaram).
+- `tests/scheduler.test.js`: o agendador com relógio falso e respostas adiadas (prioridade, geração por fila, report publicado um a um, prontidão por projeto e por escopo, fila sem projeto, cache, `busy`, um `refresh()` pedido no fim de uma rodada que não se perde, "sem execuções" nos dois formatos e mantido depois de uma leitura que falha).
+- `tests/app-shell.test.js`: o `app.js` de verdade num DOM real (happy-dom): a fila aberta no campo, as oito telas, report parcial, status recusado, rascunho da fila, troca de idioma, tela que falha e vai ao log, aviso de erro que some, o que um redesenho preserva (foco, seção fechada, rolagem, inclusive a horizontal da tabela de Uso, regiões que não mudaram), um ciclo só quando foco e visibilidade chegam juntos, e o aviso "sem execuções".
 - `tests/hash.test.js` e `src-tauri/src/lib.rs`: Node e Rust calculam o mesmo hash do front; arquivos ocultos (`.DS_Store`) não contam.
-- `src-tauri/src/*.rs`: lista fechada de subcomandos, argv sem shell, recusa em três linhas, prazo que para o orq e os netos, um processo que segura o pipe depois que o orq sai, teto de saída, `ORQ_SESSION` fora do ambiente do filho, report só de projeto da fila (caminhos equivalentes aceitos), uma chamada por vez, PATH do filho, WSL (com uma home do Windows), log escapado e com rotação.
+- `src-tauri/src/*.rs`: lista fechada de subcomandos, argv sem shell, recusa nos dois formatos (com `by` limitado e um trecho do stdout quando não há nada), uso com o documento, um `orq-error` inteiro com o stdout preso, exit 124/137 sob WSL como prazo, um neto fora do grupo que inunda o pipe (`setsid` + `/dev/zero`) contado como preso, `..` recusado num caminho que não dá para resolver, o `Outcome` serializado igual à fixture do front, o teste `cfg(windows)` do Job Object (compilado, nunca rodado), prazo que para o orq e os netos, um processo que segura o pipe depois que o orq sai, teto de saída, `ORQ_SESSION` fora do ambiente do filho, report só de projeto da fila (caminhos equivalentes aceitos), uma chamada por vez, PATH do filho, WSL (com uma home do Windows), log escapado e com rotação.
 
 ## Fixtures
 

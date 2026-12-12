@@ -80,21 +80,23 @@ impl Drop for Slot<'_> {
 }
 
 /// The same project written two ways (a trailing slash, `.` parts, a symlink) is one project.
-pub fn normalize(p: &Path) -> PathBuf {
+/// A path the system can resolve is compared resolved. One it cannot (it does not exist here,
+/// say) is compared as written, without `.` parts; with a `..` part it is `None`: `..` cannot
+/// be undone on text alone (`a/link/..` is not `a` when `link` is a symlink), so such a path
+/// is never taken for a known project.
+pub fn normalize(p: &Path) -> Option<PathBuf> {
     if let Ok(c) = std::fs::canonicalize(p) {
-        return c;
+        return Some(c);
     }
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
             std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
+            std::path::Component::ParentDir => return None,
             other => out.push(other.as_os_str()),
         }
     }
-    out
+    Some(out)
 }
 
 /// How orq is run; the real one is `orq::run`, tests pass a fake.
@@ -120,7 +122,7 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
         let known = state
             .known_projects
             .lock()
-            .map(|k| k.contains(&normalize(&path)))
+            .map(|k| normalize(&path).is_some_and(|p| k.contains(&p)))
             .unwrap_or(false);
         if !known {
             return Outcome::InvalidRequest {
@@ -145,7 +147,7 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
             .into_iter()
             .flatten()
             .filter_map(|p| p["path"].as_str())
-            .map(|p| normalize(Path::new(p)));
+            .filter_map(|p| normalize(Path::new(p)));
         if let Ok(mut k) = state.known_projects.lock() {
             k.clear();
             k.extend(paths);
@@ -169,14 +171,14 @@ pub fn summary(out: &Outcome) -> String {
     let first = |s: &str| s.lines().next().unwrap_or("").to_string();
     match out {
         Outcome::Ok { .. } => "ok".into(),
-        Outcome::Refused { refusal, stderr } => format!(
+        Outcome::Refused { refusal, text } => format!(
             "refused: {}",
             refusal
                 .as_ref()
                 .map(|r| r.what.clone())
-                .unwrap_or_else(|| first(stderr))
+                .unwrap_or_else(|| first(text))
         ),
-        Outcome::Usage { stderr } => format!("usage: {}", first(stderr)),
+        Outcome::Usage { text, .. } => format!("usage: {}", first(text)),
         Outcome::Failed { exit, stderr } => match exit {
             Some(c) => format!("failed: exit {c}: {}", first(stderr)),
             None => format!("failed: by a signal: {}", first(stderr)),
@@ -325,15 +327,13 @@ mod tests {
             ["status", abs("/home/v/q.toml").as_str(), "--json"]
         );
         // Equivalent spellings of a known project pass; an unknown one does not.
-        for p in [
-            "/nonexistent/p1",
-            "/nonexistent/p1/",
-            "/nonexistent/./p2",
-            "/nonexistent/x/../p2",
-        ] {
+        for p in ["/nonexistent/p1", "/nonexistent/p1/", "/nonexistent/./p2"] {
             handle(&state, &c, "report", &abs(p), &runner);
         }
-        assert_eq!(calls.borrow().len(), 5);
+        assert_eq!(calls.borrow().len(), 4);
+        // `..` on a path the system cannot resolve is not undone on text: refused.
+        let r = handle(&state, &c, "report", &abs("/nonexistent/x/../p2"), &runner);
+        assert!(matches!(r, Outcome::InvalidRequest { .. }), "{r:?}");
         let r = handle(&state, &c, "report", &abs("/nonexistent/p3"), &runner);
         assert!(matches!(r, Outcome::InvalidRequest { .. }));
         // A failed status keeps the last good list.

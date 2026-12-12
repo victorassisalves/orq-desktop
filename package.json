@@ -21,8 +21,8 @@
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
     "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
-    "check:windows": "sh scripts/check-windows.sh --required",
-    "check": "npm test && npm run lint && npm run format && npm run typecheck && npm run rust:fmt && npm run rust:clippy && npm run rust:test && sh scripts/check-windows.sh"
+    "check:windows": "node scripts/check-windows.cjs --required",
+    "check": "npm test && npm run lint && npm run format && npm run typecheck && npm run rust:fmt && npm run rust:clippy && npm run rust:test && node scripts/check-windows.cjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

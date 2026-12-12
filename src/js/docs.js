@@ -11,6 +11,15 @@
  * @typedef {StatusDoc['entries'][number]} StatusEntry
  * @typedef {PendingDoc['entries'][number]} PendingEntry
  * @typedef {ReportDoc['items'][number]} ReportItem
+ * @typedef {StatusDoc['limits']['wip']} Limit
+ * @typedef {NonNullable<StatusProject['items']>[number]} StatusItem
+ * @typedef {NonNullable<StatusItem['card']>} Card
+ * @typedef {NonNullable<StatusItem['item_lock']>} Lock
+ * @typedef {ReportItem['attempts'][number]} Attempt
+ * @typedef {ReportItem['total']} Total
+ * @typedef {NonNullable<NonNullable<StatusDoc['slots']>['runners']>[number]} Slot
+ * @typedef {NonNullable<StatusProject['items']>[number]['last_row']} LastRow
+ * @typedef {{ merges?: number | null, reruns?: number | null, hand_repairs?: number | null } | null | undefined} OutsideActions
  */
 
 export {};

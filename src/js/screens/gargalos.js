@@ -2,12 +2,12 @@
 // Bottlenecks: the snapshot of now (orq status, orq pending) and the measured latencies (orq report).
 import { html } from '../html.js';
 import { arr, obj, dict } from '../contract.js';
-import { src, inScope, heading, median, loading, tile, bar, seal, usedOf } from '../ui.js';
+import { src, inScope, heading, median, outsideMedian, loading, tile, bar, seal, usedOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
 /** "done by hand: 2 merges and 1 rerun", from outside_actions; counts of zero are left out. */
-function handActions(/** @type {import('../i18n.js').I18n} */ i, /** @type {unknown} */ actions) {
+function handActions(/** @type {import('../i18n.js').I18n} */ i, /** @type {import('../docs.js').OutsideActions} */ actions) {
   const a = obj(actions);
   const parts = /** @type {const} */ ([
     ['garg.hand_merges', a.merges],
@@ -51,7 +51,7 @@ export function render(c) {
     : null;
   const L = obj(doc.limits);
   const reading = i.t('ui.reading_report');
-  const meter = (/** @type {string} */ label, /** @type {unknown} */ u) => {
+  const meter = (/** @type {string} */ label, /** @type {import('../docs.js').Limit} */ u) => {
     const o = obj(u),
       pct = typeof o.used === 'number' && typeof o.allowed === 'number' && o.allowed > 0 ? (100 * o.used) / o.allowed : 0;
     return html`<div class="meterrow">
@@ -60,7 +60,7 @@ export function render(c) {
     </div>`;
   };
   const sub = (/** @type {string} */ key, /** @type {Record<string, unknown>} */ vars = {}) => (wait ? reading : i.t(key, vars));
-  const owMedian = ows.length === 1 ? ows[0].median_ms : median(owItems.filter((o) => !o.open).map((o) => o.waited_ms));
+  const owMedian = ows.length === 1 ? ows[0].median_ms : outsideMedian(owItems);
   const redMerge = median(prs.map((p) => (typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null)));
   const share = (/** @type {number} */ part, /** @type {number} */ whole) => (whole ? i.pct(part / whole) : i.t('common.no_data'));
   const verdict = top
@@ -96,10 +96,10 @@ export function render(c) {
                 return html`<div
                   class="hbar"
                   data-group="${k}"
-                  title="${i.list(groups[k].map((/** @type {Record<string, any>} */ x) => x.project + ' ' + x.item))}"
+                  title="${i.list(groups[k].map((/** @type {{ project: string, item?: string | null }} */ x) => x.project + ' ' + x.item))}"
                 >
                   <span class="small">${e.state === 'waits_for_person' ? i.t('garg.you') : ''}${i.label('reason', e.reason)}</span
-                  >${bar((100 * groups[k].length) / max, k === top)}<span class="val">${groups[k].length}</span>
+                  >${bar((100 * groups[k].length) / max, k === top)}<span class="val">${i.num(groups[k].length)}</span>
                 </div>`;
               })
             : html`<p class="muted small">${i.t('garg.nobody')}</p>`

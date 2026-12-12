@@ -7,7 +7,7 @@ import { src, inScope, heading, itemOf, entryTitle, off, gapList } from '../ui.j
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
-/** An item card as a badge: complete, or what it lacks (orq's text as the tip). @param {import('../ui.js').I18n} i @param {Record<string, any>} card */
+/** An item card as a badge: complete, or what it lacks (orq's text as the tip). @param {import('../ui.js').I18n} i @param {import('../docs.js').Card} card */
 function cardBadge(i, card) {
   if (card.complete === true) return html`<span class="badge">${i.t('roadmap.card_ok', { n: card.criteria })}</span>`;
   if (card.complete === false) return html`<span class="badge warn" title="${card.text}">${i.t('board.card_gaps', { gaps: gapList(i, card.gaps) })}</span>`;
@@ -20,8 +20,8 @@ export function render(c) {
   const entries = arr(doc.entries)
     .map(obj)
     .filter((e) => inScope(scope, e.project));
-  const others = entries.filter((e) => !LISTS.includes(e.list));
-  const lane = (/** @type {string} */ id, /** @type {Record<string, any>[]} */ l) =>
+  const others = entries.filter((e) => !(/** @type {readonly unknown[]} */ (LISTS).includes(e.list)));
+  const lane = (/** @type {string} */ id, /** @type {Partial<import('../docs.js').StatusEntry>[]} */ l) =>
     html`<section class="lane" data-lane="${id}">
       <div class="row"><b class="grow">${i.t('lane.' + id)}</b><span class="muted small">${i.t('roadmap.n_items', { n: l.length })}</span></div>
       <div class="muted small">${i.t('lane.' + id + '.hint')}</div>

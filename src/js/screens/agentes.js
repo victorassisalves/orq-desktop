@@ -83,8 +83,8 @@ export function render(c) {
     </div>
     <div class="card mt12">
       <h2 class="mt0">${i.t('agents.table')}</h2>
-      <div class="scrollx">
-        <table class="small" data-key="agentes-table-1">
+      <div class="scrollx" data-key="agentes-scroll-1">
+        <table class="small">
           <thead>
             <tr>
               <th scope="col">${i.t('th.phase')}</th>

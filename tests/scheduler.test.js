@@ -116,7 +116,7 @@ test('a refused status is kept as the error; the last good document stays', asyn
   await b.answer(docs(STATUS));
   t = 2;
   s.refresh();
-  await b.answer(() => ({ kind: 'refused', refusal: { what: 'x' }, stderr: '' }));
+  await b.answer(() => ({ kind: 'refused', refusal: { what: 'x' }, text: '' }));
   assert.equal(s.state.err.status?.kind, 'refused');
   assert.equal(s.state.status, STATUS);
   assert.equal(s.state.at.status, 1);
@@ -286,11 +286,66 @@ test('a project with no runs yet (journal_missing) reads as an empty report, not
   await b.answer(f);
   await b.answer(f);
   await b.answer(f); // a: a report
-  await b.answer(() => ({ kind: 'refused', stderr: '', refusal: { code: 'journal_missing', what: 'no journal', by: 'orq', args: { journal: '/j' } } }));
+  await b.answer(() => ({ kind: 'refused', text: '', refusal: { code: 'journal_missing', what: 'no journal', by: 'orq', args: { journal: '/j' } } }));
   await settle();
   const v = s.reportView('all');
   assert.deepEqual(v.state, { a: 'ok', b: 'ok' });
   assert.deepEqual(v.noRuns, ['b']);
   assert.deepEqual(s.reportErrors('all'), []);
   assert.deepEqual(v.list?.find((r) => r.project === 'b')?.doc.items, []);
+});
+
+test("today's orq (before 082) refusing a missing journal also reads as no runs; a later failure keeps it", async () => {
+  const b = backend();
+  let t = 0;
+  const s = createScheduler({ read: b.read, now: () => t, reportMs: 10 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const one = clone(STATUS);
+  one.projects = [{ ...clone(STATUS.projects[0]), name: 'a', path: '/a' }];
+  const f = docs(one);
+  await b.answer(f);
+  await b.answer(f);
+  const before082 = {
+    kind: 'refused',
+    text: '',
+    refusal: { code: 'refused', by: 'orq', what: 'no attempt journal at /a/.git/orq/journal.jsonl', why: 'w', next: 'n', args: {} },
+  };
+  await b.answer(() => before082);
+  await settle();
+  assert.deepEqual(s.reportView('all').noRuns, ['a']);
+  t = 100;
+  const done = s.wantReports(true, true);
+  await b.answer(() => ({ kind: 'timeout', after_ms: 1 }));
+  await done;
+  assert.deepEqual(s.reportView('all').noRuns, ['a'], 'a failed read keeps the empty report and its note');
+});
+
+test('a refresh asked after the last check of the loop (from its final onChange) is not lost', async () => {
+  const b = backend();
+  let asked = false;
+  /** @type {Promise<void> | null} */
+  let late = null;
+  const s = createScheduler({
+    read: b.read,
+    now: () => 0,
+    // The loop's last onChange comes when it is done (busy false) but its promise has not
+    // settled: the moment a refresh used to be swallowed.
+    onChange: (st) => {
+      if (!st.busy && st.status && !asked) {
+        asked = true;
+        late = s.refresh();
+      }
+    },
+  });
+  const first = s.setQueue('/q.toml');
+  const f = docs(clone(STATUS));
+  await b.answer(f);
+  await b.answer(f);
+  await settle();
+  assert.ok(asked);
+  await b.answer(f);
+  await b.answer(f);
+  await Promise.all([first, late]);
+  assert.equal(b.calls.filter((c) => c.startsWith('status')).length, 2, 'the late refresh read the queue again');
 });

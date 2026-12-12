@@ -187,21 +187,18 @@ pub fn resolve_launcher(
     }
     on_path(platform::ORQ_EXE)
         .map(Launcher::Native)
-        .ok_or_else(|| not_found_message(cfg!(windows)))
+        .ok_or_else(not_found_message)
 }
 
 /// What to say when orq is not found. On Windows orq does not run natively yet (ADR-011), so
 /// the message points at WSL first.
-fn not_found_message(windows: bool) -> String {
-    let base = format!(
+fn not_found_message() -> String {
+    // On Windows the front adds, in the person's language, that orq runs through WSL for now
+    // (setup.no_orq_wsl_hint, shown when app_info's platform is windows).
+    format!(
         "{} is not on the PATH; set \"orq\" in config.json or ORQ_BIN",
         platform::ORQ_EXE
-    );
-    if windows {
-        format!("{base}. orq runs on Windows through WSL for now: install it inside your WSL distribution and set \"wsl\": true in config.json")
-    } else {
-        base
-    }
+    )
 }
 
 #[cfg(test)]
@@ -314,9 +311,9 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_orq_on_windows_points_at_wsl() {
-        assert!(not_found_message(true).contains("\"wsl\": true"));
-        assert!(!not_found_message(false).contains("WSL"));
+    fn the_missing_orq_line_leaves_the_wsl_hint_to_the_front() {
+        // The WSL hint is the front's, translated: never in this English line.
+        assert!(!not_found_message().contains("WSL"));
     }
 
     #[cfg(unix)]

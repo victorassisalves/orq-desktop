@@ -201,7 +201,7 @@ test('an orq refusal shows its three lines apart; other outcomes show their own 
     .trim()
     .split('\n')
     .map((l) => l.replace(/^(orq refused|Why|Next): /, ''));
-  const h = str(outcomeCard(PT, 'orq status /nonexistent/q.toml --json', { kind: 'refused', refusal: { what, why, next }, stderr }));
+  const h = str(outcomeCard(PT, 'orq status /nonexistent/q.toml --json', { kind: 'refused', refusal: { what, why, next }, text: stderr }));
   assert.ok(h.includes('data-kind="refused"') && h.includes('O orq recusou'));
   assert.ok(h.includes('data-what>' + escape(what) + '<') && h.includes('data-why>' + escape(why) + '<') && h.includes('data-next>' + escape(next) + '<'));
   assert.ok(str(outcomeCard(PT, 'x', { kind: 'failed', exit: 101, stderr: 'panic' })).includes('panic'));
@@ -222,7 +222,7 @@ test('an answered entry (orq-status gives the choice by name) shows its label on
 /** What the backend sends the front for an orq-error document (orq.rs parse_error_doc). */
 const fromErrorDoc = (/** @type {string} */ name) => {
   const d = fx('orq-error/' + name + '.json');
-  return { kind: 'refused', stderr: d.text, refusal: { what: d.what, why: d.why || null, next: d.next || null, code: d.code, by: d.by, args: d.args } };
+  return { kind: 'refused', text: d.text, refusal: { what: d.what, why: d.why || null, next: d.next || null, code: d.code, by: d.by, args: d.args } };
 };
 
 test('a refusal from an orq-error document shows its code sentence with the args, and orq own three parts', () => {
@@ -263,7 +263,7 @@ test('an unknown code reads as refused; a tool refusal passed on says who refuse
 test('the three stderr lines of an older orq and the orq-error document show the same refusal', () => {
   const old = {
     kind: 'refused',
-    stderr: fxText('refusal-status.stderr.txt'),
+    text: fxText('refusal-status.stderr.txt'),
     refusal: {
       what: 'queue file /nonexistent/q.toml cannot be read',
       why: '/nonexistent/q.toml does not exist',

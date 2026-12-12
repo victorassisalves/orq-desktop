@@ -6,22 +6,22 @@ import { src, inScope, heading, limitBadge, lastRowText, baseBadge, gapList } fr
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
-/** The card_gate and base badges of a project. @param {Ctx} c @param {Record<string, any>} p */
+/** The card_gate and base badges of a project. @param {Ctx} c @param {Partial<import('../docs.js').StatusProject>} p */
 function badges(c, p) {
   const { i } = c;
   const gate = p.card_gate ? html`<span class="badge">${i.t('th.card_gate')}</span>` : '';
   return html`${gate}${baseBadge(i, p)}`;
 }
 
-/** An item's lock: held or free, with its pid; or why it could not be read. @param {Ctx} c @param {Record<string, any> | null} l @param {Record<string, any>} it */
+/** An item's lock: held or free, with its pid; or why it could not be read. @param {Ctx} c @param {Partial<import('../docs.js').Lock> | null} l @param {Partial<import('../docs.js').StatusItem>} it */
 function lockText(c, l, it) {
   const { i } = c;
-  if (!l) return it.item_lock_error || i.t('common.none_item');
+  if (!l) return it.item_lock_error ? html`<span lang="en">${it.item_lock_error}</span>` : i.t('common.none_item');
   const pid = l.pid != null ? i.t('proj.pid', { pid: l.pid }) : '';
   return html`<span data-lock="${l.held ? 'held' : 'free'}">${l.held ? i.t('proj.lock_held') : i.t('proj.lock_free')}${pid}</span>`;
 }
 
-/** An item card: complete with its criteria, or what it lacks. @param {Ctx} c @param {Record<string, any>} card */
+/** An item card: complete with its criteria, or what it lacks. @param {Ctx} c @param {import('../docs.js').Card} card */
 function cardText(c, card) {
   const { i } = c;
   if (card.complete === true) return i.t('proj.card_complete', { n: card.criteria });
@@ -46,8 +46,8 @@ export function render(c) {
             ${limitBadge(i, 'limit.wip', p.wip)}${badges(c, p)}
           </div>
           <p class="small mono muted">${p.path}</p>
-          ${p.problem ? html`<div class="attention"><b>${i.t('proj.unread')}</b> <span class="mono small">${p.problem}</span></div>` : ''}
-          <table class="small" data-key="projetos-table-1">
+          ${p.problem ? html`<div class="attention"><b>${i.t('proj.unread')}</b> <span class="mono small" lang="en">${p.problem}</span></div>` : ''}
+          <table class="small" data-key="${'projetos-table ' + p.name}">
             <thead>
               <tr>
                 <th scope="col">${i.t('th.item')}</th>
@@ -72,7 +72,7 @@ export function render(c) {
                     <td>${lockText(c, l, it)}</td>
                     <td class="mono">${it.worktree || i.t('common.none')}</td>
                     <td class="mono">${arr(it.branches).length ? i.list(arr(it.branches).map(String)) : i.t('common.none')}</td>
-                    <td>${cardText(c, card)}${it.item_file_error ? html`<div class="warn-text">${it.item_file_error}</div>` : ''}</td>
+                    <td>${cardText(c, card)}${it.item_file_error ? html`<div class="warn-text" lang="en">${it.item_file_error}</div>` : ''}</td>
                   </tr>`;
                 })}
             </tbody>
