@@ -214,3 +214,8 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
 .plane{margin-bottom:14px;min-width:1500px}
 .planeh{display:inline-flex;align-items:center;gap:8px;position:sticky;left:2px;padding:2px 0 6px}
 .plane .col{min-height:76px}
+/* orq-desktop: tabelas largas rolam dentro do cartão, sem cortar colunas */
+.card>table{display:block;overflow-x:auto}
+/* orq-desktop: linha do roadmap quebra em vez de estourar a lista */
+.lane .ri{flex-wrap:wrap}
+.lane .ri .t{min-width:0;flex:1 1 120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

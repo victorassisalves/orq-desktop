@@ -80,7 +80,7 @@
     });
     const person = byCol('waits_for_person');
     if (person.length) h += '<div class="attention" data-attention="person"><b>Esperando você (' + person.length + ')</b> <span class="muted small">o orq pending lista o motivo, o próximo passo e o comando</span> <button class="btn sm" data-act="go" data-v="inbox">Abrir Precisa de você</button></div>';
-    h += '<div class="boardwrap"><div class="board" style="min-width:0;grid-template-columns:repeat(' + cols.length + ',minmax(180px,1fr))">' + cols.map(c => {
+    h += '<div class="boardwrap"><div class="board" style="min-width:0;grid-template-columns:repeat(' + cols.length + ',minmax(140px,1fr))">' + cols.map(c => {
       const l = byCol(c.id);
       return '<section class="col" data-col="' + c.id + '"><header><span>' + esc(c.name) + '</span><span class="n">' + l.length + '</span></header><div class="cards">' +
         (l.map(e => kcard(doc, e, scope === 'all')).join('') || '<span class="muted small" style="padding:0 6px">nenhum</span>') + '</div></section>';
@@ -198,9 +198,9 @@
       '<div class="card tile" data-tile="attempts"><div class="v">' + u.atts.length + '</div><div class="l">Tentativas encerradas</div><div class="d">' + u.items.length + ' itens</div></div></div>';
     h += '<div class="grid g2" style="margin-top:12px"><div class="card"><h2>Custo por agente e modelo</h2>' + (Object.keys(u.byAM).length ? Object.entries(u.byAM).map(([k, o]) =>
       '<div class="hbar" title="' + esc(k) + ': ' + o.n + ' tentativas, custo conhecido em ' + o.known + '"><span class="small mono">' + esc(k) + '</span><div class="track"><i style="width:' + (100 * o.cost / maxC) + '%"></i></div><span class="val">' + (o.known ? usd(o.cost) : 'custo desconhecido') + '</span></div>').join('') : '<p class="muted">Sem uso ainda.</p>') + '</div>' +
-      '<div class="card"><h2>Tokens por agente</h2><table class="small"><tr><th>Agente</th><th class="num">input</th><th class="num">cache_read</th><th class="num">cache_write</th><th class="num">output</th><th class="num">reasoning</th></tr>' +
+      '<div class="card"><h2>Tokens por agente</h2><div style="overflow-x:auto"><table class="small"><tr><th>Agente</th><th class="num">input</th><th class="num">cache_read</th><th class="num">cache_write</th><th class="num">output</th><th class="num">reasoning</th></tr>' +
       Object.entries(u.tok).map(([ag, t]) => '<tr data-agent="' + esc(ag) + '"><td>' + esc(ag) + '</td>' + ['input', 'cache_read', 'cache_write', 'output', 'reasoning'].map(k => '<td class="num">' + num(t[k]) + '</td>').join('') + '</tr>').join('') +
-      '</table><p class="small muted">O input do codex inclui as leituras de cache e o do claude não; por isso não há total entre agentes.</p></div></div>';
+      '</table></div><p class="small muted">O input do codex inclui as leituras de cache e o do claude não; por isso não há total entre agentes.</p></div></div>';
     const phases = Object.keys(u.byPh);
     h += '<div class="card" style="margin-top:12px"><h2>Por fase</h2><table class="small"><tr><th>Fase</th><th class="num">Tentativas</th><th class="num">Tempo</th><th class="num">Custo</th></tr>' +
       phases.map(k => { const p = u.byPh[k]; return '<tr data-phase="' + esc(k) + '"><td>' + esc(k) + '</td><td class="num">' + p.n + '</td><td class="num">' + fmtMs(p.ms) + '</td><td class="num">' + (p.known ? usd(p.cost) + ' para ' + p.known + ' de ' + p.n : 'custo desconhecido') + '</td></tr>'; }).join('') + '</table></div>';
