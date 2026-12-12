@@ -2,10 +2,13 @@
 mod front_hash;
 
 fn main() {
-    // O front é embutido no binário na compilação. Vigiar `src/` garante que mudar só o front
-    // recompila o binário, e o hash deixa `scripts/check-bundle.js` e o teste conferirem isso.
+    // The front is embedded in the binary at compile time. Watching `src/` makes a front-only
+    // change rebuild the binary, and the hash lets scripts/check-bundle.js and a test check it.
     println!("cargo:rerun-if-changed=../src");
-    let hash = front_hash::hash_dir(std::path::Path::new("../src")).expect("ler ../src");
+    let hash = front_hash::hash_dir(std::path::Path::new("../src")).expect("read ../src");
     println!("cargo:rustc-env=FRONT_HASH={hash}");
-    tauri_build::build()
+    // The app's own commands go through Tauri's access control like any plugin command.
+    let manifest = tauri_build::AppManifest::new().commands(&["app_info", "orq_read"]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("tauri build step");
 }

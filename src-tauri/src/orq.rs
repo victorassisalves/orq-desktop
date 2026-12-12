@@ -1,17 +1,20 @@
-//! Executor fechado do `orq`: só `status`, `pending` e `report`, sempre com `--json`,
-//! sem shell, com prazo por chamada, e o resultado classificado para o front.
+//! Closed executor for `orq`: only `status`, `pending` and `report`, always with `--json`,
+//! no shell, with a deadline per call, and the result classified for the front.
 //!
-//! Nada aqui escreve arquivo nem roda outro programa além do binário `orq` resolvido.
+//! Nothing here writes a file or runs any program other than the resolved `orq` binary.
 
 use serde::Serialize;
 use serde_json::Value;
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+
+use crate::platform::{self, Launcher};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Os únicos subcomandos que o app roda. Não há variante para `run`, `queue` ou `answer`.
+/// The only subcommands the app runs. There is no variant for `run`, `queue` or `answer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sub {
     Status,
@@ -35,7 +38,7 @@ impl Sub {
             Sub::Report => "report",
         }
     }
-    /// O `schema` que o documento JSON tem de trazer.
+    /// The `schema` the JSON document must carry.
     pub fn schema(self) -> &'static str {
         match self {
             Sub::Status => "orq-status",
@@ -43,8 +46,8 @@ impl Sub {
             Sub::Report => "orq-report",
         }
     }
-    /// Prazo por chamada. O report lê o journal inteiro e o `shipcraft report`: é o mais lento
-    /// (3,6 s no journal real de 2026-12-11); status e pending levam ~0,2 s.
+    /// Deadline per call. The report reads the whole journal and `shipcraft report`: it is the slowest
+    /// (3.6 s on the real journal of 2026-12-11); status and pending take ~0.2 s.
     pub fn deadline(self) -> Duration {
         match self {
             Sub::Status | Sub::Pending => Duration::from_secs(20),
@@ -53,7 +56,7 @@ impl Sub {
     }
 }
 
-/// A recusa do orq em três linhas no stderr: `orq refused: …`, `Why: …`, `Next: …`.
+/// orq's refusal in three lines on stderr: `orq refused: …`, `Why: …`, `Next: …`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Refusal {
     pub what: String,
@@ -61,7 +64,7 @@ pub struct Refusal {
     pub next: Option<String>,
 }
 
-/// Lê a recusa pelo prefixo de cada linha; `None` se não há linha `orq refused:`.
+/// Reads the refusal by each line's prefix; `None` if there is no `orq refused:` line.
 pub fn parse_refusal(stderr: &str) -> Option<Refusal> {
     let mut what = None;
     let mut why = None;
@@ -82,7 +85,7 @@ pub fn parse_refusal(stderr: &str) -> Option<Refusal> {
     what.map(|what| Refusal { what, why, next })
 }
 
-/// O resultado de uma chamada, como o front o recebe (`kind` diz qual).
+/// The result of a call, as the front receives it (`kind` says which).
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
@@ -90,16 +93,16 @@ pub enum Outcome {
         doc: Value,
         ms: u64,
     },
-    /// exit 1: a recusa do orq.
+    /// exit 1: orq's refusal.
     Refused {
         refusal: Option<Refusal>,
         stderr: String,
     },
-    /// exit 2: erro de uso (o app montou a chamada errado).
+    /// exit 2: usage error (the app built the call wrong).
     Usage {
         stderr: String,
     },
-    /// Outro exit, ou morte por sinal (`exit` nulo).
+    /// Any other exit, or death by signal (`exit` is null).
     Failed {
         exit: Option<i32>,
         stderr: String,
@@ -116,20 +119,32 @@ pub enum Outcome {
     BadJson {
         detail: String,
     },
+    /// stdout or stderr passed `OUTPUT_CAP`.
+    TooLarge {
+        limit_bytes: u64,
+    },
     Busy,
     InvalidRequest {
         detail: String,
     },
 }
 
-/// Expande `~/` e confere que o caminho é absoluto e não parece uma flag.
-pub fn checked_path(raw: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+/// Most bytes read from each of stdout and stderr. The real report is ~340 KB; anything near
+/// this is a broken orq, and reading on would only grow the app's memory.
+pub const OUTPUT_CAP: usize = 32 * 1024 * 1024;
+
+/// Expands `~/` and checks the path is absolute. With `unix_paths` (orq under WSL) the path is
+/// a Linux path and must start with `/`, whatever the host system says is absolute.
+pub fn checked_path(raw: &str, home: Option<&Path>, unix_paths: bool) -> Result<PathBuf, String> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err("caminho vazio".into());
+        return Err("empty path".into());
+    }
+    if raw.contains('\0') {
+        return Err("path holds a NUL character".into());
     }
     let p = if raw == "~" || raw.starts_with("~/") {
-        let home = home.ok_or("sem pasta home para expandir ~")?;
+        let home = home.ok_or("no home folder to expand ~")?;
         if raw == "~" {
             home.to_path_buf()
         } else {
@@ -138,47 +153,50 @@ pub fn checked_path(raw: &str, home: Option<&Path>) -> Result<PathBuf, String> {
     } else {
         PathBuf::from(raw)
     };
-    if !p.is_absolute() {
-        return Err(format!("o caminho precisa ser absoluto: {raw}"));
-    }
-    if p.to_string_lossy().contains('\0') {
-        return Err("caminho com caractere nulo".into());
+    let absolute = if unix_paths {
+        p.to_string_lossy().starts_with('/')
+    } else {
+        p.is_absolute()
+    };
+    if !absolute {
+        return Err(format!("the path must be absolute: {raw}"));
     }
     Ok(p)
 }
 
-/// Monta o argv: `[sub, caminho, "--json"]`. O caminho é absoluto, então nunca começa com `-`.
+/// Builds orq's arguments: `[sub, path, "--json"]`. The path is absolute, so it never starts
+/// with `-` and orq never reads it as a flag.
 pub fn build_argv(sub: Sub, path: &Path) -> Result<Vec<String>, String> {
     let s = path
         .to_str()
-        .ok_or_else(|| "caminho que não é UTF-8".to_string())?;
-    if !path.is_absolute() || s.starts_with('-') {
-        return Err(format!("caminho recusado: {s}"));
+        .ok_or_else(|| "path is not UTF-8".to_string())?;
+    if s.starts_with('-') || !(path.is_absolute() || s.starts_with('/')) {
+        return Err(format!("path refused: {s}"));
     }
     Ok(vec![sub.word().into(), s.into(), "--json".into()])
 }
 
-/// Confere o documento: JSON, `schema` esperado e `version` 1. Chaves desconhecidas são ignoradas.
+/// Checks the document: JSON, the expected `schema` and `version` 1. Unknown keys are ignored.
 pub fn check_doc(sub: Sub, stdout: &[u8]) -> Result<Value, String> {
-    let v: Value = serde_json::from_slice(stdout).map_err(|e| format!("JSON ilegível: {e}"))?;
+    let v: Value = serde_json::from_slice(stdout).map_err(|e| format!("unreadable JSON: {e}"))?;
     let schema = v.get("schema").and_then(Value::as_str);
     if schema != Some(sub.schema()) {
         return Err(format!(
-            "schema {:?}, esperado {:?}",
-            schema.unwrap_or("(nenhum)"),
+            "schema {:?}, expected {:?}",
+            schema.unwrap_or("(none)"),
             sub.schema()
         ));
     }
     match v.get("version").and_then(Value::as_u64) {
         Some(1) => Ok(v),
         other => Err(format!(
-            "versão {other:?} de {}; este app lê só a versão 1",
+            "version {other:?} of {}; this app reads version 1 only",
             sub.schema()
         )),
     }
 }
 
-/// Classifica o fim do processo.
+/// Classifies how the process ended.
 pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u64) -> Outcome {
     let err = String::from_utf8_lossy(stderr).into_owned();
     match exit {
@@ -198,61 +216,96 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
     }
 }
 
-fn drain<R: Read + Send + 'static>(mut r: R) -> thread::JoinHandle<Vec<u8>> {
+/// Reads at most `cap` bytes; `true` when the stream had more. The rest is drained and dropped
+/// so the child never blocks on a full pipe.
+fn drain<R: Read + Send + 'static>(r: R, cap: usize) -> thread::JoinHandle<(Vec<u8>, bool)> {
     thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = r.read_to_end(&mut buf);
-        buf
+        let mut limited = r.take(cap as u64 + 1);
+        let _ = limited.read_to_end(&mut buf);
+        let over = buf.len() > cap;
+        if over {
+            buf.truncate(cap);
+            let _ = std::io::copy(&mut limited.into_inner(), &mut std::io::sink());
+        }
+        (buf, over)
     })
 }
 
-/// Roda o binário com o argv dado, lendo stdout e stderr ao mesmo tempo (o report passa de
-/// 300 KB: sem isso o filho trava no pipe cheio), e mata o filho no prazo.
-pub fn run(bin: &Path, sub: Sub, argv: &[String], child_path: &str, deadline: Duration) -> Outcome {
-    let started = Instant::now();
-    let mut cmd = Command::new(bin);
-    cmd.args(argv)
+/// The command the app starts, before spawning: the launcher, orq's arguments, the child's
+/// PATH, no stdin, piped output, its own process group, and never `ORQ_SESSION`.
+pub fn command(launcher: &Launcher, argv: &[String], child_path: &OsStr) -> Command {
+    let mut cmd = Command::new(launcher.program());
+    cmd.args(launcher.prefix())
+        .args(argv)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("PATH", child_path)
-        // Um processo que o app inicia nunca é uma sessão de agente.
+        // A process the app starts is never an agent session.
         .env_remove("ORQ_SESSION");
-    let mut child = match cmd.spawn() {
+    platform::own_group(&mut cmd);
+    cmd
+}
+
+/// Runs orq, reading stdout and stderr at once (the report is over 300 KB: without this the
+/// child blocks on a full pipe), with a cap on each, and stops the whole process group at the
+/// deadline, so git, gh and shipcraft started by orq stop too.
+pub fn run(
+    launcher: &Launcher,
+    sub: Sub,
+    argv: &[String],
+    child_path: &OsStr,
+    deadline: Duration,
+    cap: usize,
+) -> Outcome {
+    let started = Instant::now();
+    let mut child = match command(launcher, argv, child_path).spawn() {
         Ok(c) => c,
         Err(e) => {
             return Outcome::SpawnFailed {
-                detail: format!("{}: {e}", bin.display()),
+                detail: format!("{}: {e}", launcher.describe()),
             }
         }
     };
-    let out = drain(child.stdout.take().expect("stdout piped"));
-    let err = drain(child.stderr.take().expect("stderr piped"));
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        platform::stop_group(&mut child, Duration::ZERO);
+        return Outcome::SpawnFailed {
+            detail: "orq started without its output pipes".into(),
+        };
+    };
+    let out = drain(stdout, cap);
+    let err = drain(stderr, cap);
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
             Ok(None) if started.elapsed() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                platform::stop_group(&mut child, Duration::from_millis(500));
                 break None;
             }
             Ok(None) => thread::sleep(Duration::from_millis(15)),
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                platform::stop_group(&mut child, Duration::ZERO);
                 return Outcome::SpawnFailed {
-                    detail: format!("esperar o orq falhou: {e}"),
+                    detail: format!("waiting for orq failed: {e}"),
                 };
             }
         }
     };
     let ms = started.elapsed().as_millis() as u64;
     let Some(status) = status else {
-        // Um neto que segure o pipe não pode prender o app: não esperamos as threads aqui.
+        // The group is stopped, so the pipes close and both readers end.
+        let _ = out.join();
+        let _ = err.join();
         return Outcome::Timeout { after_ms: ms };
     };
-    let stdout = out.join().unwrap_or_default();
-    let stderr = err.join().unwrap_or_default();
+    let (stdout, out_over) = out.join().unwrap_or_default();
+    let (stderr, err_over) = err.join().unwrap_or_default();
+    if out_over || err_over {
+        return Outcome::TooLarge {
+            limit_bytes: cap as u64,
+        };
+    }
     classify(sub, status.code(), &stdout, &stderr, ms)
 }
 
@@ -289,20 +342,26 @@ mod tests {
         let a = build_argv(Sub::Report, Path::new("/x/y")).unwrap();
         assert_eq!(a, ["report", "/x/y", "--json"]);
         assert!(build_argv(Sub::Status, Path::new("relative/q.toml")).is_err());
+        assert!(build_argv(Sub::Status, Path::new("-x")).is_err());
     }
 
     #[test]
     fn checked_path_expands_home_and_refuses_relative_and_flags() {
         let home = Path::new("/Users/v");
         assert_eq!(
-            checked_path("~/queues/queue.toml", Some(home)).unwrap(),
+            checked_path("~/queues/queue.toml", Some(home), true).unwrap(),
             PathBuf::from("/Users/v/queues/queue.toml")
         );
-        assert!(checked_path("--json", Some(home)).is_err());
-        assert!(checked_path("-x", Some(home)).is_err());
-        assert!(checked_path("queues/q.toml", Some(home)).is_err());
-        assert!(checked_path("", Some(home)).is_err());
-        assert!(checked_path("~/q", None).is_err());
+        for unix in [false, true] {
+            assert!(checked_path("--json", Some(home), unix).is_err());
+            assert!(checked_path("-x", Some(home), unix).is_err());
+            assert!(checked_path("queues/q.toml", Some(home), unix).is_err());
+            assert!(checked_path("", Some(home), unix).is_err());
+            assert!(checked_path("/a\0b", Some(home), unix).is_err());
+        }
+        assert!(checked_path("~/q", None, false).is_err());
+        // Under WSL a Linux path is absolute even on a host that would not say so.
+        assert!(checked_path("/home/v/q.toml", None, true).is_ok());
     }
 
     #[test]
@@ -374,92 +433,196 @@ mod tests {
         ));
     }
 
-    // Um falso `orq` em sh, só nos testes, para conferir prazo, pipes grandes e exit codes.
-    fn fake(dir: &Path, body: &str) -> PathBuf {
+    #[test]
+    fn the_command_drops_orq_session_and_sets_path() {
+        let l = Launcher::Native(PathBuf::from("/x/orq"));
+        let argv = build_argv(Sub::Status, Path::new("/q.toml")).unwrap();
+        let cmd = command(&l, &argv, OsStr::new("/a:/b"));
+        let envs: Vec<(String, Option<String>)> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        // `None` means the variable is removed from the child's environment.
+        assert!(envs.contains(&("ORQ_SESSION".into(), None)), "{envs:?}");
+        assert!(envs.contains(&("PATH".into(), Some("/a:/b".into()))));
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args, ["status", "/q.toml", "--json"]);
+        let wsl = Launcher::Wsl {
+            wsl: PathBuf::from("wsl.exe"),
+            orq: "orq".into(),
+        };
+        let args: Vec<String> = command(&wsl, &argv, OsStr::new(""))
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args, ["-e", "orq", "status", "/q.toml", "--json"]);
+    }
+
+    // A fake `orq` in sh, tests only, for the deadline, large pipes and exit codes.
+    #[cfg(unix)]
+    mod fake {
+        use super::super::*;
         use std::os::unix::fs::PermissionsExt;
-        let p = dir.join("orq");
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
-    }
 
-    fn tmp(name: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("orq-desktop-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    const SYS_PATH: &str = "/usr/bin:/bin";
-
-    #[test]
-    fn run_kills_the_child_at_the_deadline() {
-        let d = tmp("deadline");
-        let bin = fake(&d, "sleep 5");
-        let t = Instant::now();
-        let o = run(&bin, Sub::Status, &[], SYS_PATH, Duration::from_millis(300));
-        assert!(matches!(o, Outcome::Timeout { .. }), "{o:?}");
-        assert!(t.elapsed() < Duration::from_secs(3));
-    }
-
-    #[test]
-    fn run_drains_a_large_stdout_and_stderr() {
-        let d = tmp("large");
-        // ~1 MB de stderr antes do documento: sem leitura concorrente, o filho travaria.
-        let bin = fake(
-            &d,
-            "i=0; while [ $i -lt 20000 ]; do echo 'linha de ruido no stderr .........................' >&2; i=$((i+1)); done\nprintf '{\"schema\":\"orq-pending\",\"version\":1,\"entries\":[],\"count\":0,\"file\":\"/q\",\"novo\":{\"x\":1}}'",
-        );
-        let o = run(&bin, Sub::Pending, &[], SYS_PATH, Duration::from_secs(20));
-        assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
-    }
-
-    #[test]
-    fn run_reports_refusal_and_spawn_failure() {
-        let d = tmp("refusal");
-        let bin = fake(
-            &d,
-            "printf 'orq refused: a\\nWhy: b\\nNext: c\\n' >&2; exit 1",
-        );
-        match run(&bin, Sub::Status, &[], SYS_PATH, Duration::from_secs(5)) {
-            Outcome::Refused { refusal, .. } => assert_eq!(
-                refusal,
-                Some(Refusal {
-                    what: "a".into(),
-                    why: Some("b".into()),
-                    next: Some("c".into())
-                })
-            ),
-            o => panic!("{o:?}"),
+        pub fn orq(dir: &Path, body: &str) -> Launcher {
+            let p = dir.join("orq");
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Launcher::Native(p)
         }
-        let o = run(
-            &d.join("nao-existe"),
-            Sub::Status,
-            &[],
-            SYS_PATH,
-            Duration::from_secs(5),
-        );
-        assert!(matches!(o, Outcome::SpawnFailed { .. }), "{o:?}");
-    }
 
-    #[test]
-    fn run_passes_argv_without_a_shell_and_drops_orq_session() {
-        let d = tmp("argv");
-        // O falso orq devolve no documento o que recebeu.
-        let bin = fake(
-            &d,
-            "printf '{\"schema\":\"orq-status\",\"version\":1,\"a1\":\"%s\",\"a2\":\"%s\",\"a3\":\"%s\",\"sess\":\"%s\"}' \"$1\" \"$2\" \"$3\" \"${ORQ_SESSION:-none}\"",
-        );
-        let argv = build_argv(Sub::Status, Path::new("/tmp/a b;$(x)")).unwrap();
-        match run(&bin, Sub::Status, &argv, SYS_PATH, Duration::from_secs(5)) {
-            Outcome::Ok { doc, .. } => {
-                assert_eq!(doc["a1"], "status");
-                assert_eq!(doc["a2"], "/tmp/a b;$(x)");
-                assert_eq!(doc["a3"], "--json");
-                assert_eq!(doc["sess"], "none");
+        pub fn tmp(name: &str) -> PathBuf {
+            let d = std::env::temp_dir()
+                .join(format!("orq-desktop-test-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            d
+        }
+
+        pub const SYS_PATH: &str = "/usr/bin:/bin";
+
+        fn alive(pid: &str) -> bool {
+            Command::new("/bin/kill")
+                .args(["-0", pid])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        }
+
+        #[test]
+        fn the_deadline_stops_orq_and_every_process_it_started() {
+            let d = tmp("deadline");
+            let pidfile = d.join("grandchild.pid");
+            // The grandchild holds stdout open and outlives a kill of orq alone.
+            let l = orq(
+                &d,
+                &format!("sleep 30 & echo $! > '{}'\nwait", pidfile.display()),
+            );
+            let t = Instant::now();
+            let o = run(
+                &l,
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_millis(400),
+                OUTPUT_CAP,
+            );
+            assert!(matches!(o, Outcome::Timeout { .. }), "{o:?}");
+            assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+            let pid = std::fs::read_to_string(&pidfile).unwrap();
+            let pid = pid.trim();
+            let gone = (0..50).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                !alive(pid)
+            });
+            assert!(gone, "grandchild {pid} still alive after the deadline");
+        }
+
+        #[test]
+        fn run_drains_a_large_stdout_and_stderr() {
+            let d = tmp("large");
+            // ~1 MB of stderr before the document: without concurrent reads the child blocks.
+            let l = orq(
+                &d,
+                "i=0; while [ $i -lt 20000 ]; do echo 'noise on stderr ..............................' >&2; i=$((i+1)); done\nprintf '{\"schema\":\"orq-pending\",\"version\":1,\"entries\":[],\"count\":0,\"file\":\"/q\",\"new\":{\"x\":1}}'",
+            );
+            let o = run(
+                &l,
+                Sub::Pending,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(20),
+                OUTPUT_CAP,
+            );
+            assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+        }
+
+        #[test]
+        fn output_over_the_cap_is_its_own_outcome() {
+            let d = tmp("cap");
+            let l = orq(&d, "head -c 5000 /dev/zero");
+            let o = run(
+                &l,
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(10),
+                1000,
+            );
+            assert!(
+                matches!(o, Outcome::TooLarge { limit_bytes: 1000 }),
+                "{o:?}"
+            );
+        }
+
+        #[test]
+        fn run_reports_refusal_and_spawn_failure() {
+            let d = tmp("refusal");
+            let l = orq(
+                &d,
+                "printf 'orq refused: a\\nWhy: b\\nNext: c\\n' >&2; exit 1",
+            );
+            match run(
+                &l,
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(5),
+                OUTPUT_CAP,
+            ) {
+                Outcome::Refused { refusal, .. } => assert_eq!(
+                    refusal,
+                    Some(Refusal {
+                        what: "a".into(),
+                        why: Some("b".into()),
+                        next: Some("c".into())
+                    })
+                ),
+                o => panic!("{o:?}"),
             }
-            o => panic!("{o:?}"),
+            let o = run(
+                &Launcher::Native(d.join("missing")),
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(5),
+                OUTPUT_CAP,
+            );
+            assert!(matches!(o, Outcome::SpawnFailed { .. }), "{o:?}");
+        }
+
+        #[test]
+        fn run_passes_argv_without_a_shell() {
+            let d = tmp("argv");
+            // The fake orq echoes what it received.
+            let l = orq(
+                &d,
+                "printf '{\"schema\":\"orq-status\",\"version\":1,\"a1\":\"%s\",\"a2\":\"%s\",\"a3\":\"%s\"}' \"$1\" \"$2\" \"$3\"",
+            );
+            let argv = build_argv(Sub::Status, Path::new("/tmp/a b;$(x)")).unwrap();
+            match run(
+                &l,
+                Sub::Status,
+                &argv,
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(5),
+                OUTPUT_CAP,
+            ) {
+                Outcome::Ok { doc, .. } => {
+                    assert_eq!(doc["a1"], "status");
+                    assert_eq!(doc["a2"], "/tmp/a b;$(x)");
+                    assert_eq!(doc["a3"], "--json");
+                }
+                o => panic!("{o:?}"),
+            }
         }
     }
 }

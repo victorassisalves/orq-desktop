@@ -1,0 +1,277 @@
+//! The app's command layer, without Tauri, so it can be tested: one orq call at a time, a
+//! report only for a project of the last good `orq status`, and a log line per call.
+
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use crate::config::{self, FileConfig};
+use crate::orq::{self, Outcome, Sub};
+use crate::platform::Launcher;
+
+/// What the commands share across calls.
+#[derive(Default)]
+pub struct AppState {
+    /// One orq call at a time: each `orq status` runs git in every project.
+    busy: AtomicBool,
+    /// The projects of the last good `orq status`, normalized: `report` runs only on these.
+    known_projects: Mutex<HashSet<PathBuf>>,
+}
+
+/// What a call reads from the machine. Built fresh per call, so an edited `config.json` counts
+/// without a restart.
+pub struct Ctx {
+    pub cfg: FileConfig,
+    pub cfg_error: Option<String>,
+    pub home: Option<PathBuf>,
+    pub child_path: OsString,
+    pub env_bin: Option<String>,
+}
+
+impl Ctx {
+    pub fn launcher(&self) -> Result<Launcher, String> {
+        config::resolve_launcher(
+            &self.cfg,
+            self.env_bin.as_deref(),
+            &self.child_path,
+            self.home.as_deref(),
+        )
+    }
+}
+
+/// The single call slot: taken with compare_exchange, given back on drop.
+struct Slot<'a>(&'a AtomicBool);
+
+impl<'a> Slot<'a> {
+    fn take(flag: &'a AtomicBool) -> Option<Slot<'a>> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Slot(flag))
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// The same project written two ways (a trailing slash, `.` parts, a symlink) is one project.
+pub fn normalize(p: &Path) -> PathBuf {
+    if let Ok(c) = std::fs::canonicalize(p) {
+        return c;
+    }
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// How orq is run; the real one is `orq::run`, tests pass a fake.
+pub type Runner<'a> = &'a dyn Fn(&Launcher, Sub, &[String], &OsStr, Duration) -> Outcome;
+
+/// One read: checks the request, takes the slot, runs orq, and remembers the projects of a good
+/// `orq status`.
+pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner) -> Outcome {
+    let Some(sub) = Sub::parse(sub) else {
+        return Outcome::InvalidRequest {
+            detail: format!("subcommand not on the list: {sub}"),
+        };
+    };
+    let launcher = match ctx.launcher() {
+        Ok(l) => l,
+        Err(detail) => return Outcome::NotFound { detail },
+    };
+    let path = match orq::checked_path(path, ctx.home.as_deref(), launcher.wants_unix_paths()) {
+        Ok(p) => p,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    if sub == Sub::Report {
+        let known = state
+            .known_projects
+            .lock()
+            .map(|k| k.contains(&normalize(&path)))
+            .unwrap_or(false);
+        if !known {
+            return Outcome::InvalidRequest {
+                detail: format!(
+                    "{} is not a project of the last orq status; report runs only on the queue's projects",
+                    path.display()
+                ),
+            };
+        }
+    }
+    let argv = match orq::build_argv(sub, &path) {
+        Ok(a) => a,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    let Some(_slot) = Slot::take(&state.busy) else {
+        return Outcome::Busy;
+    };
+    let out = runner(&launcher, sub, &argv, &ctx.child_path, sub.deadline());
+    if let (Sub::Status, Outcome::Ok { doc, .. }) = (sub, &out) {
+        let paths = doc["projects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["path"].as_str())
+            .map(|p| normalize(Path::new(p)));
+        if let Ok(mut k) = state.known_projects.lock() {
+            k.clear();
+            k.extend(paths);
+        }
+    }
+    out
+}
+
+/// One line on stderr per call, for whoever runs the app from a terminal or reads its log.
+pub fn log_call(sub: &str, path: &str, out: &Outcome, ms: u128) {
+    let kind = serde_json::to_value(out)
+        .ok()
+        .and_then(|v| v["kind"].as_str().map(String::from))
+        .unwrap_or_default();
+    crate::applog::line(&format!("orq {sub} {path} -> {kind} in {ms} ms"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::RefCell;
+
+    fn ctx() -> Ctx {
+        // ORQ_BIN must name an executable file; the test binary itself is one.
+        Ctx {
+            cfg: FileConfig::default(),
+            cfg_error: None,
+            home: Some(PathBuf::from("/home/v")),
+            child_path: OsString::new(),
+            env_bin: Some(std::env::current_exe().unwrap().display().to_string()),
+        }
+    }
+
+    fn status_with(paths: &[&str]) -> Outcome {
+        let projects: Vec<_> = paths
+            .iter()
+            .map(|p| json!({"name": "p", "path": p}))
+            .collect();
+        Outcome::Ok {
+            doc: json!({"schema": "orq-status", "version": 1, "projects": projects}),
+            ms: 1,
+        }
+    }
+
+    #[test]
+    fn report_runs_only_on_projects_of_the_last_good_status() {
+        let state = AppState::default();
+        let c = ctx();
+        let calls = RefCell::new(vec![]);
+        let runner = |_: &Launcher, sub: Sub, argv: &[String], _: &OsStr, _: Duration| {
+            calls.borrow_mut().push(argv.to_vec());
+            if sub == Sub::Status {
+                status_with(&["/nonexistent/p1", "/nonexistent/p2/"])
+            } else {
+                Outcome::Busy
+            }
+        };
+        let r = handle(&state, &c, "report", "/nonexistent/p1", &runner);
+        assert!(matches!(r, Outcome::InvalidRequest { .. }), "{r:?}");
+        assert!(calls.borrow().is_empty());
+        handle(&state, &c, "status", "~/q.toml", &runner);
+        assert_eq!(calls.borrow()[0], ["status", "/home/v/q.toml", "--json"]);
+        // Equivalent spellings of a known project pass; an unknown one does not.
+        for p in [
+            "/nonexistent/p1",
+            "/nonexistent/p1/",
+            "/nonexistent/./p2",
+            "/nonexistent/x/../p2",
+        ] {
+            handle(&state, &c, "report", p, &runner);
+        }
+        assert_eq!(calls.borrow().len(), 5);
+        let r = handle(&state, &c, "report", "/nonexistent/p3", &runner);
+        assert!(matches!(r, Outcome::InvalidRequest { .. }));
+        // A failed status keeps the last good list.
+        let failing = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+            Outcome::Timeout { after_ms: 1 }
+        };
+        handle(&state, &c, "status", "/q.toml", &failing);
+        let r = handle(&state, &c, "report", "/nonexistent/p1", &runner);
+        assert!(!matches!(r, Outcome::InvalidRequest { .. }));
+    }
+
+    #[test]
+    fn a_second_call_while_one_runs_is_busy_and_the_slot_comes_back() {
+        let state = AppState::default();
+        let c = ctx();
+        let inner = RefCell::new(None);
+        let runner = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+            // A nested call while the slot is held.
+            let nested = handle(
+                &state,
+                &c,
+                "pending",
+                "/q.toml",
+                &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
+            );
+            *inner.borrow_mut() = Some(matches!(nested, Outcome::Busy));
+            status_with(&[])
+        };
+        handle(&state, &c, "status", "/q.toml", &runner);
+        assert_eq!(*inner.borrow(), Some(true));
+        let ran = RefCell::new(false);
+        handle(
+            &state,
+            &c,
+            "pending",
+            "/q.toml",
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+                *ran.borrow_mut() = true;
+                Outcome::Busy
+            },
+        );
+        assert!(*ran.borrow(), "the slot was not given back");
+    }
+
+    #[test]
+    fn bad_requests_never_reach_orq() {
+        let state = AppState::default();
+        let c = ctx();
+        let never = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| -> Outcome {
+            panic!("orq ran")
+        };
+        for (sub, path) in [
+            ("run", "/q"),
+            ("answer", "/q"),
+            ("status", "q.toml"),
+            ("status", "--json"),
+            ("pending", ""),
+        ] {
+            assert!(
+                matches!(
+                    handle(&state, &c, sub, path, &never),
+                    Outcome::InvalidRequest { .. }
+                ),
+                "{sub} {path}"
+            );
+        }
+        let missing = Ctx {
+            env_bin: Some("/nonexistent/orq".into()),
+            ..ctx()
+        };
+        assert!(matches!(
+            handle(&state, &missing, "status", "/q", &never),
+            Outcome::NotFound { .. }
+        ));
+    }
+}

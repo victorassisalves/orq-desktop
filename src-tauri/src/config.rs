@@ -1,28 +1,32 @@
-//! Onde está o `orq`, qual fila abrir e o PATH que o filho recebe.
+//! Where orq is, which queue to open, and the PATH the child gets.
 //!
-//! Um `.app` aberto pelo Finder herda só `/usr/bin:/bin:/usr/sbin:/sbin`, e o `orq` roda git,
-//! gh e shipcraft. Por isso o PATH do filho é montado aqui: `path_extra` do arquivo de
-//! configuração, o PATH herdado, `/etc/paths` e `/etc/paths.d`, e as pastas comuns.
+//! A macOS `.app` opened from Finder inherits only `/usr/bin:/bin:/usr/sbin:/sbin`, and orq runs
+//! git, gh and shipcraft. So the child's PATH is built here: the config's `path_extra`, the
+//! inherited PATH, `/etc/paths` and `/etc/paths.d` on Unix, and the usual folders.
 
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::orq::checked_path;
+use crate::platform::{self, Launcher};
 
 pub const DEFAULT_QUEUE: &str = "~/queues/queue.toml";
 pub const CONFIG_FILE: &str = "config.json";
 
-/// O arquivo `config.json` na pasta de configuração do app. Toda chave é opcional;
-/// chaves desconhecidas são ignoradas.
+/// `config.json` in the app's config folder. Every key is optional; unknown keys are ignored.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct FileConfig {
-    /// Caminho do binário `orq`.
+    /// Path of the orq binary (inside WSL when `wsl` is set).
     pub orq: Option<String>,
-    /// Arquivo da fila padrão.
+    /// The default queue file.
     pub queue: Option<String>,
-    /// Pastas a pôr no começo do PATH do `orq` (por exemplo a do shipcraft).
+    /// Folders put first on orq's PATH (for example shipcraft's).
     #[serde(default)]
     pub path_extra: Vec<String>,
+    /// Windows before orq's native port (orq's ADR-011): run orq inside WSL with `wsl.exe -e`.
+    #[serde(default)]
+    pub wsl: bool,
 }
 
 impl FileConfig {
@@ -36,53 +40,54 @@ impl FileConfig {
     }
 }
 
-fn expand(raw: &str, home: Option<&Path>) -> Option<PathBuf> {
-    checked_path(raw, home).ok()
-}
-
-/// O PATH do filho, sem repetição, na ordem: path_extra, herdado, /etc/paths(.d), comuns.
+/// The child's PATH, without repeats, in order: path_extra, inherited, /etc/paths(.d), usual.
 pub fn child_path(
     cfg: &FileConfig,
-    inherited: Option<&str>,
+    inherited: Option<&std::ffi::OsStr>,
     etc_paths: &[String],
     home: Option<&Path>,
-) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut push = |s: String| {
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
+) -> OsString {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if !p.as_os_str().is_empty() && !out.contains(&p) {
+            out.push(p);
         }
     };
     for p in &cfg.path_extra {
-        if let Some(p) = expand(p, home) {
-            push(p.to_string_lossy().into_owned());
+        if let Ok(p) = checked_path(p, home, false) {
+            push(p);
         }
     }
-    for p in inherited.unwrap_or("").split(':') {
-        push(p.to_string());
+    if let Some(inherited) = inherited {
+        for p in platform::split_path(inherited) {
+            push(p);
+        }
     }
     for p in etc_paths {
-        push(p.clone());
+        push(PathBuf::from(p));
     }
     if let Some(h) = home {
         for sub in [".cargo/bin", ".local/bin"] {
-            push(h.join(sub).to_string_lossy().into_owned());
+            push(h.join(sub));
         }
     }
-    for p in [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-        "/usr/sbin",
-        "/sbin",
-    ] {
-        push(p.to_string());
+    if cfg!(unix) {
+        for p in [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/usr/sbin",
+            "/sbin",
+        ] {
+            push(PathBuf::from(p));
+        }
     }
-    out.join(":")
+    platform::join_path(&out)
 }
 
-/// As linhas de `/etc/paths` e de cada arquivo de `/etc/paths.d`, como o `path_helper` do macOS.
+/// The lines of `/etc/paths` and of each file in `/etc/paths.d`, as macOS's `path_helper` reads
+/// them. Empty where those files do not exist (Linux, Windows).
 pub fn read_etc_paths() -> Vec<String> {
     let mut files = vec![PathBuf::from("/etc/paths")];
     if let Ok(rd) = std::fs::read_dir("/etc/paths.d") {
@@ -103,44 +108,52 @@ pub fn read_etc_paths() -> Vec<String> {
         .collect()
 }
 
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p)
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
-
-/// Acha o `orq`: `config.json` → `ORQ_BIN` → a primeira pasta do PATH do filho que o tem.
-pub fn resolve_orq(
+/// Finds how to start orq: with `wsl`, `wsl.exe` on the PATH and orq inside WSL; otherwise
+/// `config.json`'s `orq`, then `ORQ_BIN`, then the first folder of the child's PATH holding it.
+pub fn resolve_launcher(
     cfg: &FileConfig,
     env_bin: Option<&str>,
-    child_path: &str,
+    child_path: &std::ffi::OsStr,
     home: Option<&Path>,
-) -> Result<PathBuf, String> {
+) -> Result<Launcher, String> {
+    let on_path = |name: &str| {
+        platform::split_path(child_path)
+            .into_iter()
+            .filter(|d| d.is_absolute())
+            .map(|d| d.join(name))
+            .find(|p| platform::is_executable(p))
+    };
+    if cfg.wsl {
+        let wsl = on_path("wsl.exe")
+            .ok_or("wsl is set in config.json, but wsl.exe is not on the PATH")?;
+        return Ok(Launcher::Wsl {
+            wsl,
+            orq: cfg.orq.clone().unwrap_or_else(|| "orq".into()),
+        });
+    }
     for (src, raw) in [
         ("config.json (orq)", cfg.orq.as_deref()),
         ("ORQ_BIN", env_bin),
     ] {
         if let Some(raw) = raw {
-            let p = checked_path(raw, home).map_err(|e| format!("{src}: {e}"))?;
-            return if is_executable(&p) {
-                Ok(p)
+            let p = checked_path(raw, home, false).map_err(|e| format!("{src}: {e}"))?;
+            return if platform::is_executable(&p) {
+                Ok(Launcher::Native(p))
             } else {
                 Err(format!(
-                    "{src} aponta para {}, que não é executável",
+                    "{src} names {}, which is not executable",
                     p.display()
                 ))
             };
         }
     }
-    child_path
-        .split(':')
-        .filter(|d| d.starts_with('/'))
-        .map(|d| Path::new(d).join("orq"))
-        .find(|p| is_executable(p))
+    on_path(platform::ORQ_EXE)
+        .map(Launcher::Native)
         .ok_or_else(|| {
-            "o binário orq não foi encontrado no PATH; ponha \"orq\" em config.json ou ORQ_BIN"
-                .to_string()
+            format!(
+                "{} is not on the PATH; set \"orq\" in config.json or ORQ_BIN",
+                platform::ORQ_EXE
+            )
         })
 }
 
@@ -148,61 +161,76 @@ pub fn resolve_orq(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn child_path_orders_and_dedupes() {
         let cfg = FileConfig {
-            path_extra: vec!["~/.local/shipcraft-2/bin".into(), "relativo".into()],
+            path_extra: vec!["~/.local/shipcraft-2/bin".into(), "relative".into()],
             ..Default::default()
         };
         let p = child_path(
             &cfg,
-            Some("/usr/bin:/bin:/usr/bin"),
+            Some(std::ffi::OsStr::new("/usr/bin:/bin:/usr/bin")),
             &["/usr/local/bin".into()],
             Some(Path::new("/Users/v")),
         );
-        let parts: Vec<&str> = p.split(':').collect();
-        assert_eq!(parts[0], "/Users/v/.local/shipcraft-2/bin");
-        assert_eq!(parts[1], "/usr/bin");
-        assert_eq!(parts[2], "/bin");
-        assert_eq!(parts[3], "/usr/local/bin");
-        assert!(parts.contains(&"/Users/v/.cargo/bin"));
-        assert!(parts.contains(&"/opt/homebrew/bin"));
-        assert!(!parts.contains(&"relativo"));
-        let n = parts.len();
+        let parts: Vec<PathBuf> = platform::split_path(&p);
+        let s = |x: &str| PathBuf::from(x);
+        assert_eq!(parts[0], s("/Users/v/.local/shipcraft-2/bin"));
+        assert_eq!(parts[1], s("/usr/bin"));
+        assert_eq!(parts[2], s("/bin"));
+        assert_eq!(parts[3], s("/usr/local/bin"));
+        assert!(parts.contains(&s("/Users/v/.cargo/bin")));
+        assert!(parts.contains(&s("/opt/homebrew/bin")));
+        assert!(!parts.contains(&s("relative")));
         let mut d = parts.clone();
-        d.dedup();
         d.sort();
         d.dedup();
-        assert_eq!(d.len(), n, "sem repetição: {p}");
+        assert_eq!(d.len(), parts.len(), "no repeats: {p:?}");
     }
 
     #[test]
     fn config_ignores_unknown_keys_and_defaults_missing_ones() {
         let c: FileConfig =
-            serde_json::from_str(r#"{"queue":"~/q.toml","chave_nova":{"a":1}}"#).unwrap();
+            serde_json::from_str(r#"{"queue":"~/q.toml","new_key":{"a":1}}"#).unwrap();
         assert_eq!(c.queue.as_deref(), Some("~/q.toml"));
         assert_eq!(c.orq, None);
         assert!(c.path_extra.is_empty());
+        assert!(!c.wsl);
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolve_prefers_config_then_env_then_path() {
+        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("orq-desktop-resolve-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let bin = d.join("orq");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = format!("/nao/existe:{}", d.display());
+        let path = OsString::from(format!("/missing:{}", d.display()));
         let none = FileConfig::default();
-        assert_eq!(resolve_orq(&none, None, &path, None).unwrap(), bin);
-        assert!(resolve_orq(&none, None, "/nao/existe", None).is_err());
-        assert!(resolve_orq(&none, Some("/nao/existe/orq"), &path, None).is_err());
+        assert_eq!(
+            resolve_launcher(&none, None, &path, None).unwrap(),
+            Launcher::Native(bin.clone())
+        );
+        assert!(resolve_launcher(&none, None, std::ffi::OsStr::new("/missing"), None).is_err());
+        assert!(resolve_launcher(&none, Some("/missing/orq"), &path, None).is_err());
         let cfg = FileConfig {
             orq: Some(bin.to_string_lossy().into()),
             ..Default::default()
         };
-        assert_eq!(resolve_orq(&cfg, Some("/x"), "", None).unwrap(), bin);
+        assert_eq!(
+            resolve_launcher(&cfg, Some("/x"), std::ffi::OsStr::new(""), None).unwrap(),
+            Launcher::Native(bin)
+        );
+        let wsl = FileConfig {
+            wsl: true,
+            ..Default::default()
+        };
+        assert!(resolve_launcher(&wsl, None, &path, None)
+            .unwrap_err()
+            .contains("wsl.exe"));
     }
 }

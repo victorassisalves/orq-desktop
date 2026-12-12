@@ -2,16 +2,34 @@
   "name": "orq-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "App desktop do orq (Tauri 2), só leitura dos documentos orq-status, orq-pending e orq-report v1.",
-  "type": "commonjs",
+  "license": "UNLICENSED",
+  "description": "orq desktop app (Tauri 2): reads orq-status, orq-pending and orq-report v1, nothing else.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "tauri dev",
-    "build:app": "tauri build --bundles app && node scripts/check-bundle.js",
+    "build:app": "tauri build --bundles app && node scripts/check-bundle.cjs",
+    "check:bundle": "node scripts/check-bundle.cjs",
     "icons": "tauri icon icon-source.svg",
     "test": "node --test tests/*.test.js",
-    "check:bundle": "node scripts/check-bundle.js"
+    "lint": "eslint .",
+    "format": "prettier --check .",
+    "format:write": "prettier --write .",
+    "typecheck": "tsc -p jsconfig.json",
+    "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+    "check:windows": "sh scripts/check-windows.sh",
+    "check": "npm test && npm run lint && npm run format && npm run typecheck && npm run rust:fmt && npm run rust:clippy && npm run rust:test && npm run check:windows"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.0"
+    "@eslint/js": "10.0.1",
+    "@tauri-apps/cli": "2.13.0",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2"
   }
 }

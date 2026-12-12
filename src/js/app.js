@@ -1,222 +1,377 @@
-// Casca do app: navegação, barra do topo e o laço de leitura.
-// Uma consulta ao orq por vez (o backend também recusa sobreposição): status e pending a cada
-// 15 s, em sequência; report quando uma tela que o usa abre, no laço ou no botão, no máximo a cada 2 min.
-(function () {
-  'use strict';
-  const C = window.Contract, Vw = window.Views, esc = Vw.esc;
-  const $ = id => document.getElementById(id);
-  const invoke = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core.invoke : null;
+// @ts-check
+// The app shell: navigation, the top bar, the language and the screens. Every orq read goes
+// through the scheduler (scheduler.js), one call at a time. A screen that throws shows an error
+// card; an error anywhere else shows a banner. A refresh that changes nothing touches no DOM.
+import { html, raw, str } from './html.js';
+import { arr, obj } from './contract.js';
+import { LOCALES, makeI18n, pickLocale } from './i18n.js';
+import { createScheduler } from './scheduler.js';
+import { outcomeCard, screenError } from './screens/errors.js';
+import * as board from './screens/board.js';
+import * as roadmap from './screens/roadmap.js';
+import * as runners from './screens/runners.js';
+import * as inbox from './screens/inbox.js';
+import * as gargalos from './screens/gargalos.js';
+import * as uso from './screens/uso.js';
+import * as projetos from './screens/projetos.js';
+import * as agentes from './screens/agentes.js';
 
-  const POLL_MS = 15000, REPORT_MIN_MS = 120000;
-  // O que o back já deixa o app fazer além de ler. answer liga quando o orq trouxer
-  // orq answer --json e o documento de erro (item 082) e o backend ganhar o comando.
-  const CAPS = { answer: false };
-  const S = {
-    view: 'board', project: 'all', info: null, queue: null,
-    status: null, pending: null, reports: {}, reportAt: 0,
-    err: { status: null, pending: null, report: {} }, at: { status: 0, pending: 0 },
-    busy: false, timer: null,
-  };
-  const store = {
-    get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* sem armazenamento */ } },
-  };
+/** @typedef {import('./ui.js').Ctx} Ctx */
+/** @typedef {{ render: (c: Ctx) => unknown, doc?: 'status' | 'pending', report?: boolean }} Screen */
 
-  const ICONS = {
-    board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="14" rx="1.5"/>',
-    inbox: '<path d="M3 13l3-8h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l1 2.5h6l1-2.5h5"/>',
-    uso: '<circle cx="12" cy="12" r="9"/><path d="M12 6.5v11M15 9.6c0-1.3-1.3-2-3-2s-3 .7-3 2 1.3 1.9 3 2.4 3 1.1 3 2.4-1.3 2-3 2-3-.7-3-2"/>',
-    roadmap: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
-    runners: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
-    gargalos: '<path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/>',
-    projetos: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-    agentes: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9.5l3 2.5-3 2.5M13 14.5h4"/>',
-    reload: '<path d="M4 5v5h5M4.6 10A8 8 0 1 1 5 15"/>',
-  };
-  const ico = k => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '') + '</svg>';
-  // As telas do protótipo fora deste marco: na navegação, desabilitadas.
-  const LATER = [['Gestor (PM)', '0.3 Control'], ['Diagnóstico', 'orq doctor'], ['Configurações', 'próximo marco']];
-  // Telas que leem o orq report (lido sob demanda, no máximo a cada 2 min).
-  const NEEDS_REPORT = new Set(['uso', 'runners', 'gargalos', 'agentes']);
+/** @type {Record<string, Screen>} */
+export const SCREENS = {
+  board: { render: board.render, doc: 'status' },
+  roadmap: { render: roadmap.render, doc: 'status' },
+  runners: { render: runners.render, doc: 'status', report: true },
+  inbox: { render: inbox.render, doc: 'pending' },
+  gargalos: { render: gargalos.render, doc: 'status', report: true },
+  uso: { render: uso.render, report: true },
+  projetos: { render: projetos.render, doc: 'status' },
+  agentes: { render: agentes.render, report: true },
+};
+const NAV = /** @type {const} */ ([
+  ['nav.operation', ['board', 'roadmap', 'runners', 'inbox', 'gargalos', 'uso']],
+  ['nav.backstage', ['projetos', 'agentes']],
+]);
+/** Prototype screens outside this app's scope yet: shown, disabled. */
+const LATER = /** @type {const} */ ([
+  ['nav.pm', 'tag.control'],
+  ['nav.doctor', 'tag.doctor'],
+  ['nav.settings', 'tag.next'],
+]);
 
-  function applyTheme() { document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+/** SVG paths written in this file, never data. */
+/** @type {Record<string, string>} */
+const ICONS = {
+  board:
+    '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="14" rx="1.5"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l1 2.5h6l1-2.5h5"/>',
+  uso: '<circle cx="12" cy="12" r="9"/><path d="M12 6.5v11M15 9.6c0-1.3-1.3-2-3-2s-3 .7-3 2 1.3 1.9 3 2.4 3 1.1 3 2.4-1.3 2-3 2-3-.7-3-2"/>',
+  roadmap: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  runners:
+    '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
+  gargalos: '<path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/>',
+  projetos: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  agentes: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9.5l3 2.5-3 2.5M13 14.5h4"/>',
+  reload: '<path d="M4 5v5h5M4.6 10A8 8 0 1 1 5 15"/>',
+};
+const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '') + '</svg>');
 
-  function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; $('toasts').appendChild(d); setTimeout(() => d.remove(), 3200); }
+/** Writes markup only when it changed; keeps focus (by data-key), open sections and scroll. */
+export function patch(/** @type {HTMLElement} */ el, /** @type {string} */ markup) {
+  if (el.dataset.markup === markup) return false;
+  const act = /** @type {HTMLElement | null} */ (document.activeElement);
+  const focusKey = act && el.contains(act) ? act.dataset.key || '' : '';
+  /** @type {Map<string, boolean>} */
+  const open = new Map();
+  for (const d of el.querySelectorAll('details[data-key]'))
+    open.set(/** @type {HTMLElement} */ (d).dataset.key || '', /** @type {HTMLDetailsElement} */ (d).open);
+  const top = el.scrollTop;
+  el.innerHTML = markup;
+  el.dataset.markup = markup;
+  for (const d of el.querySelectorAll('details[data-key]')) {
+    const was = open.get(/** @type {HTMLElement} */ (d).dataset.key || '');
+    if (was !== undefined) /** @type {HTMLDetailsElement} */ (d).open = was;
+  }
+  // Bar widths go through the CSSOM: the CSP refuses inline style attributes.
+  for (const b of el.querySelectorAll('[data-w]')) /** @type {HTMLElement} */ (b).style.width = /** @type {HTMLElement} */ (b).dataset.w + '%';
+  if (focusKey) {
+    const f = /** @type {HTMLElement | null} */ (el.querySelector('[data-key="' + CSS.escape(focusKey) + '"]'));
+    if (f) f.focus();
+  }
+  el.scrollTop = top;
+  return true;
+}
 
-  // Chama o backend e confere o documento no front também.
-  async function read(sub, path) {
-    if (!invoke) return { kind: 'invalid_request', detail: 'Abra pelo app (npm run dev): no navegador não há backend para rodar o orq.' };
-    let out;
-    try { out = await invoke('orq_read', { sub, path }); } catch (e) { return { kind: 'spawn_failed', detail: String(e) }; }
-    if (out && out.kind === 'ok') {
-      const p = C.docProblem(sub, out.doc);
-      if (p) return { kind: 'bad_json', detail: p };
+/**
+ * The shell, built over the page's document and a backend. `invoke` is Tauri's (absent in a
+ * plain browser); `storage` is localStorage or a stand-in.
+ * @param {{ invoke: ((cmd: string, args?: any) => Promise<any>) | null, storage: { get: (k: string) => string | null, set: (k: string, v: string) => void }, languages: readonly string[], pollMs?: number, reportMs?: number }} env
+ */
+export function createApp(env) {
+  const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+  const UI = { view: 'board', project: 'all', info: /** @type {any} */ (null), fatal: /** @type {string | null} */ (null) };
+  let i = makeI18n(pickLocale(env.storage.get('locale'), env.languages));
+
+  const sched = createScheduler({
+    read: (sub, path) =>
+      env.invoke
+        ? env.invoke('orq_read', { sub, path })
+        : Promise.resolve({ kind: 'invalid_request', detail: 'no backend: open this page through the app (npm run dev)' }),
+    onChange: () => render(),
+    pollMs: env.pollMs,
+    reportMs: env.reportMs,
+  });
+
+  async function refreshInfo() {
+    if (!env.invoke) return;
+    try {
+      UI.info = await env.invoke('app_info');
+    } catch (e) {
+      UI.info = { orq_error: String(e) };
     }
-    return out;
   }
 
-  async function refreshQueue() {
-    if (S.busy) return;
-    S.busy = true; renderStatus();
-    const queue = S.queue;
-    try {
-      for (const sub of ['status', 'pending']) {
-        const out = await read(sub, queue);
-        if (S.queue !== queue) return; // a fila mudou no meio: descarta
-        if (out.kind === 'ok') {
-          S[sub] = out.doc; S.err[sub] = null; S.at[sub] = Date.now();
-          if (sub === 'status' && S.project !== 'all' && !C.arr(out.doc.projects).some(p => C.obj(p).name === S.project)) S.project = 'all';
-        } else if (out.kind !== 'busy') S.err[sub] = out;
-      }
-    } finally { S.busy = false; }
-    render();
-    if (NEEDS_REPORT.has(S.view)) refreshReports(false);
+  function toast(/** @type {string} */ msg) {
+    const d = document.createElement('div');
+    d.className = 'toast';
+    d.textContent = msg;
+    $('toasts').appendChild(d);
+    setTimeout(() => d.remove(), 3200);
   }
 
-  async function refreshReports(force) {
-    if (S.busy || !S.status) return;
-    if (!force && Date.now() - S.reportAt < REPORT_MIN_MS) return;
-    S.busy = true; renderStatus();
-    const queue = S.queue;
-    try {
-      const projects = C.arr(S.status.projects).map(C.obj).filter(p => p.path && !p.problem);
-      for (const p of projects) {
-        const out = await read('report', p.path);
-        if (S.queue !== queue) return;
-        if (out.kind === 'ok') { S.reports[p.name] = out.doc; delete S.err.report[p.name]; }
-        else if (out.kind !== 'busy') S.err.report[p.name] = out;
-      }
-      S.reportAt = Date.now();
-    } finally { S.busy = false; }
-    render();
-  }
+  /** @returns {Ctx} */
+  const ctx = () => ({ i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: sched.reportList(), info: UI.info });
 
   function renderNav() {
-    const need = S.pending ? C.arr(S.pending.entries).map(C.obj).filter(e => e.held !== true && (S.project === 'all' || e.project === S.project)).length : 0;
-    const projects = S.status ? C.arr(S.status.projects).map(C.obj) : [];
-    const item = (id, n) => '<button class="navitem ' + (S.view === id ? 'on' : '') + '" data-act="go" data-v="' + id + '"' + (S.view === id ? ' aria-current="page"' : '') + '>' + ico(id) + esc(n) +
-      (id === 'inbox' && need ? '<span class="count">' + need + '</span>' : '') + '</button>';
-    $('nav').innerHTML = '<div class="brand"><span class="logo" aria-hidden="true">orq</span><span>Orquestrador<small title="hash do front embutido no binário">app só leitura' + (S.info && S.info.front ? ' · front ' + esc(S.info.front.slice(0, 7)) : '') + '</small></span></div>' +
-      '<div class="navgroup">Projetos</div>' +
-      ['all'].concat(projects.map(p => p.name)).map(n => '<button class="navitem proj ' + (S.project === n ? 'sel' : '') + '" data-act="project" data-v="' + esc(n) + '"' + (S.project === n ? ' aria-pressed="true"' : '') + '><span class="pdot' + (n === 'all' ? ' all' : '') + '"></span><span class="pname">' + (n === 'all' ? 'Todos' : esc(n)) + '</span></button>').join('') +
-      '<div class="navgroup">Operação</div>' + item('board', 'Quadro') + item('roadmap', 'Roadmap') + item('runners', 'Vagas, PR e CI') + item('inbox', 'Precisa de você') + item('gargalos', 'Gargalos') + item('uso', 'Uso e custo') +
-      '<div class="navgroup">Bastidores</div>' + item('projetos', 'Projetos') + item('agentes', 'Agentes e modelos') +
-      '<div class="navgroup">Depois</div>' + LATER.map(([n, why]) => '<button class="navitem" disabled title="Fora do primeiro marco: ' + esc(why) + '" style="opacity:.5;cursor:default">' + esc(n) + '</button>').join('');
+    const s = sched.state;
+    const projects = s.status
+      ? arr(s.status.projects)
+          .map(obj)
+          .map((p) => String(p.name))
+      : [];
+    if (UI.project !== 'all' && s.status && !projects.includes(UI.project)) UI.project = 'all';
+    const need = s.pending
+      ? arr(s.pending.entries)
+          .map(obj)
+          .filter((e) => e.held !== true && (UI.project === 'all' || e.project === UI.project)).length
+      : 0;
+    const item = (/** @type {string} */ id) =>
+      html`<button
+        class="navitem ${UI.view === id ? 'on' : ''}"
+        data-act="go"
+        data-v="${id}"
+        data-key="${'nav-' + id}"
+        ${UI.view === id ? raw('aria-current="page"') : ''}
+      >
+        ${ico(id)}${i.t('nav.' + id)}${id === 'inbox' && need ? html`<span class="count">${need}</span>` : ''}
+      </button>`;
+    const front = UI.info && UI.info.front ? i.t('nav.front', { hash: String(UI.info.front).slice(0, 7) }) : '';
+    const markup = str(
+      html`<div class="brand">
+          <span class="logo" aria-hidden="true">${i.t('nav.app')}</span
+          ><span>${i.t('nav.app')}<small title="${i.t('nav.front_tip')}">${i.t('nav.read_only')}${front}</small></span>
+        </div>
+        <div class="navgroup">${i.t('nav.projects')}</div>
+        ${['all', ...projects].map((n) => html`<button class="navitem proj ${UI.project === n ? 'sel' : ''}" data-act="project" data-v="${n}" data-key="${'proj-' + n}" aria-pressed="${UI.project === n ? 'true' : 'false'}"><span class="pdot${n === 'all' ? ' all' : ''}"></span><span class="pname">${n === 'all' ? i.t('nav.all') : n}</span></button>`)}
+        ${NAV.map(
+          ([g, ids]) =>
+            html`<div class="navgroup">${i.t(g)}</div>
+              ${ids.map(item)}`,
+        )}
+        <div class="navgroup">${i.t('nav.later')}</div>
+        ${LATER.map(([n, tag]) => html`<button class="navitem dim" disabled title="${i.t(tag)}">${i.t(n)}</button>`)}`,
+    );
+    patch($('nav'), markup);
   }
 
-  // A barra do topo é montada uma vez; a atualização periódica só troca o texto de estado e o
-  // botão, para não apagar o que a pessoa digita no campo da fila.
+  /** The top bar is built once per language; a refresh only updates its state, so typing is never lost. */
   function renderTop() {
-    if (!$('qf')) {
-      $('top').innerHTML = '<form class="row grow" data-form="queue" style="gap:6px"><label class="small muted" for="qf">Fila</label>' +
-        '<input id="qf" type="text" class="grow mono small" value="' + esc(S.queue || '') + '" spellcheck="false" style="min-width:240px;max-width:520px"><button class="btn sm" type="submit">Abrir</button></form>' +
-        '<span class="small muted" id="readstate"></span>' +
-        '<button class="btn icon" id="reloadbtn" data-act="reload" title="Ler de novo agora" aria-label="Ler de novo agora">' + ico('reload') + '</button>';
+    if (!document.getElementById('qf')) {
+      $('top').innerHTML = str(
+        html`<form class="row grow gap6" data-form="queue">
+            <label class="small muted" for="qf">${i.t('top.queue')}</label><input id="qf" type="text" class="grow mono small qf" spellcheck="false" /><button
+              class="btn sm"
+              type="submit"
+            >
+              ${i.t('top.open')}
+            </button>
+          </form>
+          <select id="lang" class="small" aria-label="${i.t('top.language')}">
+            ${LOCALES.map((l) => html`<option value="${l}">${i.t('lang.' + l)}</option>`)}
+          </select>
+          <span class="small muted" id="readstate"></span
+          ><button class="btn icon" id="reloadbtn" data-act="reload" title="${i.t('top.reload')}" aria-label="${i.t('top.reload')}">${ico('reload')}</button>`,
+      );
+      /** @type {HTMLInputElement} */ ($('qf')).value = sched.state.queue;
     }
-    renderStatus();
-  }
-  function renderStatus() {
-    const age = S.at.status ? new Date(S.at.status).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'nunca';
-    if ($('readstate')) $('readstate').textContent = S.busy ? 'consultando o orq…' : 'lido às ' + age;
-    if ($('reloadbtn')) $('reloadbtn').disabled = S.busy;
+    /** @type {HTMLSelectElement} */ ($('lang')).value = i.locale;
+    const s = sched.state;
+    $('readstate').textContent = s.busy ? i.t('top.reading') : i.t('top.read_at', { at: s.at.status ? i.timeSec(s.at.status) : i.t('top.never') });
+    /** @type {HTMLButtonElement} */ ($('reloadbtn')).disabled = s.busy;
   }
 
   function setupProblem() {
-    const i = S.info || {};
-    let h = '';
-    if (i.orq_error) h += '<div class="card refusal" data-kind="not_found" style="border-left:3px solid var(--fill-crit)"><b>orq não encontrado</b><p class="small mono">' + esc(i.orq_error) + '</p><p class="small">Ponha o caminho em <span class="mono">' + esc(i.config_file || 'config.json') + '</span>, chave <span class="mono">"orq"</span>, ou rode com <span class="mono">ORQ_BIN</span>. Veja o README.</p></div>';
-    if (i.config_error) h += '<div class="attention"><b>config.json ilegível.</b> <span class="mono small">' + esc(i.config_error) + '</span></div>';
-    return h;
+    const info = UI.info || {};
+    return html`${
+      info.orq_error
+        ? html`<div class="card refusal" data-kind="not_found">
+            <b>${i.t('setup.no_orq')}</b>
+            <p class="small mono">${info.orq_error}</p>
+            <p class="small">${i.t('setup.no_orq_hint', { file: info.config_file || 'config.json' })}</p>
+          </div>`
+        : ''
+    }
+    ${info.config_error ? html`<div class="attention"><b>${i.t('setup.bad_config')}</b> <span class="mono small">${info.config_error}</span></div>` : ''}
+    ${UI.fatal ? html`<div class="attention" data-kind="app_error"><b>${i.t('err.app')}</b> <span class="mono small">${UI.fatal}</span></div>` : ''}`;
   }
 
-  // Erro de uma leitura: o aviso aparece acima da última leitura boa, que continua na tela.
-  function errBlock(what, out, had) {
-    return Vw.renderOutcomeError(what, out) + (had ? '<p class="small muted" data-stale>Mostrando a última leitura boa, de ' + esc(new Date(had).toLocaleTimeString('pt-BR')) + '.</p>' : '');
-  }
-  // null enquanto nenhum report chegou e nenhum falhou: as telas mostram "lendo", não zero.
-  function reportsOrNull() {
-    const names = Object.keys(S.reports);
-    return names.length || Object.keys(S.err.report).length || S.reportAt ? names.map(n => ({ project: n, doc: S.reports[n] })) : null;
-  }
-  const VIEWS = {
-    board: { doc: 'status', f: (o) => Vw.renderBoard(S.status, o) },
-    roadmap: { doc: 'status', f: (o) => Vw.renderRoadmap(S.status, o) },
-    projetos: { doc: 'status', f: (o) => Vw.renderProjetos(S.status, o) },
-    inbox: { doc: 'pending', f: (o) => Vw.renderInbox(S.pending, Object.assign({ canAnswer: CAPS.answer }, o)) },
-    runners: { doc: 'status', report: true, f: (o) => Vw.renderRunners(S.status, reportsOrNull(), o) },
-    gargalos: { doc: 'status', report: true, f: (o) => Vw.renderGargalos(S.status, S.pending, reportsOrNull(), o) },
-    agentes: { report: true, f: (o) => Vw.renderAgentes(reportsOrNull(), o) },
-    // Uso e Agentes não leem o status, mas sem ele não há projetos: ver o aviso em renderView.
-    uso: { report: true, f: (o) => {
-      const names = Object.keys(S.reports).filter(n => o.project === 'all' || n === o.project);
-      const errs = Object.keys(S.err.report).filter(n => o.project === 'all' || n === o.project);
-      if (!names.length) return errs.length ? '' : '<p class="muted">' + (S.status ? 'Lendo o orq report de cada projeto (leva alguns segundos)…' : 'Esperando o orq status para saber os projetos…') + '</p>';
-      return Vw.renderUso(names.map(n => ({ project: n, doc: S.reports[n] })), { partial: errs.join(', ') });
-    } },
-  };
+  const errBlock = (/** @type {string} */ what, /** @type {any} */ out, /** @type {number} */ had) =>
+    html`${outcomeCard(i, what, out)}${had ? html`<p class="small muted" data-stale>${i.t('err.stale', { at: i.timeSec(had) })}</p>` : ''}`;
 
-  function renderView() {
-    const el = $('view'), top = el.scrollTop, open = [...el.querySelectorAll('details[open] > summary')].map(x => x.textContent);
-    const v = VIEWS[S.view] || VIEWS.board, opt = { project: S.project };
-    let h = setupProblem();
+  function viewMarkup() {
+    const s = sched.state;
+    const v = SCREENS[UI.view] || SCREENS.board;
+    /** @type {unknown[]} */
+    const parts = [setupProblem()];
     if (v.doc) {
-      const verb = v.doc === 'status' ? 'orq status ' : 'orq pending ';
-      if (S.err[v.doc]) h += errBlock(verb + S.queue + ' --json', S.err[v.doc], S[v.doc] && S.at[v.doc]);
-      if (!S[v.doc]) { el.innerHTML = h + (S.err[v.doc] ? '' : '<p class="muted">Lendo o ' + esc(verb) + '…</p>'); return; }
+      const err = s.err[v.doc];
+      if (err) parts.push(errBlock('orq ' + v.doc + ' ' + s.queue + ' --json', err, s[v.doc] ? s.at[v.doc] : 0));
+      if (!s[v.doc]) {
+        if (!err) parts.push(html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq ' + v.doc })}</p>`);
+        return str(parts);
+      }
+    } else if (!s.status) {
+      // Usage and Agents read no status, but without one there are no projects to report on.
+      if (s.err.status)
+        parts.push(errBlock('orq status ' + s.queue + ' --json', s.err.status, 0), html`<p class="small muted">${i.t('err.report_needs_status')}</p>`);
+      else parts.push(html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq status' })}</p>`);
+      return str(parts);
     }
-    if (!v.doc && S.err.status && !S.status) { el.innerHTML = h + errBlock('orq status ' + S.queue + ' --json', S.err.status, 0) + '<p class="small muted">O orq report precisa do orq status para saber os projetos da fila.</p>'; return; }
-    if (v.report) Object.entries(S.err.report).filter(([n]) => S.project === 'all' || n === S.project)
-      .forEach(([n, out]) => { h += errBlock('orq report ' + n + ' --json', out, S.reports[n] ? S.reportAt : 0); });
-    h += v.f(opt);
-    if (v.report) h += '<p class="small muted" style="margin-top:12px">O orq report roda quando a tela abre e no laço, no máximo a cada 2 min; o botão ↻ lê de novo agora.</p>';
-    el.innerHTML = h;
-    // Uma atualização periódica não fecha o que estava aberto nem volta a tela para o topo.
-    el.querySelectorAll('details > summary').forEach(x => { if (open.includes(x.textContent)) x.parentElement.open = true; });
-    el.scrollTop = top;
+    if (v.report)
+      for (const r of sched.reportErrors().filter((r) => UI.project === 'all' || r.project === UI.project))
+        parts.push(errBlock('orq report ' + r.project + ' --json', r.err, r.at));
+    try {
+      parts.push(v.render(ctx()));
+    } catch (e) {
+      console.error(e);
+      parts.push(screenError(i, e));
+    }
+    if (v.report) parts.push(html`<p class="small muted mt12">${i.t('ui.report_note')}</p>`);
+    return str(parts);
   }
 
-  function render() { renderNav(); renderTop(); renderView(); }
+  function render() {
+    try {
+      renderNav();
+      renderTop();
+      patch($('view'), viewMarkup());
+    } catch (e) {
+      console.error(e);
+      $('view').textContent = String(e instanceof Error ? e.stack || e.message : e);
+    }
+  }
 
-  document.addEventListener('click', e => {
-    const b = e.target.closest('[data-act]');
-    if (!b || b.disabled) return;
-    const v = b.dataset.v;
-    if (b.dataset.act === 'go') { S.view = v; $('view').scrollTop = 0; render(); if (NEEDS_REPORT.has(v)) refreshReports(false); }
-    else if (b.dataset.act === 'project') { S.project = v; $('view').scrollTop = 0; render(); }
-    else if (b.dataset.act === 'answer') {
-      // Só aparece com CAPS.answer. Confirma o comando exato antes de mandar.
-      const [id, choice] = v.split('|');
-      if (!CAPS.answer || !invoke) return;
-      if (!window.confirm('Rodar: orq answer ' + S.queue + ' ' + id + ' ' + choice + '?')) return;
-      invoke('orq_answer', { queue: S.queue, id, choice }).then(out => {
-        if (out && out.kind === 'ok') { toast('Resposta gravada: ' + choice); refreshQueue(); }
-        else { S.err.pending = out; render(); }
-      }, err => toast('orq answer falhou: ' + err));
-    }
-    else if (b.dataset.act === 'reload') { if (NEEDS_REPORT.has(S.view)) refreshReports(true); else refreshQueue(); }
-    else if (b.dataset.act === 'copy') {
-      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error('sem área de transferência')))
-        .then(() => toast('Comando copiado. Rode no terminal.'), err => toast('Não copiou: ' + err.message));
+  const wantsReports = () => !!(SCREENS[UI.view] || SCREENS.board).report;
+  function go(/** @type {string} */ view) {
+    UI.view = SCREENS[view] ? view : 'board';
+    $('view').scrollTop = 0;
+    render();
+    return sched.wantReports(wantsReports());
+  }
+  function setLocale(/** @type {string} */ l) {
+    env.storage.set('locale', l);
+    i = makeI18n(pickLocale(l, []));
+    document.documentElement.lang = i.locale;
+    $('top').innerHTML = '';
+    render();
+  }
+
+  document.addEventListener('click', (ev) => {
+    const b = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest('[data-act]'));
+    if (!b || /** @type {HTMLButtonElement} */ (b).disabled) return;
+    const v = b.dataset.v || '';
+    if (b.dataset.act === 'go') go(v);
+    else if (b.dataset.act === 'project') {
+      UI.project = v;
+      $('view').scrollTop = 0;
+      render();
+    } else if (b.dataset.act === 'reload') {
+      refreshInfo().then(render);
+      if (wantsReports()) sched.wantReports(true, true);
+      sched.refresh();
+    } else if (b.dataset.act === 'copy') {
+      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error('no clipboard'))).then(
+        () => toast(i.t('toast.copied')),
+        (err) => toast(i.t('toast.copy_failed', { why: err.message })),
+      );
     }
   });
-  document.addEventListener('submit', e => {
-    if (!e.target.matches('[data-form="queue"]')) return;
-    e.preventDefault();
-    const q = $('qf').value.trim();
+  document.addEventListener('submit', (ev) => {
+    const f = /** @type {HTMLElement} */ (ev.target);
+    if (!f.matches('[data-form="queue"]')) return;
+    ev.preventDefault();
+    const q = /** @type {HTMLInputElement} */ ($('qf')).value.trim();
     if (!q) return;
-    S.queue = q; store.set('queue', q);
-    S.status = S.pending = null; S.reports = {}; S.reportAt = 0; S.err = { status: null, pending: null, report: {} };
-    render(); refreshQueue();
+    env.storage.set('queue', q);
+    UI.project = 'all';
+    sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
   });
+  document.addEventListener('change', (ev) => {
+    const el = /** @type {HTMLElement} */ (ev.target);
+    if (el.id === 'lang') setLocale(/** @type {HTMLSelectElement} */ (el).value);
+  });
+
+  /** One read cycle: app info (it can change: config, orq on the PATH), the queue, due reports. */
+  async function cycle() {
+    await refreshInfo();
+    await sched.refresh();
+    await sched.wantReports(wantsReports());
+  }
 
   async function start() {
-    applyTheme();
-    if (invoke) { try { S.info = await invoke('app_info'); } catch (e) { S.info = { orq_error: String(e) }; } }
-    S.queue = store.get('queue') || (S.info && S.info.queue) || '~/queues/queue.toml';
+    document.documentElement.lang = i.locale;
+    await refreshInfo();
+    const queue = env.storage.get('queue') || (UI.info && UI.info.queue) || '~/queues/queue.toml';
     render();
-    await refreshQueue();
-    S.timer = setInterval(() => { if (!document.hidden) refreshQueue(); }, POLL_MS);
+    await sched.setQueue(queue);
   }
-  start();
-})();
+
+  return {
+    start,
+    cycle,
+    go,
+    setLocale,
+    render,
+    sched,
+    ui: UI,
+    /** A global error shows as a banner over the screen. */
+    fatal(/** @type {string} */ msg) {
+      UI.fatal = msg;
+      render();
+    },
+  };
+}
+
+// In the app (or a browser) the module starts itself; tests set __ORQ_TEST__ and call createApp.
+if (typeof window !== 'undefined' && !(/** @type {any} */ (window).__ORQ_TEST__)) {
+  const tauri = /** @type {any} */ (window).__TAURI__;
+  const app = createApp({
+    invoke: tauri && tauri.core ? tauri.core.invoke : null,
+    storage: {
+      get: (k) => {
+        try {
+          return localStorage.getItem(k);
+        } catch {
+          return null;
+        }
+      },
+      set: (k, v) => {
+        try {
+          localStorage.setItem(k, v);
+        } catch {
+          /* no storage */
+        }
+      },
+    },
+    languages: navigator.languages || [navigator.language || ''],
+  });
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const theme = () => {
+    document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
+  };
+  dark.addEventListener('change', theme);
+  theme();
+  window.addEventListener('error', (ev) => app.fatal(ev.message || String(ev.error)));
+  window.addEventListener('unhandledrejection', (ev) => app.fatal(String(ev.reason)));
+  // The window coming back reads again right away; the timer keeps reading while it is shown.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) app.cycle();
+  });
+  window.addEventListener('focus', () => app.cycle());
+  app.start();
+  setInterval(() => {
+    if (!document.hidden) app.cycle();
+  }, app.sched.pollMs);
+}

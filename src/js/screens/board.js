@@ -1,0 +1,100 @@
+// @ts-check
+// Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
+import { html } from '../html.js';
+import { arr, obj, COLUMNS, columnOf } from '../contract.js';
+import { src, inScope, heading, limitBadge, usedOf, itemOf, lastRowText, entryTitle } from '../ui.js';
+
+/** @typedef {import('../ui.js').Ctx} Ctx */
+
+const stateCls = (/** @type {Record<string, any>} */ e) =>
+  e.state === 'waits_for_person' ? 'bad' : e.state === 'done' ? 'ok' : e.state === 'running' ? 'run' : 'wait';
+
+/** @param {Ctx} c @param {Record<string, any>} e */
+function card(c, e) {
+  const { i } = c;
+  const it = itemOf(c.status, e.project, e.item);
+  const cardInfo = obj(it.card);
+  const gaps = arr(cardInfo.gaps);
+  return html`<div class="kc ${stateCls(e)}" data-entry="${e.project + '/' + e.item}" data-state="${e.state}">
+    <div class="t"><span class="mono">${c.scope === 'all' ? e.project + ' ' : ''}${e.item}</span>${i.t('ui.dot_sep')}${entryTitle(i, e)}</div>
+    <div class="m">
+      <span>${i.label('list', e.list)}</span
+      >${it.areas ? html`<span>${it.areas}</span>` : ''}${it.last_row ? html`<span>${lastRowText(i, it.last_row)}</span>` : ''}${e.answer ? html`<span>${i.t('board.answer', { choice: obj(e.answer).choice })}</span>` : ''}
+    </div>
+    <div class="st mono" title="${i.t('board.orq_text')}">${e.text}</div>
+    ${cardInfo.complete === false && gaps.length ? html`<div class="small warn-text">${i.t('board.card_gaps', { gaps: gaps.join(', ') })}</div>` : ''}
+    ${it.item_file_error ? html`<div class="small warn-text">${i.t('board.item_file', { why: it.item_file_error })}</div>` : ''}
+  </div>`;
+}
+
+/** @param {Ctx} c */
+export function render(c) {
+  const { i, status: doc, scope } = c;
+  const entries = arr(doc.entries)
+    .map(obj)
+    .filter((e) => inScope(scope, e.project));
+  const head = heading(i, 'board.title', scope, src(i, 'orq status --json'));
+  if (!entries.length) {
+    return html`${head}
+      <div class="card" data-empty="board">
+        <b>${scope === 'all' ? i.t('board.empty') : i.t('board.empty_project', { project: scope })}</b>
+        <p class="small muted">${i.t('board.empty_hint', { file: doc.file })}</p>
+      </div>`;
+  }
+  const L = obj(doc.limits);
+  const cols = [...COLUMNS.map((x) => x.id), 'other'].filter((id) => id !== 'other' || entries.some((e) => columnOf(e) === 'other'));
+  const inCol = (/** @type {string} */ id) => entries.filter((e) => columnOf(e) === id);
+  const person = inCol('waits_for_person');
+  const problems = arr(doc.projects)
+    .map(obj)
+    .filter((p) => p.problem && inScope(scope, p.name));
+  return html`${head}
+    <p class="lead">${i.t('board.lead')}</p>
+    <div class="row mb10">
+      ${limitBadge(i, 'limit.wip', L.wip)}${limitBadge(i, 'limit.sessions', L.sessions)}${limitBadge(i, 'limit.runners', L.runners)}<span
+        class="small muted mono"
+        >${doc.file}</span
+      >
+    </div>
+    ${doc.item_locks_error ? html`<div class="attention"><b>${i.t('board.locks_error')}</b> <span class="mono small">${doc.item_locks_error}</span></div>` : ''}
+    ${problems.map((p) => html`<div class="attention"><b>${i.t('board.project_unread', { project: p.name })}</b> <span class="mono small">${p.problem}</span></div>`)}
+    ${person.length ? html`<div class="attention" data-attention="person"><b>${i.t('board.waiting_you', { n: person.length })}</b> <span class="muted small">${i.t('board.waiting_you_hint')}</span> <button class="btn sm" data-act="go" data-v="inbox">${i.t('board.open_inbox')}</button></div>` : ''}
+    <div class="boardwrap">
+      <div class="board cols-${cols.length}">
+        ${cols.map((id) => {
+          const l = inCol(id);
+          return html`<section class="col" data-col="${id}">
+            <header><span>${i.t('col.' + id)}</span><span class="n">${l.length}</span></header>
+            <div class="cards">${l.length ? l.map((e) => card(c, e)) : html`<span class="muted small pad6">${i.t('common.none_item')}</span>`}</div>
+          </section>`;
+        })}
+      </div>
+    </div>
+    <h2>${i.t('board.projects')}</h2>
+    <table class="small">
+      <tr>
+        <th>${i.t('th.project')}</th>
+        <th>${i.t('th.path')}</th>
+        <th>${i.t('th.in_progress')}</th>
+        <th>${i.t('th.base')}</th>
+        <th>${i.t('th.card_gate')}</th>
+      </tr>
+      ${arr(doc.projects)
+        .map(obj)
+        .filter((p) => inScope(scope, p.name))
+        .map(
+          (p) =>
+            html`<tr data-project="${p.name}">
+              <td>${p.name}</td>
+              <td class="mono">${p.path}</td>
+              <td>
+                ${usedOf(i, p.wip)}${arr(p.in_progress).length ? html` <span class="mono">${i.t('ui.paren', { x: arr(p.in_progress).join(', ') })}</span>` : ''}
+              </td>
+              <td>
+                ${p.stale_base_behind ? html`<span class="badge warn" title="${p.stale_base_detail}">${i.t('board.behind', { n: p.stale_base_behind })}</span>` : i.label('base', p.stale_base)}
+              </td>
+              <td>${p.card_gate ? i.t('common.yes') : i.t('common.no')}</td>
+            </tr>`,
+        )}
+    </table>`;
+}

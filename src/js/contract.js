@@ -1,74 +1,103 @@
-// Leitura dos documentos v1 do orq (orq-status, orq-pending, orq-report).
-// Regras do contrato: os documentos v1 só ganham chaves; o app ignora chaves desconhecidas,
-// e um valor de código desconhecido (state, reason, action) aparece como o próprio código,
-// nunca derruba a tela. Os rótulos vêm dos campos de código, não da prosa em inglês do orq.
-(function (root) {
-  'use strict';
+// @ts-check
+// Reading orq's v1 documents (orq-status, orq-pending, orq-report). Contract rules: v1 documents
+// only gain keys; the app ignores unknown keys; an unknown code (state, reason, action) shows as
+// the code itself. Before a screen reads a document, `docProblem` checks the envelope and the
+// types of the fields the screens use: a wrong type is a bad document, never an empty screen.
 
-  const SCHEMAS = { status: 'orq-status', pending: 'orq-pending', report: 'orq-report' };
+export const SCHEMAS = { status: 'orq-status', pending: 'orq-pending', report: 'orq-report' };
 
-  // Confere o documento antes de qualquer tela lê-lo. Devolve null quando está ok, ou o motivo.
-  function docProblem(kind, doc) {
-    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'o documento não é um objeto JSON';
-    if (doc.schema !== SCHEMAS[kind]) return 'schema ' + JSON.stringify(doc.schema) + ', esperado ' + JSON.stringify(SCHEMAS[kind]);
-    if (doc.version !== 1) return 'versão ' + JSON.stringify(doc.version) + ' de ' + SCHEMAS[kind] + '; este app lê só a versão 1';
-    return null;
+/** @param {unknown} v @returns {any[]} */
+export const arr = (v) => (Array.isArray(v) ? v : []);
+/** @param {unknown} v @returns {Record<string, any>} */
+export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? /** @type {any} */ (v) : {});
+/** A map keyed by document text, with no prototype (no `__proto__` surprises). */
+export const dict = () => /** @type {Record<string, any>} */ (Object.create(null));
+
+const isObj = (/** @type {unknown} */ v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isStr = (/** @type {unknown} */ v) => typeof v === 'string';
+const isStrOrNull = (/** @type {unknown} */ v) => v == null || typeof v === 'string';
+const isNumOrNull = (/** @type {unknown} */ v) => v == null || (typeof v === 'number' && isFinite(v));
+
+/**
+ * Checks `list[i][key]` with `ok` for every element; returns the first bad place.
+ * @param {unknown} list @param {string} where @param {Record<string, (v: unknown) => boolean>} keys
+ */
+function each(list, where, keys) {
+  if (!Array.isArray(list)) return where + ' is not an array';
+  for (let i = 0; i < list.length; i++) {
+    if (!isObj(list[i])) return where + '[' + i + '] is not an object';
+    for (const [k, ok] of Object.entries(keys)) if (!ok(list[i][k])) return where + '[' + i + '].' + k + ' has the wrong type';
   }
+  return null;
+}
 
-  const STATE = { running: 'Rodando', can_start: 'Pode começar', waits: 'Espera', waits_for_person: 'Espera você', done: 'Concluído' };
-  const START = { fresh: 'do zero', resume: 'retomando' };
-  const REASON = {
-    // orq status, state waits
-    not_in_now: 'fora de Now', area_held: 'mesma área', project_limit: 'limite do projeto', overall_limit: 'limite geral',
-    overall_unknown: 'limite geral desconhecido', project_unread: 'projeto ilegível', stale_base: 'main local atrás',
-    no_facts: 'sem dados do projeto', unknown_project: 'projeto fora da fila', started_already: 'já começou', card: 'ficha incompleta',
-    // orq status, state waits_for_person
-    refused: 'sessão recusou', failed: 'sessão falhou', wrong_test: 'teste errado', ok_end: 'parou depois do PR',
-    two_interrupts: 'interrompido duas vezes', no_rows: 'worktree sem linha no journal', branch_exists: 'branch sem worktree',
-    old_layout: 'branch no checkout do projeto',
-    // orq pending
-    merge_wait: 'espera o seu merge',
-  };
-  const ACTIONS = {
-    rerun: 'Rodar de novo', judge_test: 'Julgar o teste', pr_stage: 'Estágio do PR', merge: 'Mesclar o PR',
-    clean_branch: 'Limpar a branch', switch_back: 'Voltar ao main', pull: 'Puxar o main', fix_base: 'Arrumar o main',
-    fix_project: 'Arrumar o projeto', read_status: 'Ler o orq status',
-  };
-  const LISTS = { now: 'Now', next: 'Next', later: 'Later' };
+/** @type {Record<string, (doc: Record<string, any>) => string | null>} */
+const SHAPES = {
+  status: (d) =>
+    (!isObj(d.limits) && 'limits is not an object') ||
+    each(d.entries, 'entries', { project: isStr, item: isStr, state: isStr, list: isStrOrNull, reason: isStrOrNull, text: isStrOrNull }) ||
+    each(d.projects, 'projects', { name: isStr, path: isStrOrNull }) ||
+    arr(d.projects)
+      .map((p, i) => each(p.items == null ? [] : p.items, 'projects[' + i + '].items', { id: isStr }))
+      .find(Boolean) ||
+    null,
+  pending: (d) =>
+    (!isNumOrNull(d.count) && 'count is not a number') ||
+    each(d.entries, 'entries', { id: isStr, project: isStr, item: isStrOrNull, reason: isStr, action: isStr, why: isStrOrNull, next: isStrOrNull }) ||
+    null,
+  report: (d) =>
+    each(d.items, 'items', { item: isStr }) ||
+    arr(d.items)
+      .map((it, i) =>
+        each(it.attempts, 'items[' + i + '].attempts', {
+          phase: isStrOrNull,
+          agent: isStrOrNull,
+          started: isStrOrNull,
+          cost_usd: isNumOrNull,
+          wall_ms: isNumOrNull,
+        }),
+      )
+      .find(Boolean) ||
+    null,
+};
 
-  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  // Rótulo de um código; desconhecido → o próprio código (ou "—" quando vazio).
-  const label = (table, code) => code == null || code === '' ? '—' : has(table, code) ? table[code] : String(code);
-  const stateLabel = c => label(STATE, c);
-  const reasonLabel = c => label(REASON, c);
-  const listLabel = c => label(LISTS, c);
-  // O contrato manda tratar uma ação desconhecida como read_status.
-  const actionCode = c => has(ACTIONS, c) ? c : 'read_status';
-  const actionLabel = c => ACTIONS[actionCode(c)];
-  const isKnown = (table, c) => has(table, c);
+/**
+ * Null when the document can be read, or why not (a technical text, in English).
+ * @param {'status' | 'pending' | 'report'} kind @param {unknown} doc
+ */
+export function docProblem(kind, doc) {
+  if (!isObj(doc)) return 'the document is not a JSON object';
+  const d = /** @type {Record<string, any>} */ (doc);
+  if (d.schema !== SCHEMAS[kind]) return 'schema ' + JSON.stringify(d.schema) + ', expected ' + JSON.stringify(SCHEMAS[kind]);
+  if (d.version !== 1) return 'version ' + JSON.stringify(d.version) + ' of ' + SCHEMAS[kind] + '; this app reads version 1 only';
+  return SHAPES[kind](d);
+}
 
-  const arr = v => Array.isArray(v) ? v : [];
-  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+/** Pending actions the app knows; an unknown one is read as read_status (orq's item 053). */
+export const ACTIONS = ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status'];
+export const actionCode = (/** @type {unknown} */ c) => (typeof c === 'string' && ACTIONS.includes(c) ? c : 'read_status');
 
-  // Colunas do quadro, pelo state e reason do orq status. Um state desconhecido vai para "Outros".
-  const COLUMNS = [
-    { id: 'out', name: 'Next e Later', test: e => e.state === 'waits' && e.reason === 'not_in_now' },
-    { id: 'can_start', name: 'Pode começar', test: e => e.state === 'can_start' },
-    { id: 'waits', name: 'Espera', test: e => e.state === 'waits' && e.reason !== 'not_in_now' },
-    { id: 'running', name: 'Rodando', test: e => e.state === 'running' },
-    { id: 'waits_for_person', name: 'Espera você', test: e => e.state === 'waits_for_person' },
-    { id: 'done', name: 'Concluído', test: e => e.state === 'done' },
-  ];
-  function columnOf(e) {
-    const c = COLUMNS.find(c => c.test(e));
-    return c ? c.id : 'other';
-  }
+// orq answer <file> <id> retry|hold (orq item 069): which actions take which answer, as in
+// orq-core/src/pending.rs. The app does not send answers yet (orq item 082).
+/** @type {Record<string, string[]>} */
+const ANSWERS = { retry: ['rerun', 'pr_stage'], hold: ['rerun', 'pr_stage', 'judge_test'] };
+export const canAnswer = (/** @type {unknown} */ action, /** @type {string} */ choice) =>
+  Object.prototype.hasOwnProperty.call(ANSWERS, choice) && typeof action === 'string' && ANSWERS[choice].includes(action);
 
-  // orq answer <file> <id> retry|hold (item 069): quais ações aceitam cada resposta,
-  // como em orq-core/src/pending.rs (PendingChoice). Uma ação desconhecida não aceita nenhuma.
-  const ANSWERS = { retry: ['rerun', 'pr_stage'], hold: ['rerun', 'pr_stage', 'judge_test'] };
-  const canAnswer = (action, choice) => has(ANSWERS, choice) && ANSWERS[choice].includes(action);
+/** Board columns, by orq status's state and reason. An unknown state goes to "other". */
+/** @type {{ id: string, test: (e: Record<string, any>) => boolean }[]} */
+export const COLUMNS = [
+  { id: 'out', test: (e) => e.state === 'waits' && e.reason === 'not_in_now' },
+  { id: 'can_start', test: (e) => e.state === 'can_start' },
+  { id: 'waits', test: (e) => e.state === 'waits' && e.reason !== 'not_in_now' },
+  { id: 'running', test: (e) => e.state === 'running' },
+  { id: 'waits_for_person', test: (e) => e.state === 'waits_for_person' },
+  { id: 'done', test: (e) => e.state === 'done' },
+];
+export const columnOf = (/** @type {Record<string, any>} */ e) => (COLUMNS.find((c) => c.test(e)) || { id: 'other' }).id;
 
-  const api = { ANSWERS, canAnswer, SCHEMAS, STATE, REASON, ACTIONS, START, COLUMNS, docProblem, label, stateLabel, reasonLabel, listLabel, actionCode, actionLabel, isKnown, arr, obj, columnOf };
-  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Contract = api;
-})(this);
+/** The attempt results the journal knows (orq item 019); new keys in total.results are ignored. */
+export const RESULT_KEYS = ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'];
+/** The evidence keys of a pending entry (orq item 053). */
+export const EVIDENCE_KEYS = ['item_file', 'journal', 'log', 'worktree', 'wrong_test_report'];
+export const LISTS = ['now', 'next', 'later'];

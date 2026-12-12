@@ -1,0 +1,198 @@
+// The scheduler: one call at a time, status and pending first, a generation per queue, reports
+// published one by one and cached per project with the time of their last success.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createScheduler } from '../src/js/scheduler.js';
+import { STATUS, PENDING, REPORT, clone } from './helpers.js';
+
+const tick = () => new Promise((r) => setImmediate(r));
+async function settle(n = 30) {
+  for (let k = 0; k < n; k++) await tick();
+}
+
+/** A backend whose answers the test releases by hand; it records every call and any overlap. */
+function backend() {
+  /** @type {{ sub: string, path: string, resolve: (v: any) => void }[]} */
+  const waiting = [];
+  const calls = [];
+  let inFlight = 0,
+    overlap = false;
+  const read = (/** @type {string} */ sub, /** @type {string} */ path) =>
+    new Promise((resolve) => {
+      calls.push(sub + ' ' + path);
+      if (++inFlight > 1) overlap = true;
+      waiting.push({
+        sub,
+        path,
+        resolve: (v) => {
+          inFlight--;
+          resolve(v);
+        },
+      });
+    });
+  const answer = async (/** @type {(sub: string, path: string) => any} */ f) => {
+    await settle();
+    const w = waiting.shift();
+    assert.ok(w, 'a call was due');
+    w.resolve(f(w.sub, w.path));
+    await settle();
+    return w.sub + ' ' + w.path;
+  };
+  return { read, calls, answer, waiting, overlap: () => overlap };
+}
+
+const twoProjects = () => {
+  const s = clone(STATUS);
+  s.projects = [
+    { ...clone(STATUS.projects[0]), name: 'a', path: '/a' },
+    { ...clone(STATUS.projects[0]), name: 'b', path: '/b' },
+  ];
+  return s;
+};
+const ok = (/** @type {any} */ doc) => ({ kind: 'ok', ms: 1, doc });
+const docs = (/** @type {any} */ status) => (/** @type {string} */ sub) => ok(sub === 'status' ? status : sub === 'pending' ? PENDING : REPORT);
+
+test('status then pending, then each report published as it arrives, never two calls at once', async () => {
+  const b = backend();
+  let t = 1000;
+  const seen = [];
+  const s = createScheduler({ read: b.read, now: () => t, onChange: (st) => seen.push(st.reports.size) });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const f = docs(twoProjects());
+  assert.equal(await b.answer(f), 'status /q.toml');
+  assert.equal(s.reportList(), null, 'no report yet: screens show "reading"');
+  assert.equal(await b.answer(f), 'pending /q.toml');
+  assert.equal(await b.answer(f), 'report /a');
+  assert.deepEqual(
+    s.reportList()?.map((r) => r.project),
+    ['a'],
+    'a is shown before b arrives',
+  );
+  assert.equal(await b.answer(f), 'report /b');
+  assert.deepEqual(
+    s.reportList()?.map((r) => r.project),
+    ['a', 'b'],
+  );
+  assert.equal(s.state.reports.get('/a')?.at, 1000);
+  assert.ok(!b.overlap());
+  assert.ok(!s.state.busy);
+});
+
+test('a due queue read cuts in between reports', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const f = docs(twoProjects());
+  await b.answer(f);
+  await b.answer(f);
+  assert.equal(b.waiting[0]?.sub, 'report');
+  s.refresh();
+  await b.answer(f); // report /a
+  assert.equal(await b.answer(f), 'status /q.toml');
+  assert.equal(await b.answer(f), 'pending /q.toml');
+  assert.equal(await b.answer(f), 'report /b');
+});
+
+test('a new queue drops what the old one was reading and reads the new one at once', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/old.toml');
+  await settle();
+  s.setQueue('/new.toml');
+  await b.answer(docs(STATUS)); // the old status comes back late
+  assert.equal(s.state.status, null, 'the old answer is dropped');
+  assert.equal(await b.answer(docs(STATUS)), 'status /new.toml');
+  assert.equal(s.state.status, STATUS);
+});
+
+test('a refused status is kept as the error; the last good document stays', async () => {
+  const b = backend();
+  let t = 1;
+  const s = createScheduler({ read: b.read, now: () => t });
+  s.setQueue('/q.toml');
+  await b.answer(docs(STATUS));
+  await b.answer(docs(STATUS));
+  t = 2;
+  s.refresh();
+  await b.answer(() => ({ kind: 'refused', refusal: { what: 'x' }, stderr: '' }));
+  assert.equal(s.state.err.status?.kind, 'refused');
+  assert.equal(s.state.status, STATUS);
+  assert.equal(s.state.at.status, 1);
+});
+
+test('a document outside the contract becomes bad_json', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/q.toml');
+  await b.answer(() => ok({ schema: 'orq-status', version: 1, entries: 'x', limits: {} }));
+  assert.equal(s.state.err.status?.kind, 'bad_json');
+  assert.match(String(s.state.err.status?.detail), /entries is not an array/);
+  assert.equal(s.state.status, null);
+});
+
+test('busy: the loop stops and the queue stays due for the next refresh', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/q.toml');
+  await b.answer(() => ({ kind: 'busy' }));
+  assert.equal(b.waiting.length, 0);
+  assert.ok(!s.state.busy);
+  assert.equal(s.state.err.status, null, 'busy is not shown as an error');
+  s.refresh();
+  assert.equal(await b.answer(docs(STATUS)), 'status /q.toml');
+});
+
+test('reports are read again only after reportMs, or all at once when forced', async () => {
+  const b = backend();
+  let t = 0;
+  const s = createScheduler({ read: b.read, now: () => t, reportMs: 100 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const f = docs(twoProjects());
+  for (let k = 0; k < 4; k++) await b.answer(f);
+  t = 50;
+  s.refresh();
+  await b.answer(f);
+  await b.answer(f);
+  await settle();
+  assert.equal(b.waiting.length, 0, 'reports are fresh: not read again');
+  s.wantReports(true, true);
+  assert.equal(await b.answer(f), 'report /a');
+  assert.equal(await b.answer(f), 'report /b');
+  await settle();
+  assert.equal(b.waiting.length, 0, 'the forced reload ends');
+  t = 200;
+  s.refresh();
+  await b.answer(f);
+  await b.answer(f);
+  assert.equal(await b.answer(f), 'report /a');
+});
+
+test('a project gone from the status takes its report with it; a failed report keeps the last good one', async () => {
+  const b = backend();
+  let t = 0;
+  const s = createScheduler({ read: b.read, now: () => t, reportMs: 10 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const two = twoProjects();
+  for (let k = 0; k < 4; k++) await b.answer(docs(two));
+  t = 20;
+  const one = clone(two);
+  one.projects = [one.projects[0]];
+  s.refresh();
+  await b.answer(docs(one));
+  await b.answer(docs(one));
+  assert.deepEqual([...s.state.reports.keys()], ['/a']);
+  await b.answer(() => ({ kind: 'failed', exit: 3, stderr: 'boom' }));
+  assert.equal(s.reportList()?.length, 1, 'the last good report of a stays');
+  assert.equal(s.reportErrors()[0].err.kind, 'failed');
+});
+
+test('a read that throws is a spawn_failed outcome, not a crash', async () => {
+  const s = createScheduler({ read: () => Promise.reject(new Error('ipc down')), now: () => 0 });
+  await s.setQueue('/q.toml');
+  assert.equal(s.state.err.status?.kind, 'spawn_failed');
+  assert.match(String(s.state.err.status?.detail), /ipc down/);
+});

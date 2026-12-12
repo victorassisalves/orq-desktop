@@ -1,0 +1,7 @@
+node_modules/
+src-tauri/
+fixtures/
+tests/hash-fixture/
+package-lock.json
+src/css/
+*.md

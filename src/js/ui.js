@@ -1,0 +1,101 @@
+// @ts-check
+// Small pieces every screen uses. Every text a person reads comes from the catalog.
+import { html, raw } from './html.js';
+import { arr, obj } from './contract.js';
+
+/** @typedef {import('./i18n.js').I18n} I18n */
+/** @typedef {{ i: I18n, scope: string, status: any, pending: any, reports: { project: string, path: string, doc: any }[] | null, info: any }} Ctx */
+
+export const inScope = (/** @type {string} */ scope, /** @type {unknown} */ project) => scope === 'all' || project === scope;
+
+/** Where the data comes from: an orq command, shown as code. */
+export const src = (/** @type {I18n} */ i, /** @type {string} */ cmd) => html`<span class="badge src" title="${i.t('ui.source')}">${cmd}</span>`;
+
+/** The "no back yet" seal, with why in its tooltip. */
+export const seal = (/** @type {I18n} */ i, /** @type {string} */ tipKey, /** @type {string} */ tagKey = '') =>
+  html`<span class="badge seal" title="${i.t(tipKey)}">${i.t('ui.no_back')}${tagKey ? i.t('ui.seal_sep') + i.t(tagKey) : ''}</span>`;
+
+/** A disabled control for a command the app does not run yet. */
+export const off = (/** @type {I18n} */ i, /** @type {string} */ labelKey, /** @type {string} */ tipKey, /** @type {string} */ tagKey = '') =>
+  html`<button class="btn sm" disabled title="${i.t(tipKey)}">${i.t(labelKey)}</button>${seal(i, tipKey, tagKey)}`;
+
+/** "used of allowed" for a limit; `?` when orq does not know. */
+export function usedOf(/** @type {I18n} */ i, /** @type {unknown} */ l) {
+  const o = obj(l);
+  return i.t('ui.used_of', { used: o.used == null ? '?' : o.used, allowed: o.allowed == null ? '?' : o.allowed });
+}
+export function isFull(/** @type {unknown} */ l) {
+  const o = obj(l);
+  return typeof o.used === 'number' && typeof o.allowed === 'number' && o.used >= o.allowed;
+}
+export const limitBadge = (/** @type {I18n} */ i, /** @type {string} */ nameKey, /** @type {unknown} */ l) =>
+  html`<span class="badge ${isFull(l) ? 'warn' : 'info'}">${i.t(nameKey)} ${usedOf(i, l)}</span>`;
+
+/** A bar; its width is set from data-w after render (the CSP allows no inline style). */
+export const bar = (/** @type {number} */ pct, /** @type {boolean} */ top = false) =>
+  html`<div class="track"><i class="${top ? 'top' : ''}" data-w="${Math.max(0, Math.min(100, Math.round(pct)))}"></i></div>`;
+
+export const heading = (/** @type {I18n} */ i, /** @type {string} */ key, /** @type {string} */ scope, /** @type {unknown} */ right) =>
+  html`<div class="row">
+    <h1 class="grow">${i.t(key)}${scope === 'all' ? '' : i.t('ui.scope_sep') + scope}</h1>
+    ${right}
+  </div>`;
+
+/** @param {any} doc @param {unknown} project @param {unknown} id */
+export function itemOf(doc, project, id) {
+  const p = arr(obj(doc).projects).find((p) => obj(p).name === project);
+  return p ? obj(arr(p.items).find((it) => obj(it).id === id)) : {};
+}
+
+export function lastRowText(/** @type {I18n} */ i, /** @type {unknown} */ row) {
+  const r = obj(row);
+  if (!r.phase) return '';
+  return i.t('ui.last_row', {
+    phase: r.phase,
+    attempt: r.attempt == null ? '' : r.attempt,
+    result: r.kind === 'start' ? i.t('ui.started') : r.result || '',
+    at: i.time(r.at),
+  });
+}
+
+/** "Waits: same area", "Can start (fresh)": from state, reason and start. */
+export function entryTitle(/** @type {I18n} */ i, /** @type {Record<string, any>} */ e) {
+  let s = i.label('state', e.state);
+  if (e.reason) s += i.t('ui.colon') + i.label('reason', e.reason);
+  if (e.state === 'can_start' && e.start) s += i.t('ui.paren', { x: i.label('start', e.start) });
+  return s;
+}
+
+/** The newest `started` of an item's attempts, for "latest N" across projects. */
+export function latestStart(/** @type {unknown} */ item) {
+  let best = '';
+  for (const a of arr(obj(item).attempts)) {
+    const s = obj(a).started;
+    if (typeof s === 'string' && s > best) best = s;
+  }
+  return best;
+}
+
+export function median(/** @type {unknown[]} */ xs) {
+  const v = /** @type {number[]} */ (xs.filter((x) => typeof x === 'number' && isFinite(x))).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+/** A "reading orq report" line, never a zero. */
+export const loading = (/** @type {I18n} */ i) => html`<span class="muted" data-loading>${i.t('ui.reading_report')}</span>`;
+
+/** A tile: value, label and detail; `wait` shows "…" until the report arrives. */
+export const tile = (
+  /** @type {string} */ key,
+  /** @type {unknown} */ v,
+  /** @type {string} */ label,
+  /** @type {string} */ detail,
+  /** @type {boolean} */ wait = false,
+) =>
+  html`<div class="card tile" data-tile="${key}" ${wait ? raw(' data-loading') : ''}>
+    <div class="v">${wait ? html`<span class="muted">…</span>` : v}</div>
+    <div class="l">${label}</div>
+    <div class="d">${detail}</div>
+  </div>`;
