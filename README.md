@@ -49,7 +49,7 @@ npm run dev
 npm run build:app
 ```
 
-O app sai em `src-tauri/target/release/bundle/macos/orq.app`. No fim, `scripts/check-bundle.js` confere que o binário do `.app` embute o front atual de `src/` (o hash que o `build.rs` grava; a barra lateral mostra os 7 primeiros dígitos). O `build.rs` vigia `src/`, então mudar só o front recompila o binário. Se um `orq.app` já estiver aberto, feche-o antes de abrir o novo: o `open` só traz a instância antiga para a frente. Ele não é assinado: na primeira vez, abra com o botão direito → Abrir.
+O app sai em `src-tauri/target/release/bundle/macos/orq.app`. No fim, `scripts/check-bundle.js` confere que o binário do `.app` embute o front atual de `src/` (o hash que o `build.rs` grava; a barra lateral mostra os 7 primeiros dígitos). O `build.rs` vigia `src/`, então mudar só o front recompila o binário. Se um `orq.app` já estiver aberto, feche-o antes de abrir o novo: o `open` só traz a instância antiga para a frente (foi isso que fez o `.app` do marco 2 parecer antigo em 2026-12-11). Ele não é assinado: na primeira vez, abra com o botão direito → Abrir.
 
 ## Testes
 
@@ -61,6 +61,7 @@ npm test
 cd src-tauri && cargo test
 ```
 
+- `tests/app-shell.test.js`: roda o `app.js` de verdade num DOM de mentira, nas oito telas, antes e depois do report e com o status recusado.
 - `tests/contract.test.js`: as funções de tela reais sobre as fixtures reais, e a regra do contrato (chaves desconhecidas não mudam a tela; código desconhecido aparece como o próprio código; ação desconhecida vira `read_status`).
 - `src-tauri/src/orq.rs` e `config.rs`: lista fechada de subcomandos, argv sem shell, recusa em três linhas, prazo que mata o filho, stdout grande, PATH do filho.
 

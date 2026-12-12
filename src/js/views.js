@@ -142,13 +142,15 @@
     const held = mine.filter(e => e.held === true && !merges.includes(e));
     const items = mine.filter(e => e.item != null && !merges.includes(e) && !held.includes(e));
     const projs = mine.filter(e => e.item == null && !merges.includes(e) && !held.includes(e));
-    const count = typeof doc.count === 'number' ? doc.count : mine.length;
+    // Com um projeto escolhido, os números são do projeto; em Todos, os do orq.
+    const count = scope === 'all' && typeof doc.count === 'number' ? doc.count : mine.length;
+    const heldN = scope === 'all' && typeof doc.held === 'number' ? doc.held : mine.filter(e => e.held === true).length;
     const card = e => pendingCard(e, opt);
     const sec = (title, list, empty) => '<h2>' + esc(title) + ' (' + list.length + ')</h2>' + (list.map(card).join('') || '<p class="muted">' + esc(empty) + '</p>');
     return '<div class="row"><h1 class="grow">Precisa de você' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq pending --json') + '</div>' +
       '<p class="lead">Só o que espera uma pessoa, com o motivo, o próximo passo, o comando e as evidências. O orq nunca mescla; o app só lê.</p>' +
       '<div class="row" style="margin-bottom:8px"><span class="badge ' + (count ? 'crit' : 'good') + '" data-count="' + esc(count) + '">' + esc(count) + ' esperando</span>' +
-      (typeof doc.held === 'number' ? '<span class="badge">' + esc(doc.held) + ' segurada(s)</span>' : '') + '</div>' +
+      '<span class="badge">' + esc(heldN) + ' segurada(s)</span>' + '</div>' +
       sec('Seu merge', merges, 'Nenhum PR esperando o seu merge.') +
       sec('Itens parados', items, 'Nenhum item parado esperando você.') +
       (held.length ? '<details class="card" open><summary><b>Seguradas por resposta (' + held.length + ')</b></summary>' + held.map(card).join('') + '</details>' : '') +
@@ -322,7 +324,7 @@
       tile('red-merge', prs.length ? fmtMs(median(prs.map(p => typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null))) : 'sem dado', 'RED até o merge', loading ? 'lendo o orq report…' : 'Shipcraft, mediana', loading) +
       tile('first-round', prs.length ? pct(prs.filter(p => p.first_round_approved === true).length / prs.length) : 'sem dado', 'Revisão aprovada de primeira', loading ? 'lendo o orq report…' : prs.length + ' PRs', loading) +
       tile('no-fix', its.length ? pct(noFix / its.length) : 'sem dado', 'Itens sem rodada de correção', loading ? 'lendo o orq report…' : its.length + ' itens', loading) +
-      tile('pending', pending && typeof pending.count === 'number' ? pending.count : '—', 'Esperando você agora', 'orq pending count') + '</div>' +
+      tile('pending', pending ? (scope === 'all' && typeof pending.count === 'number' ? pending.count : arr(pending.entries).map(obj).filter(e => inScope(scope, e.project)).length) : '—', 'Esperando você agora', 'orq pending') + '</div>' +
       (top ? '<div class="verdict" data-top="' + esc(groups[top][0].reason) + '"><b>Onde está parado agora: ' + esc(C.reasonLabel(groups[top][0].reason)) + '.</b> ' + groups[top].length + ' de ' + es.length + ' entradas ativas.</div>' : '<div class="verdict" data-top="">Nenhuma entrada de Now esperando agora.</div>') +
       '<div class="grid g2"><div class="card"><h2 style="margin-top:0">Quem espera agora e por quê</h2>' +
       (gk.length ? gk.map(k => { const e = groups[k][0]; return '<div class="hbar" data-group="' + esc(k) + '" title="' + esc(groups[k].map(x => x.project + ' ' + x.item).join(', ')) + '"><span class="small">' + (e.state === 'waits_for_person' ? 'você: ' : '') + esc(C.reasonLabel(e.reason)) + '</span><div class="track"><i' + (k === top ? ' class="top"' : '') + ' style="width:' + (100 * groups[k].length / max) + '%"></i></div><span class="val">' + groups[k].length + '</span></div>'; }).join('') : '<p class="muted small">Ninguém espera.</p>') + '</div>' +

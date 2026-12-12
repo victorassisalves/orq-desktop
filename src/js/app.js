@@ -58,13 +58,16 @@
 
   async function refreshQueue() {
     if (S.busy) return;
-    S.busy = true; renderTop();
+    S.busy = true; renderStatus();
+    const queue = S.queue;
     try {
       for (const sub of ['status', 'pending']) {
-        const out = await read(sub, S.queue);
-        if (out.kind === 'ok') { S[sub] = out.doc; S.err[sub] = null; S.at[sub] = Date.now(); }
-        if (out.kind === 'ok' && sub === 'status' && S.project !== 'all' && !C.arr(out.doc.projects).some(p => C.obj(p).name === S.project)) S.project = 'all';
-        else if (out.kind !== 'busy') S.err[sub] = out;
+        const out = await read(sub, queue);
+        if (S.queue !== queue) return; // a fila mudou no meio: descarta
+        if (out.kind === 'ok') {
+          S[sub] = out.doc; S.err[sub] = null; S.at[sub] = Date.now();
+          if (sub === 'status' && S.project !== 'all' && !C.arr(out.doc.projects).some(p => C.obj(p).name === S.project)) S.project = 'all';
+        } else if (out.kind !== 'busy') S.err[sub] = out;
       }
     } finally { S.busy = false; }
     render();
@@ -74,11 +77,13 @@
   async function refreshReports(force) {
     if (S.busy || !S.status) return;
     if (!force && Date.now() - S.reportAt < REPORT_MIN_MS) return;
-    S.busy = true; renderTop();
+    S.busy = true; renderStatus();
+    const queue = S.queue;
     try {
       const projects = C.arr(S.status.projects).map(C.obj).filter(p => p.path && !p.problem);
       for (const p of projects) {
         const out = await read('report', p.path);
+        if (S.queue !== queue) return;
         if (out.kind === 'ok') { S.reports[p.name] = out.doc; delete S.err.report[p.name]; }
         else if (out.kind !== 'busy') S.err.report[p.name] = out;
       }
@@ -88,7 +93,7 @@
   }
 
   function renderNav() {
-    const need = S.pending && typeof S.pending.count === 'number' ? S.pending.count : 0;
+    const need = S.pending ? C.arr(S.pending.entries).map(C.obj).filter(e => e.held !== true && (S.project === 'all' || e.project === S.project)).length : 0;
     const projects = S.status ? C.arr(S.status.projects).map(C.obj) : [];
     const item = (id, n) => '<button class="navitem ' + (S.view === id ? 'on' : '') + '" data-act="go" data-v="' + id + '"' + (S.view === id ? ' aria-current="page"' : '') + '>' + ico(id) + esc(n) +
       (id === 'inbox' && need ? '<span class="count">' + need + '</span>' : '') + '</button>';
@@ -100,12 +105,21 @@
       '<div class="navgroup">Depois</div>' + LATER.map(([n, why]) => '<button class="navitem" disabled title="Fora do primeiro marco: ' + esc(why) + '" style="opacity:.5;cursor:default">' + esc(n) + '</button>').join('');
   }
 
+  // A barra do topo é montada uma vez; a atualização periódica só troca o texto de estado e o
+  // botão, para não apagar o que a pessoa digita no campo da fila.
   function renderTop() {
+    if (!$('qf')) {
+      $('top').innerHTML = '<form class="row grow" data-form="queue" style="gap:6px"><label class="small muted" for="qf">Fila</label>' +
+        '<input id="qf" type="text" class="grow mono small" value="' + esc(S.queue || '') + '" spellcheck="false" style="min-width:240px;max-width:520px"><button class="btn sm" type="submit">Abrir</button></form>' +
+        '<span class="small muted" id="readstate"></span>' +
+        '<button class="btn icon" id="reloadbtn" data-act="reload" title="Ler de novo agora" aria-label="Ler de novo agora">' + ico('reload') + '</button>';
+    }
+    renderStatus();
+  }
+  function renderStatus() {
     const age = S.at.status ? new Date(S.at.status).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'nunca';
-    $('top').innerHTML = '<form class="row grow" data-form="queue" style="gap:6px"><label class="small muted" for="qf">Fila</label>' +
-      '<input id="qf" type="text" class="grow mono small" value="' + esc(S.queue || '') + '" spellcheck="false" style="min-width:240px;max-width:520px"><button class="btn sm" type="submit">Abrir</button></form>' +
-      '<span class="small muted">' + (S.busy ? 'consultando o orq…' : 'lido às ' + esc(age)) + '</span>' +
-      '<button class="btn icon" data-act="reload" title="Ler de novo agora" aria-label="Ler de novo agora"' + (S.busy ? ' disabled' : '') + '>' + ico('reload') + '</button>';
+    if ($('readstate')) $('readstate').textContent = S.busy ? 'consultando o orq…' : 'lido às ' + age;
+    if ($('reloadbtn')) $('reloadbtn').disabled = S.busy;
   }
 
   function setupProblem() {
@@ -133,6 +147,7 @@
     runners: { doc: 'status', report: true, f: (o) => Vw.renderRunners(S.status, reportsOrNull(), o) },
     gargalos: { doc: 'status', report: true, f: (o) => Vw.renderGargalos(S.status, S.pending, reportsOrNull(), o) },
     agentes: { report: true, f: (o) => Vw.renderAgentes(reportsOrNull(), o) },
+    // Uso e Agentes não leem o status, mas sem ele não há projetos: ver o aviso em renderView.
     uso: { report: true, f: (o) => {
       const names = Object.keys(S.reports).filter(n => o.project === 'all' || n === o.project);
       const errs = Object.keys(S.err.report).filter(n => o.project === 'all' || n === o.project);
@@ -150,6 +165,7 @@
       if (S.err[v.doc]) h += errBlock(verb + S.queue + ' --json', S.err[v.doc], S[v.doc] && S.at[v.doc]);
       if (!S[v.doc]) { el.innerHTML = h + (S.err[v.doc] ? '' : '<p class="muted">Lendo o ' + esc(verb) + '…</p>'); return; }
     }
+    if (!v.doc && S.err.status && !S.status) { el.innerHTML = h + errBlock('orq status ' + S.queue + ' --json', S.err.status, 0) + '<p class="small muted">O orq report precisa do orq status para saber os projetos da fila.</p>'; return; }
     if (v.report) Object.entries(S.err.report).filter(([n]) => S.project === 'all' || n === S.project)
       .forEach(([n, out]) => { h += errBlock('orq report ' + n + ' --json', out, S.reports[n] ? S.reportAt : 0); });
     h += v.f(opt);
