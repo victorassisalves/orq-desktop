@@ -64,6 +64,11 @@
     return c ? c.id : 'other';
   }
 
-  const api = { SCHEMAS, STATE, REASON, ACTIONS, START, COLUMNS, docProblem, label, stateLabel, reasonLabel, listLabel, actionCode, actionLabel, isKnown, arr, obj, columnOf };
+  // orq answer <file> <id> retry|hold (item 069): quais ações aceitam cada resposta,
+  // como em orq-core/src/pending.rs (PendingChoice). Uma ação desconhecida não aceita nenhuma.
+  const ANSWERS = { retry: ['rerun', 'pr_stage'], hold: ['rerun', 'pr_stage', 'judge_test'] };
+  const canAnswer = (action, choice) => has(ANSWERS, choice) && ANSWERS[choice].includes(action);
+
+  const api = { ANSWERS, canAnswer, SCHEMAS, STATE, REASON, ACTIONS, START, COLUMNS, docProblem, label, stateLabel, reasonLabel, listLabel, actionCode, actionLabel, isKnown, arr, obj, columnOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Contract = api;
 })(this);

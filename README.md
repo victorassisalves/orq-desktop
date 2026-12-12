@@ -6,7 +6,9 @@ App desktop do orq (Tauri 2), **só leitura**. Todas as telas vêm de três docu
 - `orq pending <fila> --json` (orq-pending v1): **Precisa de você**
 - `orq report <projeto> --json` (orq-report v1), um por projeto da fila: **Uso e custo**; e, junto com o status, **Vagas, PR e CI** e **Gargalos**
 
-Gestor (PM), Agentes e modelos, Diagnóstico e Configurações ainda não têm dado no back e ficam desabilitados na navegação.
+**Agentes e modelos** lê o agente, o modelo e o effort de cada tentativa no `orq report`. Gestor (PM), Diagnóstico e Configurações ainda não têm dado no back e ficam desabilitados na navegação.
+
+As respostas (`orq answer retry|hold`) estão prontas no front, atrás da chave `CAPS.answer` em `src/js/app.js`, desligada. Ela liga quando o orq trouxer `orq answer --json` e o documento de erro (item 082) e o backend ganhar o comando `orq_answer`. As regras de qual ação aceita qual resposta seguem o orq (`C.canAnswer`).
 
 O backend Rust roda só esses três subcomandos do binário `orq`, sem shell, uma chamada por vez, com prazo (20 s para status e pending, 90 s para o report). Uma recusa do orq (exit 1, as linhas `orq refused:` / `Why:` / `Next:`) aparece na tela. O app não roda `orq run`, `orq queue`, `orq answer` nem `shipcraft`: os botões desses comandos ficam desabilitados com o selo "ainda sem back".
 

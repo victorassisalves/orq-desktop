@@ -66,6 +66,10 @@
     const L = obj(doc.limits);
     const cols = BOARD_COLS.filter(c => c.id !== 'other' || entries.some(e => C.columnOf(e) === 'other'));
     const byCol = id => entries.filter(e => C.columnOf(e) === id);
+    if (!entries.length) {
+      return '<div class="row"><h1 class="grow">Quadro' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status --json') + '</div>' +
+        '<div class="card" data-empty="board"><b>A fila não tem entradas' + (scope === 'all' ? '' : ' de ' + esc(scope)) + '.</b><p class="small muted">Ponha itens em Now, Next ou Later no queue.toml (<span class="mono">' + esc(doc.file) + '</span>).</p></div>';
+    }
     let h = '<div class="row"><h1 class="grow">Quadro' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status --json') + '</div>' +
       '<p class="lead">Uma coluna por estado do <span class="mono">orq status</span>. A ordem é a do queue.toml; ninguém arrasta cartão aqui.</p>' +
       '<div class="row" style="margin-bottom:10px">' + meterBadge('work in progress', L.wip) + meterBadge('sessions', L.sessions) + meterBadge('runners', L.runners) +
@@ -79,7 +83,7 @@
     h += '<div class="boardwrap"><div class="board" style="min-width:0;grid-template-columns:repeat(' + cols.length + ',minmax(180px,1fr))">' + cols.map(c => {
       const l = byCol(c.id);
       return '<section class="col" data-col="' + c.id + '"><header><span>' + esc(c.name) + '</span><span class="n">' + l.length + '</span></header><div class="cards">' +
-        l.map(e => kcard(doc, e, scope === 'all')).join('') + '</div></section>';
+        (l.map(e => kcard(doc, e, scope === 'all')).join('') || '<span class="muted small" style="padding:0 6px">nenhum</span>') + '</div></section>';
     }).join('') + '</div></div>';
     // Projetos: limite e base de cada um.
     h += '<h2>Projetos</h2><table class="small"><tr><th>Projeto</th><th>Caminho</th><th>Em andamento</th><th>Base</th><th>card_gate</th></tr>' +
@@ -95,8 +99,8 @@
 
   // ---------- Precisa de você: orq pending ----------
   const EVIDENCE_KEYS = ['item_file', 'journal', 'log', 'worktree', 'wrong_test_report'];
-  function pendingCard(pe) {
-    pe = obj(pe);
+  function pendingCard(pe, opt) {
+    pe = obj(pe); opt = opt || {};
     const action = C.actionCode(pe.action);
     const cmd = obj(pe.command), ev = obj(pe.evidence), pr = pe.pr ? obj(pe.pr) : null;
     const merge = action === 'merge';
@@ -115,9 +119,19 @@
     if (evid.length || pe.wrong_test || arr(pe.branches).length) h += '<div class="small muted" style="margin-top:6px">Evidência: ' +
       evid.map(k => esc(k) + ' <span class="mono">' + esc(ev[k]) + '</span>').concat(pe.wrong_test ? ['wrong_test <span class="mono">' + esc(pe.wrong_test) + '</span>'] : [])
         .concat(arr(pe.branches).length ? ['branches <span class="mono">' + esc(arr(pe.branches).join(', ')) + '</span>'] : []).join(' · ') + '</div>';
-    if (pe.item != null && !merge) h += '<div class="row" style="margin-top:6px">' + off('orq answer retry', '', 'O app ainda não roda orq answer; responda no terminal.') + off('orq answer hold', '', 'O app ainda não roda orq answer; responda no terminal.') + '</div>';
+    if (pe.item != null && !merge) h += '<div class="row" style="margin-top:6px">' + ['retry', 'hold'].map(ch => answerBtn(pe, ch, opt)).join('') + '</div>';
     if (pe.answer) h += '<div class="small muted" style="margin-top:4px">Resposta: <b>' + esc(obj(pe.answer).choice) + '</b>' + (obj(pe.answer).at ? ' às ' + esc(hhmm(obj(pe.answer).at)) : '') + '</div>';
     return h + '</div>';
+  }
+
+  // Os botões de resposta. Com opt.canAnswer (o back com orq answer --json, item 082) ficam ativos
+  // para as ações que aceitam a resposta; sem ele, desabilitados com o selo.
+  const ANSWER_TIP = 'O app ainda não roda orq answer: espera o orq answer --json (item 082). Responda no terminal.';
+  function answerBtn(pe, choice, opt) {
+    const label = 'orq answer ' + choice;
+    if (!opt.canAnswer) return off(label, '', ANSWER_TIP);
+    if (!C.canAnswer(pe.action, choice)) return '<button class="btn sm" disabled title="' + esc(pe.id) + ' não aceita ' + choice + '">' + label + '</button>';
+    return '<button class="btn sm" data-act="answer" data-v="' + esc(pe.id + '|' + choice) + '">' + label + '</button>';
   }
 
   function renderInbox(doc, opt) {
@@ -129,14 +143,15 @@
     const items = mine.filter(e => e.item != null && !merges.includes(e) && !held.includes(e));
     const projs = mine.filter(e => e.item == null && !merges.includes(e) && !held.includes(e));
     const count = typeof doc.count === 'number' ? doc.count : mine.length;
-    const sec = (title, list, empty) => '<h2>' + esc(title) + ' (' + list.length + ')</h2>' + (list.map(pendingCard).join('') || '<p class="muted">' + esc(empty) + '</p>');
+    const card = e => pendingCard(e, opt);
+    const sec = (title, list, empty) => '<h2>' + esc(title) + ' (' + list.length + ')</h2>' + (list.map(card).join('') || '<p class="muted">' + esc(empty) + '</p>');
     return '<div class="row"><h1 class="grow">Precisa de você' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq pending --json') + '</div>' +
       '<p class="lead">Só o que espera uma pessoa, com o motivo, o próximo passo, o comando e as evidências. O orq nunca mescla; o app só lê.</p>' +
       '<div class="row" style="margin-bottom:8px"><span class="badge ' + (count ? 'crit' : 'good') + '" data-count="' + esc(count) + '">' + esc(count) + ' esperando</span>' +
       (typeof doc.held === 'number' ? '<span class="badge">' + esc(doc.held) + ' segurada(s)</span>' : '') + '</div>' +
       sec('Seu merge', merges, 'Nenhum PR esperando o seu merge.') +
       sec('Itens parados', items, 'Nenhum item parado esperando você.') +
-      (held.length ? '<details class="card" open><summary><b>Seguradas por resposta (' + held.length + ')</b></summary>' + held.map(pendingCard).join('') + '</details>' : '') +
+      (held.length ? '<details class="card" open><summary><b>Seguradas por resposta (' + held.length + ')</b></summary>' + held.map(card).join('') + '</details>' : '') +
       sec('Projetos', projs, 'Nenhum projeto com main atrás ou ilegível.');
   }
 
@@ -248,7 +263,7 @@
           return '<div class="ri" style="cursor:default" data-entry="' + esc(e.project + '/' + e.item) + '"><span class="muted small">' + (n + 1) + '</span><span class="mono small" style="white-space:nowrap">' + esc(e.project) + ' ' + esc(e.item) + '</span>' +
             '<span class="t small muted">' + esc(i.areas || '') + '</span><span class="badge ' + st + '" title="' + esc(e.text) + '">' + esc(entryTitle(e)) + '</span>' +
             (card.complete === true ? '<span class="badge">ficha ok · ' + esc(card.criteria) + ' critérios</span>' : card.complete === false ? '<span class="badge warn" title="' + esc(card.text) + '">ficha: ' + esc(arr(card.gaps).join(', ')) + '</span>' : '') + '</div>';
-        }).join('') + '</section>';
+        }).join('') + (l.length ? '' : '<p class="muted small" style="margin:8px 0 0">Nenhum item.</p>') + '</section>';
     };
     return '<div class="row"><h1 class="grow">Roadmap' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq status --json: entries[].list') + '</div>' +
       '<p class="lead">As três listas do queue.toml, que você edita à mão: o orq nunca escreve esse arquivo. O orq queue puxa só de Now, de cima para baixo.</p>' +
@@ -337,6 +352,45 @@
       }).join('');
   }
 
-  const api = { renderRoadmap, renderRunners, renderGargalos, renderProjetos, median, esc, fmtMs, usd, renderBoard, renderInbox, renderUso, renderOutcomeError, pendingCard, usage, seal, off };
+  // ---------- Agentes e modelos: quem fez cada fase, do orq report (agent, model, effort por tentativa) ----------
+  function agentsData(reports) {
+    const rows = {}, lastByPhase = {};
+    reports.forEach(({ project, doc }) => arr(obj(doc).items).map(obj).forEach(i => arr(i.attempts).map(obj).forEach(a => {
+      const phase = a.phase || '?';
+      const key = phase + '|' + (a.agent || '?') + '|' + (a.model || '') + '|' + (a.effort || '');
+      const r = rows[key] = rows[key] || { phase, agent: a.agent || '?', model: a.model || null, effort: a.effort || null, n: 0, closed: 0, ok: 0, ms: [], known: 0, cost: 0, last: null };
+      r.n++;
+      if (a.result != null) { r.closed++; if (a.result === 'ok') r.ok++; if (typeof a.wall_ms === 'number') r.ms.push(a.wall_ms); }
+      if (typeof a.cost_usd === 'number') { r.known++; r.cost += a.cost_usd; }
+      if (a.started && (!r.last || a.started > r.last)) r.last = a.started;
+      const cur = lastByPhase[phase];
+      if (a.started && (!cur || a.started > cur.started)) lastByPhase[phase] = { started: a.started, agent: a.agent, model: a.model, effort: a.effort, project, item: i.item };
+    })));
+    return { rows: Object.values(rows), lastByPhase };
+  }
+  const PHASE_ORDER = ['red', 'green', 'fix', 'draft'];
+  const phaseRank = p => { const i = PHASE_ORDER.indexOf(p); return i < 0 ? PHASE_ORDER.length : i; };
+
+  function renderAgentes(reports, opt) {
+    const scope = (opt || {}).project || 'all';
+    let h = '<div class="row"><h1 class="grow">Agentes e modelos' + (scope === 'all' ? '' : ' · ' + esc(scope)) + '</h1>' + srcb('orq report: attempts[].agent, model, effort') + '</div>' +
+      '<p class="lead">Quem fez cada fase, lido das tentativas do journal. Os papéis em si ficam no <span class="mono">[roles]</span> do <span class="mono">.shipcraft.toml</span> de cada projeto, que você edita à mão.</p>';
+    if (reports == null) return h + '<p class="small">' + LOADING + '</p>';
+    const d = agentsData(reports.filter(r => inScope(scope, r.project)));
+    if (!d.rows.length) return h + '<p class="muted">Nenhuma tentativa no journal ainda.</p>';
+    const phases = Object.keys(d.lastByPhase).sort((a, b) => phaseRank(a) - phaseRank(b) || a.localeCompare(b));
+    h += '<h2>Último por fase</h2><div class="grid g4">' + phases.map(p => {
+      const l = d.lastByPhase[p];
+      return '<div class="card tile" data-last-phase="' + esc(p) + '"><div class="l">' + esc(p) + '</div><div class="v" style="font-size:18px">' + esc(l.agent || '?') + '</div><div class="d mono">' + esc(l.model || 'modelo padrão') + (l.effort ? ' · effort ' + esc(l.effort) : '') + '</div><div class="d">' + esc(l.project + ' ' + l.item) + ' · ' + esc(hhmm(l.started)) + '</div></div>';
+    }).join('') + '</div>';
+    const rows = d.rows.sort((a, b) => phaseRank(a.phase) - phaseRank(b.phase) || b.n - a.n);
+    h += '<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Por fase, agente e modelo</h2><table class="small"><tr><th>Fase</th><th>Agente</th><th>Modelo</th><th>Effort</th><th class="num">Tentativas</th><th class="num">ok</th><th class="num">Tempo mediano</th><th class="num">Custo</th><th>Última</th></tr>' +
+      rows.map(r => '<tr data-agent-row="' + esc(r.phase + '|' + r.agent + '|' + (r.model || '')) + '"><td>' + esc(r.phase) + '</td><td>' + esc(r.agent) + '</td><td class="mono">' + esc(r.model || 'padrão') + '</td><td>' + esc(r.effort || '—') + '</td><td class="num">' + r.n + '</td><td class="num">' + (r.closed ? pct(r.ok / r.closed) : 'sem dado') + '</td><td class="num">' + fmtMs(median(r.ms)) + '</td><td class="num">' + (r.known ? usd(r.cost) + ' para ' + r.known + ' de ' + r.n : 'custo desconhecido') + '</td><td>' + esc(r.last ? r.last.slice(0, 10) : '—') + '</td></tr>').join('') + '</table>' +
+      '<p class="small muted">"ok" conta só as tentativas encerradas. O codex não informa custo.</p></div>' +
+      '<div class="row" style="margin-top:12px">' + off('Trocar o agente de uma fase', '', 'Os papéis ficam no [roles] do .shipcraft.toml; o app não escreve esse arquivo.') + '</div>';
+    return h;
+  }
+
+  const api = { renderAgentes, agentsData, renderRoadmap, renderRunners, renderGargalos, renderProjetos, median, esc, fmtMs, usd, renderBoard, renderInbox, renderUso, renderOutcomeError, pendingCard, usage, seal, off };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Views = api;
 })(this);
