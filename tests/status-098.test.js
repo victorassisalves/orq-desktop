@@ -135,3 +135,17 @@ test('the roadmap card shows the title and the step badge too', () => {
   assert.match(c, /data-phase="merge_wait"[^>]*>Esperando merge</);
   assert.equal(entry(s, '070').state, 'running');
 });
+
+test('a held item lock with a step and no queue entry: every screen draws, no card on the board, the item on Projects', () => {
+  const s = clone(KEYS);
+  const p = s.projects[0];
+  p.items.push({ ...clone(item(s, '070')), id: '099', title: 'a bare item', step: 'pr', item_lock: { ...item(s, '070').item_lock, held: true } });
+  assert.equal(docProblem('status', s), null);
+  for (const i of [PT, EN])
+    for (const [name, screen] of Object.entries(SCREENS)) {
+      const h = str(/** @type {any} */ (screen).render(ctx({ status: s, i })));
+      // A screen that throws fails here: drawing is the check.
+      if (name === 'board' || name === 'roadmap') assert.ok(!h.includes('data-entry="orq/099"'), name + ': no entry, no card');
+    }
+  assert.match(str(SCREENS.projetos.render(ctx({ status: s, i: PT }))), /099/);
+});
