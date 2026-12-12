@@ -27,6 +27,10 @@ pub struct AppState {
     last_pending: Mutex<Option<PendingSnapshot>>,
     /// The last context built, with the config file's modification time it was built for.
     ctx: Mutex<Option<(Option<SystemTime>, Arc<Ctx>)>>,
+    /// Which pending entries get a notice (notices.rs), for every good pending read.
+    pub notices: Mutex<crate::notices::Notices>,
+    /// Notices decided by a read and not shown yet: lib.rs takes and shows them.
+    pub outbox: Mutex<Vec<crate::notices::Notice>>,
 }
 
 impl AppState {
@@ -114,6 +118,8 @@ pub type Runner<'a> = &'a dyn Fn(&Launcher, Sub, &[String], &OsStr, Duration) ->
 /// One read: checks the request, takes the slot, runs orq, and remembers the projects of a good
 /// `orq status`.
 pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner) -> Outcome {
+    // The queue as the page names it: the notices' key.
+    let queue = path.to_string();
     let Some(sub) = Sub::parse(sub) else {
         return Outcome::InvalidRequest {
             detail: format!("subcommand not on the list: {sub}"),
@@ -146,10 +152,25 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
         Ok(a) => a,
         Err(detail) => return Outcome::InvalidRequest { detail },
     };
+    if matches!(sub, Sub::Status | Sub::Pending) {
+        if let Ok(mut n) = state.notices.lock() {
+            n.asked(&queue);
+        }
+    }
     let Some(_slot) = Slot::take(&state.busy) else {
         return Outcome::Busy;
     };
     let out = runner(&launcher, sub, &argv, &ctx.child_path, sub.deadline());
+    if sub == Sub::Pending {
+        if let Ok(mut n) = state.notices.lock() {
+            if let Outcome::Ok { doc, .. } = &out {
+                let said = n.see(&queue, doc);
+                if let Ok(mut o) = state.outbox.lock() {
+                    o.extend(said);
+                }
+            }
+        }
+    }
     if let (Sub::Pending, Outcome::Ok { doc, .. }) = (sub, &out) {
         // Bound to the queue file orq printed (`file`, canonical), which the answer runs on.
         // A good read that cannot be bound (no `file`, a path that cannot be normalized)
@@ -334,6 +355,21 @@ fn is_orq_time(t: &str) -> bool {
         })
 }
 
+/// Every reason an uncertain answer can carry: "mismatch", the kind of each outcome that is
+/// neither a success nor `wrote_nothing`, classify's own, and lib.rs's join failure. The front
+/// translates each one (fixtures/uncertain-reasons.json, written by a test, ties the lists).
+pub const UNCERTAIN_REASONS: &[&str] = &[
+    "mismatch",
+    "failed",
+    "timeout",
+    "wait_failed",
+    "bad_json",
+    "too_large",
+    "output_held",
+    "refused_without_document",
+    "join_failed",
+];
+
 /// Whether orq certainly wrote nothing: it refused with its document, it was never started,
 /// or the app stopped the call before it. Anything else that is not a checked success may have written.
 fn wrote_nothing(out: &Outcome) -> bool {
@@ -435,6 +471,8 @@ pub fn answer(
             put_back(snap);
             out
         }
+        // Already uncertain (classify's refused_without_document): its own reason reaches the front.
+        Outcome::Uncertain { .. } => out,
         other => Outcome::Uncertain {
             reason: other.kind().into(),
             detail: summary(&other),
@@ -1109,6 +1147,95 @@ mod tests {
             &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
         );
         assert_eq!(not_offered_reason(&o).as_deref(), Some("no_pending"));
+    }
+
+    /// classify's own uncertain reason passes through answer() as it is, not wrapped again.
+    #[test]
+    fn an_exit_without_a_document_reaches_the_front_as_refused_without_document() {
+        let (state, c) = (AppState::default(), ctx());
+        let q = abs("/fixture/queues/q.toml");
+        read_pending(&state, &c, &q, pending_fixture());
+        let o = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, s: Sub, _: &[String], _: &OsStr, _: Duration| {
+                orq::classify(s, Some(1), b"", b"orq refused: x\nWhy: y\nNext: z\n", 1)
+            },
+        );
+        match o {
+            Outcome::Uncertain { reason, .. } => assert_eq!(reason, "refused_without_document"),
+            o => panic!("{o:?}"),
+        }
+    }
+
+    /// The reasons the front must translate: every outcome kind that is neither a success nor
+    /// wrote_nothing is in UNCERTAIN_REASONS, and the list is written to
+    /// fixtures/uncertain-reasons.json (ORQ_DESKTOP_WRITE_FIXTURES=1), which the front checks.
+    #[test]
+    fn every_uncertain_reason_is_listed_for_the_front() {
+        let spent = [
+            Outcome::Failed {
+                exit: Some(3),
+                stderr: String::new(),
+            },
+            Outcome::Timeout { after_ms: 1 },
+            Outcome::WaitFailed { detail: "d".into() },
+            Outcome::BadJson { detail: "d".into() },
+            Outcome::TooLarge { limit_bytes: 1 },
+            Outcome::OutputHeld {
+                exit: Some(0),
+                stuck: vec!["stdout"],
+                after_ms: 1,
+            },
+        ];
+        for o in &spent {
+            assert!(!wrote_nothing(o));
+            assert!(UNCERTAIN_REASONS.contains(&o.kind()), "{}", o.kind());
+        }
+        let got = serde_json::to_string_pretty(UNCERTAIN_REASONS).unwrap() + "\n";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/uncertain-reasons.json");
+        if std::env::var_os("ORQ_DESKTOP_WRITE_FIXTURES").is_some() {
+            std::fs::write(&path, &got).unwrap();
+        }
+        assert_eq!(
+            got,
+            std::fs::read_to_string(&path).unwrap_or_default(),
+            "run with ORQ_DESKTOP_WRITE_FIXTURES=1"
+        );
+    }
+
+    /// Every good pending read goes through the notices: the first only learns, a new entry
+    /// lands in the outbox in the page's words.
+    #[test]
+    fn a_good_pending_read_puts_the_notice_of_a_new_entry_in_the_outbox() {
+        use crate::notices::{NoticeConfig, NoticeText};
+        let (state, c) = (AppState::default(), ctx());
+        state.notices.lock().unwrap().configure(NoticeConfig {
+            on: true,
+            text: NoticeText {
+                title: "t".into(),
+                body: "{project} {item}: {reason}".into(),
+                ..Default::default()
+            },
+        });
+        let q = abs("/fixture/queues/q.toml");
+        read_pending(&state, &c, &q, pending_fixture());
+        assert!(
+            state.outbox.lock().unwrap().is_empty(),
+            "the first read only learns"
+        );
+        let mut more = pending_fixture();
+        let mut e = more["entries"][0].clone();
+        e["id"] = json!("p1/902/refused/red-1");
+        e["item"] = json!("902");
+        more["entries"].as_array_mut().unwrap().push(e);
+        read_pending(&state, &c, &q, more);
+        let out = std::mem::take(&mut *state.outbox.lock().unwrap());
+        assert_eq!(out.len(), 1);
+        assert!(out[0].body.starts_with("p1 902: "), "{}", out[0].body);
     }
 
     #[test]

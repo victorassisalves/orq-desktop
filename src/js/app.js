@@ -5,11 +5,10 @@
 // changes nothing touches no DOM; one that changes a part replaces only that part. main.js
 // builds the app over the real window; tests build it over their own.
 import { html, raw, str } from './html.js';
-import { arr, obj, offeredAnswers } from './contract.js';
+import { arr, obj, offeredAnswers, CODES } from './contract.js';
 import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
-import { createNotices } from './notices.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
 import * as roadmap from './screens/roadmap.js';
@@ -87,12 +86,11 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
 // eslint-disable-next-line orq/no-prose -- a key name (KeyboardEvent.key), never shown
 const ESCAPE = 'Escape';
 const LOG_AGAIN_MS = 10 * 60_000;
-/** How many times a "busy" answer is tried again (a read holds the one call slot). */
 /** How long an answer waits for the call slot while reads hold it: the longest read (report,
  * 90 s) and a margin. Spent in answerBusyMs steps, "Answering…" meanwhile. */
 const ANSWER_BUSY_BUDGET_MS = 100_000;
-/** Most notices at once; more new entries than this get one summary notice. */
-const NOTICE_MAX = 3;
+/** Who signs the app's own refusals (commands.rs APP). */
+const APP_BY = 'orq-desktop';
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 /** A value for a CSS attribute selector in double quotes. */
 const cssEsc = (/** @type {string} */ s) => s.replace(/["\\]/g, '\\$&');
@@ -123,8 +121,6 @@ export function createApp(env) {
     /** @type {import('./ui.js').AnswerState['last']} */ lastAnswer: null,
     /** Each answer's number: a result for an older one is dropped. */
     answerSeq: 0,
-    /** The system's notice permission as the app learned it: unknown until there is a notice. */
-    /** @type {'unknown' | 'granted' | 'denied'} */ noticePerm: 'unknown',
     /** After an answer that may have reached orq: off until a good pending read of that queue. */
     /** @type {{ queue: string, pending: unknown } | null} */ answerLock: null,
   };
@@ -134,10 +130,6 @@ export function createApp(env) {
   /** Answers: the wait before trying a busy call again, and before the one retry of answers_unusable. */
   const answerBusyMs = env.answerBusyMs ?? 300;
   const answerBusyTries = Math.max(1, Math.ceil((env.answerBusyBudgetMs ?? ANSWER_BUSY_BUDGET_MS) / answerBusyMs));
-  const notices = createNotices();
-  /** The pending document last given to notices.js. */
-  /** @type {unknown} */
-  let lastNoticed = null;
   const unusableWaitMs = env.unusableWaitMs ?? 1500;
   /** Catalog keys that are missing go to the log (through `log`, declared below, called later). */
   const i18nOpts = { onMissing: (/** @type {string} */ text) => log('warn', text) };
@@ -170,10 +162,7 @@ export function createApp(env) {
       if (out && (out.kind === 'not_found' || out.kind === 'spawn_failed')) await refreshInfo();
       return out;
     },
-    onChange: () => {
-      render();
-      noticeNew();
-    },
+    onChange: () => render(),
     onBadDoc: (sub, path, problem) => log('warn', 'orq ' + sub + ' ' + path + ' answered ok, but the app refuses the document: ' + problem),
     pollMs: env.pollMs,
     reportMs: env.reportMs,
@@ -246,7 +235,9 @@ export function createApp(env) {
       return;
     }
     UI.ask = null;
-    const ran = !(out && (out.kind === 'busy' || out.kind === 'invalid_request' || out.kind === 'not_found' || out.kind === 'spawn_failed'));
+    // The app's own refusals (by orq-desktop) never ran orq either: no lock after them.
+    const byApp = !!(out && out.kind === 'refused' && out.refusal && out.refusal.by === APP_BY);
+    const ran = !(out && (out.kind === 'busy' || out.kind === 'invalid_request' || out.kind === 'not_found' || out.kind === 'spawn_failed' || byApp));
     // After an answer that may have reached orq, the buttons wait for a good pending read.
     if (ran) UI.answerLock = { queue: req.queue, pending: sched.state.pending };
     if (out && out.kind === 'ok') {
@@ -345,42 +336,22 @@ export function createApp(env) {
   }
 
   /**
-   * Notices of new pending entries (notices.js decides which). After each good pending read of
-   * the current queue; with notices off, the ids are still learned, so turning them on does
-   * not bring a burst. The system permission is checked, and asked for, the first time there
-   * is something to say; a refusal is shown beside the language and never asked again while
-   * the app runs. At most NOTICE_MAX notices at once; the rest in one more.
+   * Notices of new pending entries are decided and sent by the backend (src-tauri notices.rs),
+   * which keeps reading pending while this page sleeps (a hidden WebView holds its timers).
+   * The page only says whether they are on, and their words in the person's language, from
+   * this catalog: at start, on the switch and on a language change.
    */
-  function noticeNew() {
-    const doc = sched.state.pending;
-    if (!doc || doc === lastNoticed) return;
-    lastNoticed = doc;
-    const fresh = notices.see(sched.state.queue, doc);
-    if (!fresh.length || !noticesOn() || UI.noticePerm === 'denied' || !env.invoke) return;
-    sendNotices(fresh).catch((e) => log('warn', 'notice failed: ' + String(e)));
-  }
-
-  /** @param {Record<string, any>[]} fresh */
-  async function sendNotices(fresh) {
-    const invoke = /** @type {NonNullable<typeof env.invoke>} */ (env.invoke);
-    if (UI.noticePerm !== 'granted') {
-      const granted = await invoke('plugin:notification|is_permission_granted');
-      const state = granted === true ? 'granted' : granted === false ? 'denied' : await invoke('plugin:notification|request_permission');
-      UI.noticePerm = state === 'granted' ? 'granted' : 'denied';
-      renderTop();
-      if (UI.noticePerm !== 'granted') return;
-    }
-    const title = i.t('notice.title');
-    for (const e of fresh.slice(0, NOTICE_MAX)) {
-      const reason = i.label('reason', e.reason);
-      const body =
-        e.item == null
-          ? i.t('notice.body_project', { project: String(e.project), reason })
-          : i.t('notice.body', { project: String(e.project), item: String(e.item), reason });
-      await invoke('plugin:notification|notify', { options: { title, body } });
-    }
-    if (fresh.length > NOTICE_MAX)
-      await invoke('plugin:notification|notify', { options: { title, body: i.t('notice.more', { n: fresh.length - NOTICE_MAX }) } });
+  function sendNoticeConfig() {
+    if (!env.invoke) return;
+    const text = {
+      title: i.t('notice.title'),
+      body: i.t('notice.body'),
+      body_project: i.t('notice.body_project'),
+      more_one: i.t('notice.more_one'),
+      more_other: i.t('notice.more_other'),
+      reasons: Object.fromEntries(CODES.reason.map((c) => [c, i.label('reason', c)])),
+    };
+    env.invoke('notices_config', { config: { on: noticesOn(), text } }).catch((e) => log('warn', 'notices_config failed: ' + String(e)));
   }
 
   const noticesOn = () => env.storage.get('notices') !== 'off';
@@ -401,6 +372,7 @@ export function createApp(env) {
       ask: UI.ask,
       last: UI.lastAnswer && { ...UI.lastAnswer, reread: rereadOf(UI.lastAnswer) },
       locked: answersLocked(),
+      session: !!(UI.info && UI.info.in_agent_session),
     };
     return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer };
   }
@@ -474,7 +446,8 @@ export function createApp(env) {
           <select id="lang" class="small" aria-label="${i.t('top.language')}">
             ${LOCALES.map((l) => html`<option value="${l}">${i.t('lang.' + l)}</option>`)}
           </select>
-          <button class="btn sm" id="noticebtn" data-act="notices" title="${i.t('notice.toggle_tip')}"></button
+          <button class="btn sm toggle" id="noticebtn" data-act="notices" title="${i.t('notice.toggle_tip')}" aria-describedby="noticestate">
+            ${i.t('notice.label')}</button
           ><span class="small muted" id="noticestate"></span> <span class="small muted" id="readstate"></span
           ><button class="btn icon" id="reloadbtn" data-act="reload" title="${i.t('top.reload')}" aria-label="${i.t('top.reload')}">${ico('reload')}</button>`,
       );
@@ -487,9 +460,9 @@ export function createApp(env) {
     $('readstate').textContent = s.busy ? i.t('top.reading') : i.t('top.read_at', { at: s.at.status ? i.timeSec(s.at.status) : i.t('top.never') });
     /** @type {HTMLButtonElement} */ ($('reloadbtn')).disabled = s.busy;
     const nb = $('noticebtn');
-    nb.textContent = i.t(noticesOn() ? 'notice.on' : 'notice.off');
+    // One fixed label; the state is aria-pressed (and its look), never said twice.
     nb.setAttribute('aria-pressed', noticesOn() ? 'true' : 'false');
-    $('noticestate').textContent = noticesOn() && UI.noticePerm === 'denied' ? i.t('notice.denied') : '';
+    $('noticestate').textContent = noticesOn() ? i.t('notice.system_decides') : '';
   }
 
   function setupProblem() {
@@ -607,6 +580,7 @@ export function createApp(env) {
     }
     // The top bar was rebuilt: the selector the person used keeps the focus.
     $('lang').focus();
+    sendNoticeConfig();
   }
   /** Opens a queue: it becomes the active one, the draft ends, and everything is read again. */
   function openQueue(/** @type {string} */ q) {
@@ -652,6 +626,7 @@ export function createApp(env) {
       render();
     } else if (b.dataset.act === 'notices') {
       env.storage.set('notices', noticesOn() ? 'off' : 'on');
+      sendNoticeConfig();
       renderTop();
     } else if (b.dataset.act === 'copy') {
       (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error(i.t('toast.no_clipboard')))).then(
@@ -728,6 +703,7 @@ export function createApp(env) {
   /** Reads app_info, picks the queue (saved, else the config's, else none) and reads it. */
   async function start() {
     document.documentElement.lang = i.locale;
+    sendNoticeConfig();
     await refreshInfo();
     const queue = env.storage.get('queue') || (UI.info && UI.info.queue) || (env.invoke ? '' : '~/queues/queue.toml');
     if (queue) await sched.setQueue(queue);
@@ -745,6 +721,10 @@ export function createApp(env) {
     ui: UI,
     /** What the confirmation's Confirm button does (tests call it twice in one tick). */
     answer: sendAnswer,
+    /** A notice was clicked (the backend runs this in the page): "Needs you", at once. */
+    noticeClicked() {
+      if (UI.view !== 'inbox') go('inbox');
+    },
     /** An uncaught error: a banner over the screen until a later clean cycle, and a log line. */
     fatal(/** @type {unknown} */ e) {
       UI.fatal = errText(e);

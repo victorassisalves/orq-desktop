@@ -14,6 +14,7 @@ import { arr, obj } from './contract.js';
  *   ask: { id: string, choice: string, phase: 'confirm' | 'busy' } | null,
  *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', reading: boolean, before: unknown, unusableTried: boolean } | null,
  *   locked?: boolean,
+ *   session?: boolean,
  * }} AnswerState
  */
 

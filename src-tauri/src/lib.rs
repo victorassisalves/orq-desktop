@@ -1,5 +1,7 @@
-//! The app's backend: four commands for the front, `app_info`, `orq_read`, `orq_answer` and
-//! `log_front`. `orq_read` runs only `orq status|pending|report <path> --json`; `orq_answer`,
+//! The app's backend: five commands for the front, `app_info`, `orq_read`, `orq_answer`,
+//! `log_front` and `notices_config` (the notices' on/off and words). Notices of new pending
+//! entries are decided and sent here (`notices`), with a reader of its own while the page
+//! sleeps. `orq_read` runs only `orq status|pending|report <path> --json`; `orq_answer`,
 //! the one write, runs `orq answer <queue> <id> retry|hold --json` for what the last good
 //! `orq pending` offers. One call at a time (see `commands`).
 
@@ -7,6 +9,7 @@ pub mod applog;
 pub mod commands;
 pub mod config;
 pub mod front_hash;
+pub mod notices;
 pub mod orq;
 pub mod platform;
 
@@ -75,10 +78,28 @@ struct AppInfo {
     /// A notice of a new pending entry was clicked since the last app_info: the front opens
     /// "Needs you". Read once (taken).
     notice_clicked: bool,
+    /// The app runs inside an agent session (`ORQ_SESSION` set, even empty): every answer
+    /// would be refused, so the front shows the answer buttons off, with the reason.
+    in_agent_session: bool,
 }
 
 /// Set when a notice is clicked (the plugin's on_action), taken by the next app_info.
 static NOTICE_CLICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the page runs when a notice is clicked: opens "Needs you" at once, also when the
+/// window already has the focus (no focus event then). The flag stays as the fallback for a
+/// page not loaded yet.
+const NOTICE_CLICK_JS: &str = "window.__orqNoticeClicked && window.__orqNoticeClicked()";
+
+/// A notice action: only a click on the notice itself ("tap") opens the app; any other action
+/// is ignored. Returns whether it was a click (and sets the flag).
+fn notice_action(action_id: &str, flag: &std::sync::atomic::AtomicBool) -> bool {
+    if action_id != "tap" {
+        return false;
+    }
+    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    true
+}
 
 #[tauri::command]
 fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> AppInfo {
@@ -99,6 +120,65 @@ fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> Ap
         platform: std::env::consts::OS,
         log_file: applog::file().map(|p| p.display().to_string()),
         notice_clicked: NOTICE_CLICKED.swap(false, std::sync::atomic::Ordering::SeqCst),
+        in_agent_session: c.session.is_some(),
+    }
+}
+
+/// The page's notice settings: on or off, and the words in the person's language.
+#[tauri::command]
+fn notices_config(state: tauri::State<'_, Arc<AppState>>, config: notices::NoticeConfig) {
+    if let Ok(mut n) = state.notices.lock() {
+        n.configure(config);
+    }
+}
+
+/// Shows the notices the last reads decided (commands::handle puts them in the outbox).
+fn send_notices(app: &tauri::AppHandle, state: &AppState) {
+    let out: Vec<notices::Notice> = match state.outbox.lock() {
+        Ok(mut o) => std::mem::take(&mut *o),
+        Err(_) => return,
+    };
+    for n in out {
+        if let Err(e) = app
+            .notification()
+            .builder()
+            .title(&n.title)
+            .body(&n.body)
+            .show()
+        {
+            applog::line(&format!(
+                "notice failed: {}",
+                commands::clean(&e.to_string(), 400)
+            ));
+        }
+    }
+}
+
+/// Reads pending itself while the page is asleep (a hidden WebView holds its timers), so a
+/// new pending entry still gets its notice: only with notices on and a queue known, and only
+/// when no pending read ran for notices::IDLE.
+fn idle_reader(app: tauri::AppHandle) {
+    loop {
+        std::thread::sleep(notices::POLL);
+        let state = Arc::clone(app.state::<Arc<AppState>>().inner());
+        let queue = state
+            .notices
+            .lock()
+            .ok()
+            .and_then(|n| n.idle_queue(std::time::Instant::now()));
+        let Some(queue) = queue else { continue };
+        let c = ctx(&app, &state);
+        let started = std::time::Instant::now();
+        let out = commands::handle(&state, &c, "pending", &queue, &|l, s, a, p, d| {
+            orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
+        });
+        commands::log_call(
+            "pending (idle)",
+            &queue,
+            &out,
+            started.elapsed().as_millis(),
+        );
+        send_notices(&app, &state);
     }
 }
 
@@ -123,6 +203,15 @@ async fn orq_read(
         detail: err.to_string(),
     });
     commands::log_call(&sub, &path, &out, started.elapsed().as_millis());
+    let state = app.state::<Arc<AppState>>();
+    if sub == "pending" {
+        // The page is awake: the idle reader waits. Its own reads do not count, so it keeps
+        // the page's 15 s pace while the page sleeps.
+        if let Ok(mut n) = state.notices.lock() {
+            n.read_at(std::time::Instant::now());
+        }
+    }
+    send_notices(&app, &state);
     Ok(out)
 }
 
@@ -175,14 +264,19 @@ pub fn run() {
             // A click on a notice brings the window to the front; the front reads app_info
             // when the window gets the focus and opens "Needs you".
             let handle = app.handle().clone();
-            let _ = app.notification().on_action(move |_| {
-                NOTICE_CLICKED.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = app.notification().on_action(move |performed| {
+                if !notice_action(performed.action_id(), &NOTICE_CLICKED) {
+                    return;
+                }
                 if let Some(w) = handle.get_webview_window("main") {
                     let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
+                    let _ = w.eval(NOTICE_CLICK_JS);
                 }
             });
+            let idle = app.handle().clone();
+            std::thread::spawn(move || idle_reader(idle));
             if let Ok(dir) = app.path().app_log_dir() {
                 applog::init(&dir);
             }
@@ -190,7 +284,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, orq_read, orq_answer, log_front
+            app_info,
+            orq_read,
+            orq_answer,
+            log_front,
+            notices_config
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
@@ -201,6 +299,21 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::notice_action;
+
+    #[test]
+    fn only_a_click_on_the_notice_sets_the_flag_and_app_info_takes_it_once() {
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        assert!(!notice_action("snooze", &flag));
+        assert!(!flag.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(notice_action("tap", &flag));
+        assert!(
+            flag.swap(false, std::sync::atomic::Ordering::SeqCst),
+            "taken once"
+        );
+        assert!(!flag.swap(false, std::sync::atomic::Ordering::SeqCst));
+    }
+
     #[test]
     fn the_binary_embeds_the_current_front() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");

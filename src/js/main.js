@@ -37,10 +37,13 @@ theme();
 window.addEventListener('error', (ev) => app.fatal(ev.error instanceof Error ? ev.error : String(ev.message)));
 window.addEventListener('unhandledrejection', (ev) => app.fatal(ev.reason));
 // The window coming back reads again right away; the timer keeps reading while it is shown.
+// Hidden, the WebView holds its timers anyway: the backend reads pending for the notices.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) app.cycle();
 });
 window.addEventListener('focus', () => app.cycle());
+// A click on a notice: the backend brings the window up and runs this in the page.
+Object.defineProperty(window, '__orqNoticeClicked', { value: () => app.noticeClicked() });
 app.start();
 setInterval(() => {
   if (!document.hidden) app.cycle();

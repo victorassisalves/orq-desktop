@@ -1,0 +1,11 @@
+[
+  "mismatch",
+  "failed",
+  "timeout",
+  "wait_failed",
+  "bad_json",
+  "too_large",
+  "output_held",
+  "refused_without_document",
+  "join_failed"
+]

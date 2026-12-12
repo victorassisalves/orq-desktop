@@ -52,14 +52,14 @@ const refusal = (name) => {
  * the held one (as orq's does). `pendingFails` makes the next pending reads fail.
  * @param {(n: number, args: any) => any} onAnswer
  */
-function boot(onAnswer, { pending = BEFORE, lang = 'pt-BR', env = {} } = {}) {
+function boot(onAnswer, { pending = BEFORE, lang = 'pt-BR', env = {}, info = {} } = {}) {
   page();
   const calls = /** @type {[string, any, number][]} */ ([]);
   const fake = { pending: clone(pending), pendingFails: false, pendingBusy: false, answers: 0 };
   const app = createApp({
     invoke: async (cmd, args) => {
       calls.push([cmd, args, Date.now()]);
-      if (cmd === 'app_info') return INFO;
+      if (cmd === 'app_info') return { ...INFO, ...info };
       if (cmd === 'log_front') return null;
       if (cmd === 'orq_answer') {
         const out = await onAnswer(++fake.answers, args);
@@ -541,4 +541,31 @@ test("all the app's own refusal reasons, in both languages", async () => {
     await s.confirm('hold');
     assert.ok(s.view().includes(i.t('answer_reason.in_session')), i.locale + ' in_session');
   }
+});
+
+test('inside an agent session the answer buttons are off, with the reason, and nothing is sent', async () => {
+  const b = boot(ok, { info: { in_agent_session: true } });
+  await inbox(b);
+  assert.equal(b.$$('[data-act="answer"]').length, 0);
+  assert.ok(b.$('[data-in-session]'));
+  assert.ok(b.view().includes(PT.t('answer_reason.in_session')));
+  assert.equal(b.answers().length, 0);
+});
+
+test("after the app's own refusal (orq never ran) the buttons are not locked", async () => {
+  const b = boot(() => ({
+    kind: 'refused',
+    text: '',
+    refusal: { what: 'w', why: 'y', next: 'n', code: 'answer_not_offered', by: 'orq-desktop', args: { id: ID, choice: 'hold', reason: 'other_queue' } },
+  }));
+  await inbox(b);
+  b.fake.pendingFails = true;
+  await b.confirm('hold');
+  assert.equal(b.$('[data-locked]'), null);
+  assert.equal(b.$$('[data-act="answer"]').length, 2);
+});
+
+test('the front translates every uncertain reason the backend lists (fixtures/uncertain-reasons.json, written by Rust)', () => {
+  const fromRust = JSON.parse(readFileSync(new URL('../fixtures/uncertain-reasons.json', import.meta.url), 'utf8'));
+  for (const r of fromRust) assert.ok(UNCERTAIN_REASONS.includes(r), r);
 });

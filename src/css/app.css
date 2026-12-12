@@ -176,3 +176,10 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
   white-space: nowrap;
   border: 0;
 }
+
+/* A toggle (aria-pressed): its state is its look, the label stays the same. */
+.btn.toggle[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}

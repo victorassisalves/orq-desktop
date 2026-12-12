@@ -130,13 +130,13 @@ test('a partial report says which projects are still being read; a queue with no
   assert.doesNotMatch(c.view(), /data-loading|data-partial/);
 });
 
-test('the app only asks for app_info and orq_read when nothing fails; answers have no click', async () => {
+test('the app only asks for app_info, orq_read and notices_config when nothing fails; answers have no click', async () => {
   const b = boot(happy);
   await b.app.start();
   for (const v of Object.keys(SCREENS)) await b.app.go(v);
   b.click('#reloadbtn');
   await settle();
-  assert.deepEqual([...new Set(b.calls.map(([c]) => c))].sort(), ['app_info', 'orq_read']);
+  assert.deepEqual([...new Set(b.calls.map(([c]) => c))].sort(), ['app_info', 'notices_config', 'orq_read']);
   assert.ok(!b.view().includes('data-act="answer"'));
 });
 

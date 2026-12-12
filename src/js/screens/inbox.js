@@ -98,6 +98,12 @@ function answerControls(c, pe) {
   const offered = offeredAnswers(pe);
   if (offered === null)
     return html`<div class="row mt6">${off(i, 'inbox.answer_retry', 'inbox.answer_old_orq')}${off(i, 'inbox.answer_hold', 'inbox.answer_old_orq')}</div>`;
+  // Inside an agent session the backend refuses every answer: the buttons are off, with why.
+  if (st && st.session)
+    return offered.length
+      ? html`<div class="row mt6" data-answers data-in-session>${offered.map((ch) => off(i, answerLabel(ch), 'answer_reason.in_session'))}</div>
+          <p class="small muted mt4">${i.t('answer_reason.in_session')}</p>`
+      : '';
   const ask = st && st.ask && st.ask.id === id ? st.ask : null;
   const anyBusy = !!(st && st.ask && st.ask.phase === 'busy');
   const locked = !!(st && st.locked);
