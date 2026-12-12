@@ -6,14 +6,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CATALOGS } from '../src/js/catalog.js';
-import { pickLocale, LOCALES } from '../src/js/i18n.js';
+import { pickLocale, makeI18n, missing, LOCALES } from '../src/js/i18n.js';
 import { ESLint } from 'eslint';
 import { ACTIONS, COLUMNS, LISTS } from '../src/js/contract.js';
-import { setStaticsSink, str } from '../src/js/html.js';
+import { str } from '../src/js/html.js';
 import { outcomeCard, screenError } from '../src/js/screens/errors.js';
 import { ROOT, SCREENS, STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, PT, EN, ctx } from './helpers.js';
 
-const holes = (/** @type {string} */ s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+/** The placeholders of an entry; a plural entry's forms all count. */
+const holes = (/** @type {import('../src/js/i18n.js').Entry} */ e) =>
+  [...new Set((typeof e === 'string' ? [e] : Object.values(e)).flatMap((s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1])))].sort();
 
 test('both catalogs have the same keys and the same placeholders', () => {
   const pt = CATALOGS['pt-BR'],
@@ -112,30 +114,81 @@ test('the same screen reads differently in each language', () => {
   for (const [name, m] of Object.entries(SCREENS)) assert.notEqual(str(m.render(ctx({ i: PT }))), str(m.render(ctx({ i: EN }))), name);
 });
 
-test('no template carries interface text of its own (text nodes and static title/aria-label)', () => {
-  /** @type {Set<string>} */
-  const seen = new Set();
-  setStaticsSink((s) => seen.add(s.join('\uE000')));
+test('plural forms come from Intl.PluralRules and numbers in placeholders are formatted', () => {
+  assert.equal(PT.t('roadmap.n_items', { n: 1 }), '1 item');
+  assert.equal(PT.t('roadmap.n_items', { n: 2 }), '2 itens');
+  assert.equal(EN.t('roadmap.n_items', { n: 1 }), '1 item');
+  assert.equal(EN.t('roadmap.n_items', { n: 1234 }), '1,234 items');
+  assert.equal(PT.t('roadmap.n_items', { n: 1234 }), '1.234 itens');
+  // Identifiers stay as they are.
+  assert.equal(PT.t('proj.pid', { pid: 12345 }), ', pid 12345');
+  assert.equal(PT.t('inbox.pr', { pr: 1234 }), 'PR #1234');
+});
+
+test('a key missing from a catalog falls back to the other one and is recorded', async () => {
+  const { missing } = await import('../src/js/i18n.js');
+  const CAT = CATALOGS.en;
+  const saved = CAT['board.title'];
+  const warn = console.warn;
+  console.warn = () => {};
   try {
-    for (const i of [PT, EN])
-      for (const status of [STATUS, STATUS_LOJA])
-        for (const pending of [PENDING, PENDING_EMPTY])
-          for (const reports of [null, undefined])
-            for (const m of Object.values(SCREENS)) str(m.render(ctx({ i, status, pending, ...(reports === null ? { reports } : {}) })));
-    for (const kind of ['refused', 'failed', 'timeout', 'too_large', 'bad_json'])
-      str(outcomeCard(PT, 'x', { kind, exit: 1, refusal: { what: 'a', why: 'b', next: 'c' } }));
-    str(screenError(PT, new Error('x')));
+    delete CAT['board.title'];
+    const en = (await import('../src/js/i18n.js')).makeI18n('en');
+    assert.equal(en.t('board.title'), CATALOGS['pt-BR']['board.title']);
+    assert.ok(missing.has('en:board.title'));
   } finally {
-    setStaticsSink(null);
+    CAT['board.title'] = saved;
+    missing.delete('en:board.title');
+    console.warn = warn;
   }
-  assert.ok(seen.size > 50);
-  const bad = [];
-  for (const t of seen) {
-    const text = t.replace(/<[^>]*>/g, ' ').replace(/\uE000/g, ' ');
-    if (/\p{L}/u.test(text)) bad.push('text: ' + JSON.stringify(text.trim().slice(0, 80)));
-    for (const m of t.matchAll(/(?:title|aria-label|placeholder|alt)="([^"\uE000]*)"/g)) if (/\p{L}/u.test(m[1])) bad.push('attribute: ' + m[0]);
+});
+
+test('no screen asks for a key the catalogs lack (every screen, both languages, every fixture)', () => {
+  missing.clear();
+  for (const i of [PT, EN])
+    for (const status of [STATUS, STATUS_LOJA])
+      for (const pending of [PENDING, PENDING_EMPTY])
+        for (const reports of [null, undefined])
+          for (const m of Object.values(SCREENS)) str(m.render(ctx({ i, status, pending, ...(reports === null ? { reports } : {}) })));
+  for (const kind of ['refused', 'failed', 'timeout', 'too_large', 'bad_json', 'busy', 'usage'])
+    str(outcomeCard(PT, 'x', { kind, exit: 1, refusal: { what: 'a', why: 'b', next: 'c' } }));
+  str(screenError(PT, new Error('x')));
+  assert.deepEqual([...missing], []);
+});
+
+test('a time from another day shows its date; today shows only the time', () => {
+  const noon = Date.parse('2026-12-12T12:00:00');
+  const i = makeI18n('pt-BR', { now: () => noon });
+  assert.equal(i.time('2026-12-12T09:05:00'), '09:05');
+  assert.match(i.time('2026-12-10T09:05:00'), /^10\/12,? 09:05$/);
+});
+
+test('the lint refuses fixed text in its known forms', async () => {
+  const eslint = new ESLint({ cwd: ROOT });
+  const bad = {
+    'text node': "import { html } from '../html.js'; export const x = () => html`<p>Sem dados</p>`;",
+    'single word': "import { html } from '../html.js'; export const x = () => html`<b>Total</b>`;",
+    'static title': 'import { html } from \'../html.js\'; export const x = () => html`<p title="Olá">${1}</p>`;',
+    'partly interpolated attribute': 'import { html } from \'../html.js\'; export const x = (n) => html`<p title="${n} itens"></p>`;',
+    'template without tag': 'export const x = (n) => `${n} itens parados`;',
+    'capitalized literal': "export const x = 'Nenhum';",
+    'accented literal': "export const x = 'ação';",
+    'two words': "export const x = 'no data';",
+  };
+  for (const [name, code] of Object.entries(bad)) {
+    const [r] = await eslint.lintText(code, { filePath: path.join(ROOT, 'src/js/screens/probe.js') });
+    assert.ok(
+      r.messages.some((m) => m.ruleId === 'orq/no-prose'),
+      name + ': ' + JSON.stringify(r.messages),
+    );
   }
-  assert.deepEqual(bad, []);
+  const fine =
+    "import { html } from '../html.js'; export const x = (i, c) => html`<p class=\"small\" data-k=\"${c}\">${i.t('board.title')}</p>`; export const y = 'read_status';";
+  const [r] = await eslint.lintText(fine, { filePath: path.join(ROOT, 'src/js/screens/probe.js') });
+  assert.deepEqual(
+    r.messages.filter((m) => m.ruleId === 'orq/no-prose'),
+    [],
+  );
 });
 
 test('the lint that refuses fixed text passes over the front (it reads every template, taken or not)', async () => {

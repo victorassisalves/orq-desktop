@@ -38,11 +38,21 @@ test('a field with the wrong type is a bad document, not an empty screen', () =>
     ['status', (d) => (d.limits = []), /limits is not an object/],
     ['status', (d) => (d.projects[0].name = null), /projects\[0\]\.name/],
     ['status', (d) => (d.projects[0].items = 'x'), /projects\[0\]\.items is not an array/],
-    ['pending', (d) => (d.count = '2'), /count is not a number/],
+    ['pending', (d) => (d.count = '2'), /count has the wrong type/],
     ['pending', (d) => (d.entries[0].action = ['merge']), /entries\[0\]\.action/],
     ['report', (d) => (d.items = 'x'), /items is not an array/],
     ['report', (d) => (d.items[0].attempts[0].cost_usd = '1.2'), /attempts\[0\]\.cost_usd/],
     ['report', (d) => (d.items[0].attempts[0].wall_ms = Infinity), /wall_ms/],
+    ['status', (d) => (d.entries[0].answer = { choice: 'retry' }), /entries\[0\]\.answer has the wrong type/],
+    ['status', (d) => (d.projects[0].card_gate = 'yes'), /projects\[0\]\.card_gate has the wrong type/],
+    ['status', (d) => (d.limits.wip.used = '2'), /limits\.wip\.used/],
+    ['status', (d) => (d.slots.sessions[0].state = 1), /slots\.sessions\[0\]\.state/],
+    ['status', (d) => (d.projects[0].items[0].card.gaps = 'x'), /card\.gaps is not an array/],
+    ['pending', (d) => (d.entries[0].pr = { number: '80' }), /entries\[0\]\.pr\.number/],
+    ['pending', (d) => (d.entries[0].command = 'orq run'), /entries\[0\]\.command is not an object/],
+    ['report', (d) => (d.items[0].total.results.ok = '3'), /total\.results\.ok/],
+    ['report', (d) => (d.shipcraft.items.find((x) => x.prs.length).prs[0].first_round_approved = 'no'), /first_round_approved/],
+    ['report', (d) => (d.outside_waits.items[0].waits = {}), /waits is not an array/],
   ];
   const base = { status: STATUS_LOJA, pending: PENDING, report: REPORT };
   for (const [kind, mutate, want] of cases) {

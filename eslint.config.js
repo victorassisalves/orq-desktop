@@ -1,32 +1,42 @@
-// ESLint for the front and the tests. The custom rule below backs ADR-008: a screen never
-// carries interface text; it comes from the catalog. Template static parts are checked by
-// tests/i18n.test.js (they are not plain literals), this rule catches string literals that
-// look like prose in screen code.
+// ESLint for the front and the tests. The custom rule below backs ADR-008: interface text
+// comes from the catalog (src/js/catalog.js), never from code.
+//
+// In every front module it reads each html`...` template: no letters in the text between tags,
+// nor in a title/aria-label/placeholder/alt value, even one partly interpolated
+// (title="${x} words"). In screens, ui.js and app.js it also refuses string literals and
+// untagged template literals that read like interface text: two words, one capitalized word,
+// or any accented letter. Codes (merge, read_status), CSS classes and orq commands are
+// lower-case ASCII words and pass. tests/i18n.test.js holds the cases it must refuse.
 import js from '@eslint/js';
 import globals from 'globals';
 
-/** Flags a string literal that reads like prose (two words of letters) outside the catalog. */
+const SEP = '\uE000';
+const ATTRS = /(?:title|aria-label|placeholder|alt)="([^"]*)"/g;
+/** Prose: two words of letters, a capitalized word, or a non-ASCII letter. */
+const PROSE = /\p{L}{2,}\s+\p{L}{2,}|\b\p{Lu}\p{Ll}+|(?!\p{ASCII})\p{L}/u;
+/** Not interface text: markup and SVG written in code, orq commands, technical details in English. */
+const CODE = /^(<|orq |no backend|no clipboard)/;
+
 const noProse = {
   meta: { type: 'problem', schema: [{ type: 'object', properties: { literals: { type: 'boolean' } }, additionalProperties: false }] },
   create(context) {
-    const prose = /\p{L}{2,}\s+\p{L}{2,}/u;
-    // Not interface text: markup and SVG written in code, orq commands, and technical details
-    // in English (ADR-008 keeps those in English).
-    const code = /^(<|orq |no backend|no clipboard)/;
+    const literals = !!(context.options[0] || {}).literals;
     const report = (node) => context.report({ node, message: 'Interface text belongs in src/js/catalog.js (ADR-008).' });
+    const prose = (s) => typeof s === 'string' && PROSE.test(s) && !CODE.test(s);
     return {
-      // html`...` templates: no letters in text between tags, nor in a static title/aria-label.
       TaggedTemplateExpression(node) {
         if (node.tag.type !== 'Identifier' || node.tag.name !== 'html') return;
-        const t = node.quasi.quasis.map((q) => q.value.cooked).join('\uE000');
-        const text = t.replace(/<[^>]*>/g, ' ').replace(/\uE000/g, ' ');
+        const t = node.quasi.quasis.map((q) => q.value.cooked).join(SEP);
+        const text = t.replace(/<[^>]*>/g, ' ').replaceAll(SEP, ' ');
         if (/\p{L}/u.test(text)) report(node);
-        for (const m of t.matchAll(/(?:title|aria-label|placeholder|alt)="([^"\uE000]*)"/g)) if (/\p{L}/u.test(m[1])) report(node);
+        for (const m of t.matchAll(ATTRS)) if (/\p{L}/u.test(m[1].replaceAll(SEP, ''))) report(node);
+      },
+      TemplateLiteral(node) {
+        if (!literals || node.parent.type === 'TaggedTemplateExpression') return;
+        if (node.quasis.some((q) => prose(q.value.cooked))) report(node);
       },
       Literal(node) {
-        if (!(context.options[0] || {}).literals) return;
-        if (typeof node.value !== 'string' || !prose.test(node.value) || code.test(node.value)) return;
-        report(node);
+        if (literals && prose(node.value)) report(node);
       },
     };
   },

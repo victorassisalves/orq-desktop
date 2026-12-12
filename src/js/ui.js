@@ -4,7 +4,16 @@ import { html, raw } from './html.js';
 import { arr, obj } from './contract.js';
 
 /** @typedef {import('./i18n.js').I18n} I18n */
-/** @typedef {{ i: I18n, scope: string, status: any, pending: any, reports: { project: string, path: string, doc: any }[] | null, info: any }} Ctx */
+/**
+ * What a screen gets. The shell calls a screen only once the document it reads is there, so
+ * `status` and `pending` are typed as present; `reports` is null while they are being read.
+ * @typedef {{
+ *   i: I18n, scope: string,
+ *   status: import('./docs.js').StatusDoc, pending: import('./docs.js').PendingDoc,
+ *   reports: { project: string, path: string, doc: import('./docs.js').ReportDoc }[] | null,
+ *   info: any,
+ * }} Ctx
+ */
 
 export const inScope = (/** @type {string} */ scope, /** @type {unknown} */ project) => scope === 'all' || project === scope;
 
@@ -51,9 +60,9 @@ export function lastRowText(/** @type {I18n} */ i, /** @type {unknown} */ row) {
   const r = obj(row);
   if (!r.phase) return '';
   return i.t('ui.last_row', {
-    phase: r.phase,
+    phase: i.label('phase', r.phase),
     attempt: r.attempt == null ? '' : r.attempt,
-    result: r.kind === 'start' ? i.t('ui.started') : r.result || '',
+    result: r.kind === 'start' ? i.t('ui.started') : r.result ? i.label('result', r.result) : '',
     at: i.time(r.at),
   });
 }
@@ -75,6 +84,9 @@ export function latestStart(/** @type {unknown} */ item) {
   }
   return best;
 }
+
+/** A sort comparator for ISO times, newest first; equal (or both missing) is 0. */
+export const byNewest = (/** @type {string} */ a, /** @type {string} */ b) => (a < b ? 1 : a > b ? -1 : 0);
 
 export function median(/** @type {unknown[]} */ xs) {
   const v = /** @type {number[]} */ (xs.filter((x) => typeof x === 'number' && isFinite(x))).sort((a, b) => a - b);

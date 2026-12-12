@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { str, escape } from '../src/js/html.js';
-import { COLUMNS } from '../src/js/contract.js';
+import { COLUMNS, docProblem } from '../src/js/contract.js';
 import { outcomeCard } from '../src/js/screens/errors.js';
 import { SCREENS, STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, REPORT, PT, EN, ctx, clone, inject, count, fxText } from './helpers.js';
 
@@ -209,4 +209,12 @@ test('an orq refusal shows its three lines apart; other outcomes show their own 
   assert.ok(str(outcomeCard(EN, 'x', { kind: 'timeout', after_ms: 20000 })).includes('20s'));
   assert.ok(str(outcomeCard(PT, 'x', { kind: 'too_large', limit_bytes: 32 * 1048576 })).includes('32 MB'));
   assert.ok(str(outcomeCard(PT, 'x', { kind: 'new_kind' })).includes('new_kind'));
+});
+
+test('an answered entry (orq-status gives the choice by name) shows its label on the board', () => {
+  const s = clone(STATUS);
+  s.entries[0].answer = 'retry';
+  assert.equal(docProblem('status', s), null, 'a real status with an answer is in the contract');
+  const h = str(SCREENS.board.render(ctx({ status: s })));
+  assert.match(h, /resposta: tentar de novo/i);
 });

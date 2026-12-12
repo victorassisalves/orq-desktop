@@ -4,9 +4,6 @@
 import { html } from '../html.js';
 import { obj } from '../contract.js';
 
-// orq's own words for its three refusal lines: protocol, not interface text.
-const LINE = { what: 'orq refused', why: 'Why', next: 'Next' };
-
 /** @param {import('../i18n.js').I18n} i @param {string} what @param {unknown} outcome */
 export function outcomeCard(i, what, outcome) {
   const out = obj(outcome);
@@ -17,20 +14,20 @@ export function outcomeCard(i, what, outcome) {
       r
         ? html`<table class="small mt6">
             <tr>
-              <td class="mono">${LINE.what}</td>
+              <td class="mono">${i.t('refusal.what')}</td>
               <td class="mono" data-what>${r.what}</td>
             </tr>
             ${
               r.why
                 ? html`<tr>
-                    <td class="mono">${LINE.why}</td>
+                    <td class="mono">${i.t('refusal.why')}</td>
                     <td class="mono" data-why>${r.why}</td>
                   </tr>`
                 : ''
             }${
               r.next
                 ? html`<tr>
-                    <td class="mono">${LINE.next}</td>
+                    <td class="mono">${i.t('refusal.next')}</td>
                     <td class="mono" data-next>${r.next}</td>
                   </tr>`
                 : ''

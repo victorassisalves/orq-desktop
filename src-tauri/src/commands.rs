@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use crate::config::{self, FileConfig};
 use crate::orq::{self, Outcome, Sub};
@@ -19,10 +19,30 @@ pub struct AppState {
     busy: AtomicBool,
     /// The projects of the last good `orq status`, normalized: `report` runs only on these.
     known_projects: Mutex<HashSet<PathBuf>>,
+    /// The last context built, with the config file's modification time it was built for.
+    ctx: Mutex<Option<(Option<SystemTime>, Arc<Ctx>)>>,
 }
 
-/// What a call reads from the machine. Built fresh per call, so an edited `config.json` counts
-/// without a restart.
+impl AppState {
+    /// The cached context while `stamp` (the config file's modification time) is unchanged.
+    pub fn ctx_cached(&self, stamp: Option<SystemTime>, build: impl FnOnce() -> Ctx) -> Arc<Ctx> {
+        let mut slot = match self.ctx.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if let Some((s, c)) = slot.as_ref() {
+            if *s == stamp {
+                return Arc::clone(c);
+            }
+        }
+        let c = Arc::new(build());
+        *slot = Some((stamp, Arc::clone(&c)));
+        c
+    }
+}
+
+/// What a call reads from the machine. Cached until `config.json` changes, so an edited config
+/// counts without a restart.
 pub struct Ctx {
     pub cfg: FileConfig,
     pub cfg_error: Option<String>,
@@ -134,13 +154,57 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
     out
 }
 
-/// One line on stderr per call, for whoever runs the app from a terminal or reads its log.
+/// Text for the log: control characters escaped, at most `max` characters, so a path or a
+/// message from the front can neither forge a log line nor grow the file without bound.
+pub fn clean(s: &str, max: usize) -> String {
+    let mut out: String = s.chars().flat_map(char::escape_debug).take(max).collect();
+    if s.chars().flat_map(char::escape_debug).nth(max).is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// The outcome in one short line: its kind and why, never the document.
+pub fn summary(out: &Outcome) -> String {
+    let first = |s: &str| s.lines().next().unwrap_or("").to_string();
+    match out {
+        Outcome::Ok { .. } => "ok".into(),
+        Outcome::Refused { refusal, stderr } => format!(
+            "refused: {}",
+            refusal
+                .as_ref()
+                .map(|r| r.what.clone())
+                .unwrap_or_else(|| first(stderr))
+        ),
+        Outcome::Usage { stderr } => format!("usage: {}", first(stderr)),
+        Outcome::Failed { exit, stderr } => match exit {
+            Some(c) => format!("failed: exit {c}: {}", first(stderr)),
+            None => format!("failed: by a signal: {}", first(stderr)),
+        },
+        Outcome::Timeout { after_ms } => format!("timeout after {after_ms} ms"),
+        Outcome::TooLarge { limit_bytes } => format!("too_large: over {limit_bytes} bytes"),
+        Outcome::NotFound { detail } => format!("not_found: {detail}"),
+        Outcome::SpawnFailed { detail } => format!("spawn_failed: {detail}"),
+        Outcome::BadJson { detail } => format!("bad_json: {detail}"),
+        Outcome::Busy => "busy".into(),
+        Outcome::InvalidRequest { detail } => format!("invalid_request: {detail}"),
+    }
+}
+
+/// One log line per call: what was asked (cleaned, as received), how it ended and why.
 pub fn log_call(sub: &str, path: &str, out: &Outcome, ms: u128) {
-    let kind = serde_json::to_value(out)
-        .ok()
-        .and_then(|v| v["kind"].as_str().map(String::from))
-        .unwrap_or_default();
-    crate::applog::line(&format!("orq {sub} {path} -> {kind} in {ms} ms"));
+    crate::applog::line(&format!(
+        "orq {} {} -> {} in {ms} ms",
+        clean(sub, 40),
+        clean(path, 300),
+        clean(&summary(out), 400)
+    ));
+}
+
+/// A line from the front (a screen that failed, an uncaught error). Only two levels exist.
+pub fn log_front(level: &str, message: &str) {
+    let level = if level == "warn" { "warn" } else { "error" };
+    crate::applog::line(&format!("front {level}: {}", clean(message, 2000)));
 }
 
 #[cfg(test)]
@@ -273,5 +337,16 @@ mod tests {
             handle(&state, &missing, "status", "/q", &never),
             Outcome::NotFound { .. }
         ));
+    }
+
+    #[test]
+    fn log_text_is_escaped_and_bounded() {
+        assert_eq!(clean("a\nb", 10), "a\\nb");
+        assert_eq!(clean(&"x".repeat(50), 5), "xxxxx…");
+        let s = summary(&Outcome::Failed {
+            exit: Some(3),
+            stderr: "boom\nmore".into(),
+        });
+        assert_eq!(s, "failed: exit 3: boom");
     }
 }

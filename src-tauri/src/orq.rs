@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::platform::{self, Launcher};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -143,6 +144,13 @@ pub fn checked_path(raw: &str, home: Option<&Path>, unix_paths: bool) -> Result<
     if raw.contains('\0') {
         return Err("path holds a NUL character".into());
     }
+    if unix_paths && raw.starts_with('~') {
+        // The Windows home is not the Linux one, and no shell runs to expand it.
+        return Err(format!(
+            "under WSL, ~ is not expanded: give the Linux path from /, for example /home/<you>/{}",
+            raw.trim_start_matches('~').trim_start_matches('/')
+        ));
+    }
     let p = if raw == "~" || raw.starts_with("~/") {
         let home = home.ok_or("no home folder to expand ~")?;
         if raw == "~" {
@@ -216,9 +224,14 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
     }
 }
 
+/// What a reader thread hands back: the bytes it kept and whether the stream had more.
+type Drained = (Vec<u8>, bool);
+
 /// Reads at most `cap` bytes; `true` when the stream had more. The rest is drained and dropped
-/// so the child never blocks on a full pipe.
-fn drain<R: Read + Send + 'static>(r: R, cap: usize) -> thread::JoinHandle<(Vec<u8>, bool)> {
+/// so the child never blocks on a full pipe. The result comes through a channel, so the caller
+/// can stop waiting for it (a process that outlives orq may hold the pipe open forever).
+fn drain<R: Read + Send + 'static>(r: R, cap: usize) -> mpsc::Receiver<Drained> {
+    let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut buf = Vec::new();
         let mut limited = r.take(cap as u64 + 1);
@@ -228,9 +241,27 @@ fn drain<R: Read + Send + 'static>(r: R, cap: usize) -> thread::JoinHandle<(Vec<
             buf.truncate(cap);
             let _ = std::io::copy(&mut limited.into_inner(), &mut std::io::sink());
         }
-        (buf, over)
-    })
+        let _ = tx.send((buf, over));
+    });
+    rx
 }
+
+/// Waits for both readers until `until`; `None` when either is still blocked then.
+fn collect(
+    out: &mpsc::Receiver<Drained>,
+    err: &mpsc::Receiver<Drained>,
+    until: Instant,
+) -> Option<(Drained, Drained)> {
+    let left = || until.saturating_duration_since(Instant::now());
+    let o = out.recv_timeout(left()).ok()?;
+    let e = err.recv_timeout(left()).ok()?;
+    Some((o, e))
+}
+
+/// How long the readers get after orq exits before the app stops what orq left running.
+const AFTER_EXIT_GRACE: Duration = Duration::from_millis(1000);
+/// How long the readers get after that stop.
+const AFTER_STOP_GRACE: Duration = Duration::from_millis(1000);
 
 /// The command the app starts, before spawning: the launcher, orq's arguments, the child's
 /// PATH, no stdin, piped output, its own process group, and never `ORQ_SESSION`.
@@ -249,8 +280,11 @@ pub fn command(launcher: &Launcher, argv: &[String], child_path: &OsStr) -> Comm
 }
 
 /// Runs orq, reading stdout and stderr at once (the report is over 300 KB: without this the
-/// child blocks on a full pipe), with a cap on each, and stops the whole process group at the
-/// deadline, so git, gh and shipcraft started by orq stop too.
+/// child blocks on a full pipe), with a cap on each. At the deadline the whole process group
+/// stops, so git, gh and shipcraft started by orq stop too. After orq exits, a process it left
+/// behind may still hold a pipe open (an ssh ControlPersist master, say): the readers get a
+/// short grace, then the group is stopped, and the call never waits past its deadline plus
+/// that stop. A reader still blocked then is left behind; the call slot is freed either way.
 pub fn run(
     launcher: &Launcher,
     sub: Sub,
@@ -268,6 +302,7 @@ pub fn run(
             }
         }
     };
+    let pid = child.id();
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         platform::stop_group(&mut child, Duration::ZERO);
         return Outcome::SpawnFailed {
@@ -292,15 +327,27 @@ pub fn run(
             }
         }
     };
-    let ms = started.elapsed().as_millis() as u64;
     let Some(status) = status else {
-        // The group is stopped, so the pipes close and both readers end.
-        let _ = out.join();
-        let _ = err.join();
+        // The group is stopped, so the pipes close and both readers end; they are not awaited
+        // past a short grace in case something escaped the group.
+        let _ = collect(&out, &err, Instant::now() + AFTER_STOP_GRACE);
+        return Outcome::Timeout {
+            after_ms: started.elapsed().as_millis() as u64,
+        };
+    };
+    let end = (started + deadline).max(Instant::now());
+    let read = match collect(&out, &err, (Instant::now() + AFTER_EXIT_GRACE).min(end)) {
+        Some(r) => Some(r),
+        None => {
+            // orq is gone but something it started holds a pipe: stop its group.
+            platform::stop_orphans(pid);
+            collect(&out, &err, Instant::now() + AFTER_STOP_GRACE)
+        }
+    };
+    let ms = started.elapsed().as_millis() as u64;
+    let Some(((stdout, out_over), (stderr, err_over))) = read else {
         return Outcome::Timeout { after_ms: ms };
     };
-    let (stdout, out_over) = out.join().unwrap_or_default();
-    let (stderr, err_over) = err.join().unwrap_or_default();
     if out_over || err_over {
         return Outcome::TooLarge {
             limit_bytes: cap as u64,
@@ -349,7 +396,7 @@ mod tests {
     fn checked_path_expands_home_and_refuses_relative_and_flags() {
         let home = Path::new("/Users/v");
         assert_eq!(
-            checked_path("~/queues/queue.toml", Some(home), true).unwrap(),
+            checked_path("~/queues/queue.toml", Some(home), false).unwrap(),
             PathBuf::from("/Users/v/queues/queue.toml")
         );
         for unix in [false, true] {
@@ -458,12 +505,24 @@ mod tests {
         let wsl = Launcher::Wsl {
             wsl: PathBuf::from("wsl.exe"),
             orq: "orq".into(),
+            path: "/usr/bin:/bin".into(),
         };
         let args: Vec<String> = command(&wsl, &argv, OsStr::new(""))
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args, ["-e", "orq", "status", "/q.toml", "--json"]);
+        assert_eq!(
+            args,
+            [
+                "-e",
+                "env",
+                "PATH=/usr/bin:/bin",
+                "orq",
+                "status",
+                "/q.toml",
+                "--json"
+            ]
+        );
     }
 
     // A fake `orq` in sh, tests only, for the deadline, large pipes and exit codes.
@@ -490,11 +549,11 @@ mod tests {
         pub const SYS_PATH: &str = "/usr/bin:/bin";
 
         fn alive(pid: &str) -> bool {
-            Command::new("/bin/kill")
-                .args(["-0", pid])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
+            let Ok(pid) = pid.parse::<libc::pid_t>() else {
+                return false;
+            };
+            // SAFETY: signal 0 only asks whether the process exists.
+            unsafe { libc::kill(pid, 0) == 0 }
         }
 
         #[test]
@@ -524,6 +583,38 @@ mod tests {
                 !alive(pid)
             });
             assert!(gone, "grandchild {pid} still alive after the deadline");
+        }
+
+        #[test]
+        fn a_process_left_holding_the_pipe_after_orq_exits_does_not_hold_the_call() {
+            let d = tmp("orphan");
+            let pidfile = d.join("orphan.pid");
+            // orq prints its document and exits 0; a background sleep keeps stdout open.
+            let l = orq(
+                &d,
+                &format!(
+                    "printf '{{\"schema\":\"orq-status\",\"version\":1}}'\nsleep 30 & echo $! > '{}'\nexit 0",
+                    pidfile.display()
+                ),
+            );
+            let t = Instant::now();
+            let o = run(
+                &l,
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(20),
+                OUTPUT_CAP,
+            );
+            assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+            assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+            let pid = std::fs::read_to_string(&pidfile).unwrap();
+            let pid = pid.trim();
+            let gone = (0..50).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                !alive(pid)
+            });
+            assert!(gone, "the orphan {pid} still runs");
         }
 
         #[test]

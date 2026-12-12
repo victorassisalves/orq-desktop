@@ -3,7 +3,7 @@
 // list-price estimate, not a bill); codex reports none. Tokens are never summed across agents.
 import { html } from '../html.js';
 import { arr, obj, dict, RESULT_KEYS } from '../contract.js';
-import { src, heading, latestStart, bar, seal } from '../ui.js';
+import { src, heading, latestStart, byNewest, bar, seal } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 const TOKEN_KEYS = ['input', 'cache_read', 'cache_write', 'output', 'reasoning'];
@@ -60,10 +60,17 @@ export function render(c) {
       <p class="muted" data-loading>${i.t('uso.reading')}</p>`;
   const u = usage(reps);
   const maxC = Math.max(0.01, ...Object.values(u.byAM).map((o) => o.cost));
+  const agentBars = Object.values(u.byAM).map(
+    (o) =>
+      html`<div class="hbar" title="${i.t('uso.by_agent_tip', { n: o.n, known: o.known })}">
+        <span class="small mono">${o.agent}${i.t('ui.dot_sep')}${o.model || i.t('uso.default_model')}</span>${bar((100 * o.cost) / maxC)}
+        <span class="val">${o.known ? i.usd(o.cost) : i.t('common.cost_unknown')}</span>
+      </div>`,
+  );
   const notMeasured = [...new Set(reps.flatMap((r) => arr(obj(r.doc).not_measured).filter((x) => typeof x === 'string')))];
   const rows = u.items
     .slice()
-    .sort((a, b) => (latestStart(a.it) < latestStart(b.it) ? 1 : -1))
+    .sort((a, b) => byNewest(latestStart(a.it), latestStart(b.it)) || (a.project + a.it.item).localeCompare(b.project + b.it.item))
     .slice(0, 20);
   const ow = reps
     .map((r) => ({ project: r.project, o: obj(r.doc).outside_waits }))
@@ -92,7 +99,7 @@ export function render(c) {
     <div class="grid g2 mt12">
       <div class="card">
         <h2>${i.t('uso.by_agent')}</h2>
-        ${Object.keys(u.byAM).length ? Object.values(u.byAM).map((o) => html`<div class="hbar" title="${i.t('uso.by_agent_tip', { n: o.n, known: o.known })}"><span class="small mono">${o.agent}${i.t('ui.dot_sep')}${o.model || i.t('uso.default_model')}</span>${bar((100 * o.cost) / maxC)}<span class="val">${o.known ? i.usd(o.cost) : i.t('common.cost_unknown')}</span></div>`) : html`<p class="muted">${i.t('uso.none')}</p>`}
+        ${agentBars.length ? agentBars : html`<p class="muted">${i.t('uso.none')}</p>`}
       </div>
       <div class="card">
         <h2>${i.t('uso.tokens')}</h2>
@@ -126,8 +133,8 @@ export function render(c) {
         ${Object.entries(u.byPh).map(
           ([k, p]) =>
             html`<tr data-phase="${k}">
-              <td>${k}</td>
-              <td class="num">${p.n}</td>
+              <td>${i.label('phase', k)}</td>
+              <td class="num">${i.num(p.n)}</td>
               <td class="num">${i.dur(p.ms)}</td>
               <td class="num">${p.known ? i.t('uso.cost_of', { cost: i.usd(p.cost), known: p.known, n: p.n }) : i.t('common.cost_unknown')}</td>
             </tr>`,
@@ -151,7 +158,7 @@ export function render(c) {
                 const t = obj(it.total),
                   r = obj(t.results);
                 const res = RESULT_KEYS.filter((k) => typeof r[k] === 'number' && r[k])
-                  .map((k) => k + ' ' + r[k])
+                  .map((k) => i.t('uso.result_n', { result: i.label('result', k), n: r[k] }))
                   .join(', ');
                 return html`<tr data-item="${project + '/' + it.item}">
                   <td class="mono">${project} ${it.item}</td>

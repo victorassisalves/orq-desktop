@@ -6,6 +6,19 @@ import { src, inScope, heading, median, loading, tile, bar, seal, usedOf } from 
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
+/** "done by hand: 2 merges and 1 rerun", from outside_actions; counts of zero are left out. */
+function handActions(/** @type {import('../i18n.js').I18n} */ i, /** @type {unknown} */ actions) {
+  const a = obj(actions);
+  const parts = /** @type {const} */ ([
+    ['garg.hand_merges', a.merges],
+    ['garg.hand_reruns', a.reruns],
+    ['garg.hand_repairs', a.hand_repairs],
+  ])
+    .filter(([, n]) => typeof n === 'number' && n > 0)
+    .map(([k, n]) => i.t(k, { n }));
+  return parts.length ? i.t('garg.outside_actions', { list: i.list(parts) }) : '';
+}
+
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
@@ -46,12 +59,33 @@ export function render(c) {
       <div class="meter"><i data-w="${Math.min(100, Math.round(pct))}"></i></div>
     </div>`;
   };
+  const sub = (/** @type {string} */ key, /** @type {Record<string, unknown>} */ vars = {}) => (wait ? reading : i.t(key, vars));
+  const owMedian = ows.length === 1 ? ows[0].median_ms : median(owItems.filter((o) => !o.open).map((o) => o.waited_ms));
+  const redMerge = median(prs.map((p) => (typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null)));
+  const share = (/** @type {number} */ part, /** @type {number} */ whole) => (whole ? i.pct(part / whole) : i.t('common.no_data'));
+  const verdict = top
+    ? html`<div class="verdict" data-top="${groups[top][0].reason}">
+        <b>${i.t('garg.top', { reason: i.label('reason', groups[top][0].reason) })}</b> ${i.t('garg.top_n', { n: groups[top].length, of: es.length })}
+      </div>`
+    : html`<div class="verdict" data-top="">${i.t('garg.no_top')}</div>`;
+  const tiles = [
+    tile('merged', i.num(merged), i.t('garg.merged'), sub('garg.merged_d'), wait),
+    tile('outside', i.dur(owMedian), i.t('garg.outside'), sub('garg.outside_d'), wait),
+    tile('red-merge', prs.length ? i.dur(redMerge) : i.t('common.no_data'), i.t('garg.red_merge'), sub('garg.red_merge_d'), wait),
+    tile(
+      'first-round',
+      share(prs.filter((p) => p.first_round_approved === true).length, prs.length),
+      i.t('garg.first_round'),
+      sub('garg.n_prs', { n: prs.length }),
+      wait,
+    ),
+    tile('no-fix', share(noFix, its.length), i.t('garg.no_fix'), sub('garg.n_items', { n: its.length }), wait),
+    tile('pending', pendingN == null ? i.t('common.none') : i.num(pendingN), i.t('garg.pending'), i.t('garg.pending_d')),
+  ];
   return html`${heading(i, 'garg.title', scope, src(i, 'orq status + orq pending + orq report'))}
     <p class="lead">${i.t('garg.lead')}</p>
-    <div class="grid g6">
-      ${tile('merged', merged, i.t('garg.merged'), wait ? reading : i.t('garg.merged_d'), wait)}${tile('outside', ows.length === 1 ? i.dur(ows[0].median_ms) : i.dur(median(owItems.filter((o) => !o.open).map((o) => o.waited_ms))), i.t('garg.outside'), wait ? reading : i.t('garg.outside_d'), wait)}${tile('red-merge', prs.length ? i.dur(median(prs.map((p) => (typeof p.red_to_merge === 'number' ? p.red_to_merge * 1000 : null)))) : i.t('common.no_data'), i.t('garg.red_merge'), wait ? reading : i.t('garg.red_merge_d'), wait)}${tile('first-round', prs.length ? i.pct(prs.filter((p) => p.first_round_approved === true).length / prs.length) : i.t('common.no_data'), i.t('garg.first_round'), wait ? reading : i.t('garg.n_prs', { n: prs.length }), wait)}${tile('no-fix', its.length ? i.pct(noFix / its.length) : i.t('common.no_data'), i.t('garg.no_fix'), wait ? reading : i.t('garg.n_items', { n: its.length }), wait)}${tile('pending', pendingN == null ? i.t('common.none') : pendingN, i.t('garg.pending'), i.t('garg.pending_d'))}
-    </div>
-    ${top ? html`<div class="verdict" data-top="${groups[top][0].reason}"><b>${i.t('garg.top', { reason: i.label('reason', groups[top][0].reason) })}</b> ${i.t('garg.top_n', { n: groups[top].length, of: es.length })}</div>` : html`<div class="verdict" data-top="">${i.t('garg.no_top')}</div>`}
+    <div class="grid g6">${tiles}</div>
+    ${verdict}
     <div class="grid g2">
       <div class="card">
         <h2 class="mt0">${i.t('garg.who_waits')}</h2>
@@ -59,7 +93,11 @@ export function render(c) {
           gk.length
             ? gk.map((k) => {
                 const e = groups[k][0];
-                return html`<div class="hbar" data-group="${k}" title="${groups[k].map((x) => x.project + ' ' + x.item).join(', ')}">
+                return html`<div
+                  class="hbar"
+                  data-group="${k}"
+                  title="${groups[k].map((/** @type {Record<string, any>} */ x) => x.project + ' ' + x.item).join(', ')}"
+                >
                   <span class="small">${e.state === 'waits_for_person' ? i.t('garg.you') : ''}${i.label('reason', e.reason)}</span
                   >${bar((100 * groups[k].length) / max, k === top)}<span class="val">${groups[k].length}</span>
                 </div>`;
@@ -103,14 +141,16 @@ export function render(c) {
                             .map((w) =>
                               w.kind === 'merge'
                                 ? i.t('garg.wait_merge', { d: i.dur(w.ms) })
-                                : i.t('garg.wait_stop', { phase: w.phase, result: w.result, d: typeof w.ms === 'number' ? i.dur(w.ms) : i.t('garg.open') }),
+                                : i.t('garg.wait_stop', {
+                                    phase: i.label('phase', w.phase),
+                                    result: i.label('result', w.result),
+                                    d: typeof w.ms === 'number' ? i.dur(w.ms) : i.t('garg.open'),
+                                  }),
                             )
                             .join('; ')}
                         </td>
                         <td class="num">${i.dur(o.waited_ms)}</td>
-                        <td>
-                          ${i.t('garg.outside_actions', { merges: obj(o.outside_actions).merges, reruns: obj(o.outside_actions).reruns, repairs: obj(o.outside_actions).hand_repairs })}
-                        </td>
+                        <td>${handActions(i, o.outside_actions)}</td>
                       </tr>`,
                   )}
               </table>`

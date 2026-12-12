@@ -1,8 +1,9 @@
-// The real app shell (src/js/app.js) over a small stand-in DOM and an invoke that answers with
-// the fixtures: the eight screens, loading states, refusals, typing, language, a screen that
-// throws, and markup written only when it changed.
+// The real app shell (src/js/app.js) in a real DOM (happy-dom) with an invoke that answers with
+// the fixtures: the eight screens, loading and partial states, refusals, the queue field,
+// language, a screen that throws, the fatal banner and the app log, and what a redraw keeps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
 import { STATUS, PENDING, REPORT, clone } from './helpers.js';
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -10,70 +11,49 @@ async function settle(n = 40) {
   for (let k = 0; k < n; k++) await tick();
 }
 
-/** A stand-in document: elements by id, innerHTML writes counted, listeners kept. */
-function fakeDom() {
-  /** @type {Record<string, any>} */
-  const els = {};
-  const writes = /** @type {Record<string, number>} */ ({});
-  const handlers = /** @type {Record<string, Function>} */ ({});
-  const el = (/** @type {string} */ id) => {
-    if (els[id]) return els[id];
-    let html = '';
-    const e = {
-      id,
-      dataset: /** @type {Record<string, string>} */ ({}),
-      textContent: '',
-      scrollTop: 0,
-      disabled: false,
-      value: '',
-      get innerHTML() {
-        return html;
-      },
-      set innerHTML(v) {
-        html = v;
-        writes[id] = (writes[id] || 0) + 1;
-      },
-      querySelectorAll: () => [],
-      querySelector: () => null,
-      contains: () => false,
-      appendChild() {},
-    };
-    return (els[id] = e);
-  };
-  const INSIDE_TOP = ['qf', 'lang', 'readstate', 'reloadbtn'];
-  const document = {
-    hidden: false,
-    activeElement: null,
-    documentElement: { dataset: {}, lang: '' },
-    getElementById(/** @type {string} */ id) {
-      if (INSIDE_TOP.includes(id) && !el('top').innerHTML.includes('id="' + id + '"')) return null;
-      return el(id);
-    },
-    createElement: () => ({ remove() {}, className: '', textContent: '' }),
-    addEventListener: (/** @type {string} */ t, /** @type {Function} */ f) => (handlers[t] = f),
-  };
-  return { document, el, writes, handlers };
-}
+const PAGE =
+  '<div id="app"><aside id="nav"></aside><div id="center"><header id="top"></header><main id="view" tabindex="-1"></main></div></div><div id="toasts"></div>';
 
-/** @type {any} */ (globalThis).window = { __ORQ_TEST__: true };
-/** @type {any} */ (globalThis).CSS = { escape: (/** @type {string} */ s) => s };
+/** A fresh window as the page globals, so each test starts from an empty page. */
+function page() {
+  const win = new Window({ url: 'http://localhost/' });
+  win.document.body.innerHTML = PAGE;
+  const g = /** @type {any} */ (globalThis);
+  g.window = win;
+  g.document = win.document;
+  g.CSS = win.CSS;
+  Object.defineProperty(g, 'navigator', { value: win.navigator, configurable: true });
+  return win;
+}
+page();
 const { createApp, SCREENS } = await import('../src/js/app.js');
 
 const PROJECT = STATUS.projects[0].path;
 const INFO = {
   queue: '~/queues/queue.toml',
+  wsl: false,
   orq: '/x/orq',
   orq_error: null,
   config_file: '/x/config.json',
   config_error: null,
   front: 'abcdef0123456789',
-  platform: 'macos',
 };
 const ok = (/** @type {any} */ doc) => Promise.resolve({ kind: 'ok', ms: 1, doc });
+const happy = (/** @type {string} */ cmd, /** @type {any} */ a) =>
+  cmd === 'app_info'
+    ? Promise.resolve(INFO)
+    : cmd === 'log_front'
+      ? Promise.resolve(null)
+      : a.sub === 'status'
+        ? ok(STATUS)
+        : a.sub === 'pending'
+          ? ok(PENDING)
+          : a.sub === 'report'
+            ? ok(REPORT)
+            : Promise.resolve({ kind: 'invalid_request' });
 
-function boot(/** @type {(cmd: string, args: any) => Promise<any>} */ responder, store = /** @type {Record<string, string>} */ ({})) {
-  const dom = fakeDom();
-  /** @type {any} */ (globalThis).document = dom.document;
+function boot(/** @type {(cmd: string, args: any) => Promise<any>} */ responder, store = /** @type {Record<string, string>} */ ({}), extra = {}) {
+  const win = page();
   const calls = /** @type {[string, any][]} */ ([]);
   const app = createApp({
     invoke: (cmd, args) => {
@@ -82,51 +62,79 @@ function boot(/** @type {(cmd: string, args: any) => Promise<any>} */ responder,
     },
     storage: { get: (k) => store[k] ?? null, set: (k, v) => (store[k] = v) },
     languages: ['pt-BR'],
+    ...extra,
   });
-  const click = (/** @type {string} */ act, /** @type {string} */ v) =>
-    dom.handlers.click({ target: { closest: () => ({ dataset: { act, v }, disabled: false }) } });
-  return { app, dom, calls, click, store, view: () => dom.el('view').innerHTML, nav: () => dom.el('nav').innerHTML };
+  const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (/** @type {unknown} */ (win.document.querySelector(sel)));
+  const click = (/** @type {string} */ sel) => $(sel).click();
+  return { app, win, calls, store, $, click, view: () => $('#view').innerHTML, nav: () => $('#nav').innerHTML };
 }
 
-const happy = (/** @type {string} */ cmd, /** @type {any} */ a) =>
-  cmd === 'app_info'
-    ? Promise.resolve(INFO)
-    : a.sub === 'status'
-      ? ok(STATUS)
-      : a.sub === 'pending'
-        ? ok(PENDING)
-        : a.sub === 'report'
-          ? ok(REPORT)
-          : Promise.resolve({ kind: 'invalid_request' });
+test('the queue field shows the queue the app opened (it was empty before)', async () => {
+  const b = boot(happy);
+  await b.app.start();
+  await settle();
+  assert.equal(/** @type {HTMLInputElement} */ (b.$('#qf')).value, '~/queues/queue.toml');
+  assert.ok(b.calls.some(([c, a]) => c === 'orq_read' && a.sub === 'status' && a.path === '~/queues/queue.toml'));
+});
+
+test('with no queue anywhere (WSL without one in config.json) the app asks for one and reads nothing', async () => {
+  const b = boot((cmd, a) => (cmd === 'app_info' ? Promise.resolve({ ...INFO, queue: null, wsl: true }) : happy(cmd, a)));
+  await b.app.start();
+  await settle();
+  assert.match(b.view(), /data-empty="queue"/);
+  await b.app.cycle(); // the timer and the window's focus keep calling cycle()
+  await b.app.cycle();
+  await settle();
+  assert.match(b.view(), /data-empty="queue"/);
+  assert.ok(!b.calls.some(([c]) => c === 'orq_read'));
+});
 
 test('the eight screens open: "reading" before the report, data after, no false error', async () => {
-  let releaseReport = () => {};
-  const gate = new Promise((r) => (releaseReport = () => r(undefined)));
+  let release = () => {};
+  const gate = new Promise((r) => (release = () => r(undefined)));
   const b = boot((cmd, a) => (a.sub === 'report' ? gate.then(() => ok(REPORT)) : happy(cmd, a)));
   await b.app.start();
   await settle();
   assert.match(b.view(), /data-col="done"/);
-  assert.ok(b.calls.some(([c, a]) => c === 'orq_read' && a.sub === 'status' && a.path === '~/queues/queue.toml'));
   for (const v of ['uso', 'agentes', 'runners', 'gargalos']) {
     b.app.go(v);
     assert.match(b.view(), /data-loading/, v + ' says it is reading');
     assert.doesNotMatch(b.view(), /data-kind=/, v);
   }
-  releaseReport();
+  release();
   await settle();
   for (const v of Object.keys(SCREENS)) {
-    b.app.go(v);
+    await b.app.go(v);
     await settle();
-    assert.doesNotMatch(b.view(), /data-loading|data-kind=/, v);
+    assert.doesNotMatch(b.view(), /data-loading|data-kind=|data-partial/, v);
   }
   assert.ok(b.calls.some(([c, a]) => c === 'orq_read' && a.sub === 'report' && a.path === PROJECT));
 });
 
-test('the app only ever asks for app_info and orq_read', async () => {
+test('a partial report says which projects are still being read; a queue with no project is ready and empty', async () => {
+  const two = clone(STATUS);
+  two.projects.push({ ...clone(STATUS.projects[0]), name: 'slow', path: '/slow' });
+  const b = boot((cmd, a) => (a.sub === 'status' ? ok(two) : a.sub === 'report' && a.path === '/slow' ? new Promise(() => {}) : happy(cmd, a)));
+  await b.app.start();
+  b.app.go('uso');
+  await settle();
+  assert.match(b.view(), /data-partial/);
+  assert.match(b.view(), /slow/);
+  const none = clone(STATUS);
+  none.projects = [];
+  none.entries = [];
+  const c = boot((cmd, a) => (a.sub === 'status' ? ok(none) : happy(cmd, a)));
+  await c.app.start();
+  await c.app.go('uso');
+  await settle();
+  assert.doesNotMatch(c.view(), /data-loading|data-partial/);
+});
+
+test('the app only asks for app_info and orq_read when nothing fails; answers have no click', async () => {
   const b = boot(happy);
   await b.app.start();
   for (const v of Object.keys(SCREENS)) await b.app.go(v);
-  b.click('reload', '');
+  b.click('#reloadbtn');
   await settle();
   assert.deepEqual([...new Set(b.calls.map(([c]) => c))].sort(), ['app_info', 'orq_read']);
   assert.ok(!b.view().includes('data-act="answer"'));
@@ -134,7 +142,7 @@ test('the app only ever asks for app_info and orq_read', async () => {
 
 test('a refused status shows on every screen, Usage and Agents too, with no endless "reading"', async () => {
   const refused = { kind: 'refused', refusal: { what: 'queue file /q cannot be read', why: '/q does not exist', next: 'give orq a queue file' }, stderr: '' };
-  const b = boot((cmd, a) => (cmd === 'app_info' ? Promise.resolve(INFO) : a.sub === 'status' ? Promise.resolve(refused) : ok(PENDING)));
+  const b = boot((cmd, a) => (a.sub === 'status' ? Promise.resolve(refused) : happy(cmd, a)));
   await b.app.start();
   await settle();
   for (const v of ['board', 'roadmap', 'runners', 'gargalos', 'uso', 'projetos', 'agentes']) {
@@ -145,14 +153,22 @@ test('a refused status shows on every screen, Usage and Agents too, with no endl
   }
 });
 
-test('a refresh does not wipe what is typed in the queue field', async () => {
+test('a draft in the queue field survives refreshes and a language change; opening it reads it', async () => {
   const b = boot(happy);
   await b.app.start();
   await settle();
-  b.dom.el('qf').value = '/typing/half';
-  b.click('reload', '');
+  const qf = /** @type {HTMLInputElement} */ (b.$('#qf'));
+  qf.value = '/typing/half';
+  qf.dispatchEvent(new b.win.Event('input', { bubbles: true }));
+  b.click('#reloadbtn');
   await settle();
-  assert.equal(b.dom.el('qf').value, '/typing/half');
+  assert.equal(/** @type {HTMLInputElement} */ (b.$('#qf')).value, '/typing/half');
+  b.app.setLocale('en');
+  assert.equal(/** @type {HTMLInputElement} */ (b.$('#qf')).value, '/typing/half');
+  b.$('form[data-form="queue"]').dispatchEvent(new b.win.Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(b.store.queue, '/typing/half');
+  assert.ok(b.calls.some(([c, a]) => c === 'orq_read' && a.path === '/typing/half'));
 });
 
 test('the language switch redraws everything in English and remembers the choice', async () => {
@@ -161,19 +177,15 @@ test('the language switch redraws everything in English and remembers the choice
   await settle();
   assert.match(b.nav(), />\s*Quadro\s*</);
   b.app.setLocale('en');
-  await settle();
   assert.match(b.nav(), />\s*Board\s*</);
   assert.match(b.view(), /Can start|Done|Running/);
   assert.equal(b.store.locale, 'en');
-  assert.match(b.dom.el('top').innerHTML, /English/);
-  assert.equal(globalThis.document.documentElement.lang, 'en');
+  assert.equal(b.win.document.documentElement.lang, 'en');
 });
 
-test('a screen that throws shows an error card; the rest of the app carries on', async () => {
+test('a screen that throws shows an error card and reaches the log; the rest carries on', async () => {
   const b = boot(happy);
   const saved = SCREENS.roadmap.render;
-  const savedError = console.error;
-  console.error = () => {};
   SCREENS.roadmap.render = () => {
     throw new Error('boom in roadmap');
   };
@@ -182,27 +194,63 @@ test('a screen that throws shows an error card; the rest of the app carries on',
     await settle();
     await b.app.go('roadmap');
     assert.match(b.view(), /data-kind="screen_error"/);
-    assert.match(b.view(), /boom in roadmap/);
+    assert.ok(b.calls.some(([c, a]) => c === 'log_front' && a.level === 'error' && /boom in roadmap/.test(a.message)));
     await b.app.go('board');
     assert.match(b.view(), /data-col="done"/);
   } finally {
     SCREENS.roadmap.render = saved;
-    console.error = savedError;
   }
 });
 
-test('a refresh that changes nothing writes no markup', async () => {
+test('the fatal banner shows and reaches the log; it stays a while, then a clean read cycle clears it', async () => {
+  let t = 1000;
+  const b = boot(happy, {}, { now: () => t, fatalMs: 60_000 });
+  await b.app.start();
+  await settle();
+  b.app.fatal(new TypeError('x is undefined'));
+  assert.match(b.view(), /data-kind="app_error"/);
+  assert.ok(b.calls.some(([c, a]) => c === 'log_front' && /x is undefined/.test(a.message)));
+  await b.app.cycle(); // the person comes back right away: the banner is still there
+  await settle();
+  assert.match(b.view(), /data-kind="app_error"/);
+  t += 60_000;
+  await b.app.cycle();
+  await settle();
+  assert.doesNotMatch(b.view(), /data-kind="app_error"/);
+});
+
+test('a screen that keeps throwing is logged once, not on every redraw', async () => {
+  const b = boot(happy);
+  const saved = SCREENS.roadmap.render;
+  SCREENS.roadmap.render = () => {
+    throw new Error('same boom');
+  };
+  try {
+    await b.app.start();
+    await b.app.go('roadmap');
+    for (let k = 0; k < 5; k++) b.app.render();
+    await b.app.cycle();
+    await settle();
+    assert.equal(b.calls.filter(([c, a]) => c === 'log_front' && /same boom/.test(a.message)).length, 1);
+  } finally {
+    SCREENS.roadmap.render = saved;
+  }
+});
+
+test('the queue field is never rewritten while it has focus, even emptied', async () => {
   const b = boot(happy);
   await b.app.start();
   await settle();
-  const before = { ...b.dom.writes };
-  b.app.render();
-  b.app.render();
-  assert.equal(b.dom.writes.view, before.view);
-  assert.equal(b.dom.writes.nav, before.nav);
+  const qf = /** @type {HTMLInputElement} */ (b.$('#qf'));
+  qf.focus();
+  qf.value = '';
+  qf.dispatchEvent(new b.win.Event('input', { bubbles: true }));
+  await b.app.cycle();
+  await settle();
+  assert.equal(/** @type {HTMLInputElement} */ (b.$('#qf')).value, '');
 });
 
-test('a global error shows as a banner; a missing orq shows how to point at it', async () => {
+test('a missing orq shows how to point at it', async () => {
   const b = boot((cmd) =>
     cmd === 'app_info'
       ? Promise.resolve({ ...INFO, orq: null, orq_error: 'orq not found on PATH' })
@@ -212,18 +260,47 @@ test('a global error shows as a banner; a missing orq shows how to point at it',
   await settle();
   assert.match(b.view(), /orq not found on PATH/);
   assert.match(b.view(), /config\.json/);
-  b.app.fatal('TypeError: x is undefined');
-  assert.match(b.view(), /data-kind="app_error"/);
+});
+
+test('a refresh that changes nothing writes nothing; a change replaces only its region', async () => {
+  const b = boot(happy);
+  await b.app.start();
+  await b.app.go('inbox');
+  await settle();
+  const screen = b.$('#view [data-region="screen"]');
+  const setup = b.$('#view [data-region="setup"]');
+  b.app.render();
+  assert.equal(b.$('#view [data-region="screen"]'), screen, 'same node: nothing written');
+  b.app.fatal('one banner');
+  assert.notEqual(b.$('#view [data-region="setup"]'), setup, 'the setup region changed');
+  assert.equal(b.$('#view [data-region="screen"]'), screen, 'the screen region was kept');
+});
+
+test('a redraw of the inbox keeps a section the person closed', async () => {
+  const pend = clone(PENDING);
+  pend.entries[0].held = true;
+  let doc = pend;
+  const b = boot((cmd, a) => (a.sub === 'pending' ? ok(doc) : happy(cmd, a)));
+  await b.app.start();
+  await b.app.go('inbox');
+  await settle();
+  const before = b.$('#view [data-region="screen"]');
+  const details = /** @type {HTMLDetailsElement} */ (/** @type {unknown} */ (b.$('#view details[data-key="held"]')));
+  assert.ok(details.open);
+  details.open = false;
+  doc = clone(pend);
+  doc.count = 7; // a change: the screen region is written again
+  await b.app.cycle();
+  await settle();
+  assert.notEqual(b.$('#view [data-region="screen"]'), before, 'the region was replaced');
+  assert.equal(/** @type {HTMLDetailsElement} */ (/** @type {unknown} */ (b.$('#view details[data-key="held"]'))).open, false, 'closed stays closed');
 });
 
 test('the chosen project falls back to all when the queue no longer has it', async () => {
   const b = boot(happy);
   await b.app.start();
   await settle();
-  b.click('project', 'gone');
-  await settle();
+  b.app.ui.project = 'gone';
   b.app.render();
   assert.equal(b.app.ui.project, 'all');
-  const s = clone(STATUS);
-  assert.ok(s.projects.length >= 1);
 });

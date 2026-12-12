@@ -61,17 +61,17 @@ test('status then pending, then each report published as it arrives, never two c
   s.wantReports(true);
   const f = docs(twoProjects());
   assert.equal(await b.answer(f), 'status /q.toml');
-  assert.equal(s.reportList(), null, 'no report yet: screens show "reading"');
+  assert.equal(s.reportView('all').list, null, 'no report yet: screens show "reading"');
   assert.equal(await b.answer(f), 'pending /q.toml');
   assert.equal(await b.answer(f), 'report /a');
   assert.deepEqual(
-    s.reportList()?.map((r) => r.project),
+    s.reportView('all').list?.map((r) => r.project),
     ['a'],
     'a is shown before b arrives',
   );
   assert.equal(await b.answer(f), 'report /b');
   assert.deepEqual(
-    s.reportList()?.map((r) => r.project),
+    s.reportView('all').list?.map((r) => r.project),
     ['a', 'b'],
   );
   assert.equal(s.state.reports.get('/a')?.at, 1000);
@@ -186,7 +186,7 @@ test('a project gone from the status takes its report with it; a failed report k
   await b.answer(docs(one));
   assert.deepEqual([...s.state.reports.keys()], ['/a']);
   await b.answer(() => ({ kind: 'failed', exit: 3, stderr: 'boom' }));
-  assert.equal(s.reportList()?.length, 1, 'the last good report of a stays');
+  assert.equal(s.reportView('all').list?.length, 1, 'the last good report of a stays');
   assert.equal(s.reportErrors()[0].err.kind, 'failed');
 });
 
@@ -195,4 +195,55 @@ test('a read that throws is a spawn_failed outcome, not a crash', async () => {
   await s.setQueue('/q.toml');
   assert.equal(s.state.err.status?.kind, 'spawn_failed');
   assert.match(String(s.state.err.status?.detail), /ipc down/);
+});
+
+test('readiness is per project and per scope: partial says so, a scope still reading is null', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const f = docs(twoProjects());
+  await b.answer(f);
+  await b.answer(f);
+  await settle();
+  assert.deepEqual(s.reportView('all').state, { a: 'reading', b: 'queued' });
+  await b.answer(f); // a arrives
+  const all = s.reportView('all');
+  assert.deepEqual(
+    all.list?.map((r) => r.project),
+    ['a'],
+  );
+  assert.deepEqual(all.waiting, ['b'], 'the view of all says b is still to come');
+  assert.equal(s.reportView('b').list, null, 'b alone is still reading: never an empty screen');
+  assert.deepEqual(
+    s.reportView('a').list?.map((r) => r.project),
+    ['a'],
+  );
+  await b.answer(() => ({ kind: 'failed', exit: 1, stderr: 'x' }));
+  assert.deepEqual(s.reportView('b').list, [], 'a failed project is done reading: its error shows, not "reading"');
+  assert.deepEqual(s.reportView('all').state, { a: 'ok', b: 'failed' });
+});
+
+test('a queue with no project to report on is ready and empty, not "reading" forever', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const none = clone(STATUS);
+  none.projects = [];
+  await b.answer(docs(none));
+  await b.answer(docs(none));
+  await settle();
+  assert.deepEqual(s.reportView('all'), { list: [], waiting: [], state: {} });
+  assert.equal(b.waiting.length, 0);
+});
+
+test('with no queue, refresh and reports read nothing', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  await s.refresh();
+  await s.wantReports(true, true);
+  await settle();
+  assert.equal(b.waiting.length, 0);
+  assert.equal(s.state.busy, false);
 });

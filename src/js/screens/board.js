@@ -19,7 +19,7 @@ function card(c, e) {
     <div class="t"><span class="mono">${c.scope === 'all' ? e.project + ' ' : ''}${e.item}</span>${i.t('ui.dot_sep')}${entryTitle(i, e)}</div>
     <div class="m">
       <span>${i.label('list', e.list)}</span
-      >${it.areas ? html`<span>${it.areas}</span>` : ''}${it.last_row ? html`<span>${lastRowText(i, it.last_row)}</span>` : ''}${e.answer ? html`<span>${i.t('board.answer', { choice: obj(e.answer).choice })}</span>` : ''}
+      >${it.areas ? html`<span>${it.areas}</span>` : ''}${it.last_row ? html`<span>${lastRowText(i, it.last_row)}</span>` : ''}${e.answer ? html`<span>${i.t('board.answer', { choice: i.label('choice', e.answer) })}</span>` : ''}
     </div>
     <div class="st mono" title="${i.t('board.orq_text')}">${e.text}</div>
     ${cardInfo.complete === false && gaps.length ? html`<div class="small warn-text">${i.t('board.card_gaps', { gaps: gaps.join(', ') })}</div>` : ''}

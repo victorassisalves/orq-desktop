@@ -65,16 +65,31 @@ pub fn own_group(cmd: &mut Command) {
     }
 }
 
-/// Stops the child and its group: on Unix, SIGTERM to the group, a short pause, then SIGKILL; on
-/// Windows, `taskkill /T /F` on the tree. Always waits for the child so no zombie is left.
+/// Sends `sig` to the process group led by `pid` with `killpg`, no external binary. A failure
+/// other than "no such group" (the group is already gone) is logged.
+#[cfg(unix)]
+fn signal_group(pid: u32, sig: libc::c_int) {
+    let Ok(pgid) = libc::pid_t::try_from(pid) else {
+        return;
+    };
+    // SAFETY: killpg takes plain integers and touches no memory of ours.
+    if unsafe { libc::killpg(pgid, sig) } != 0 {
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() != Some(libc::ESRCH) {
+            crate::applog::line(&format!(
+                "stopping process group {pid} with signal {sig} failed: {e}"
+            ));
+        }
+    }
+}
+
+/// Stops the child and its group: on Unix, SIGTERM to the group, a short grace, then SIGKILL;
+/// on Windows, `taskkill /T /F` on the tree. Always reaps the child so no zombie is left.
 pub fn stop_group(child: &mut Child, grace: Duration) {
     let pid = child.id();
     #[cfg(unix)]
     {
-        let group = format!("-{pid}");
-        let _ = Command::new("/bin/kill")
-            .args(["-TERM", "--", &group])
-            .status();
+        signal_group(pid, libc::SIGTERM);
         let deadline = std::time::Instant::now() + grace;
         while std::time::Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
@@ -82,20 +97,45 @@ pub fn stop_group(child: &mut Child, grace: Duration) {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        // The whole group, even if the leader already exited and a grandchild holds the pipe.
-        let _ = Command::new("/bin/kill")
-            .args(["-KILL", "--", &group])
-            .status();
+        // The whole group, even when the leader already exited and a grandchild holds the pipe.
+        signal_group(pid, libc::SIGKILL);
     }
     #[cfg(windows)]
     {
         let _ = grace;
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &pid.to_string()])
-            .status();
+        taskkill(pid);
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// After orq exited (and was reaped), stops what it left in its group. Under WSL this reaches
+/// only `wsl.exe`'s tree on the Windows side, not processes inside the distribution (see
+/// ARCHITECTURE.md).
+pub fn stop_orphans(pid: u32) {
+    #[cfg(unix)]
+    {
+        signal_group(pid, libc::SIGTERM);
+        std::thread::sleep(Duration::from_millis(100));
+        signal_group(pid, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    taskkill(pid);
+}
+
+#[cfg(windows)]
+fn taskkill(pid: u32) {
+    match Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .output()
+    {
+        Ok(o) if o.status.success() || o.status.code() == Some(128) => {}
+        Ok(o) => crate::applog::line(&format!(
+            "taskkill {pid} failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        )),
+        Err(e) => crate::applog::line(&format!("taskkill {pid} could not start: {e}")),
+    }
 }
 
 /// How to launch orq. `Native` runs the binary. `Wsl` (Windows before the native port, ADR-011)
@@ -103,7 +143,12 @@ pub fn stop_group(child: &mut Child, grace: Duration) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launcher {
     Native(PathBuf),
-    Wsl { wsl: PathBuf, orq: String },
+    /// `path` is the PATH orq gets inside the distribution, set with `env` (no shell runs).
+    Wsl {
+        wsl: PathBuf,
+        orq: String,
+        path: String,
+    },
 }
 
 impl Launcher {
@@ -117,7 +162,14 @@ impl Launcher {
     pub fn prefix(&self) -> Vec<String> {
         match self {
             Launcher::Native(_) => vec![],
-            Launcher::Wsl { orq, .. } => vec!["-e".into(), orq.clone()],
+            Launcher::Wsl { orq, path, .. } => {
+                vec![
+                    "-e".into(),
+                    "env".into(),
+                    format!("PATH={path}"),
+                    orq.clone(),
+                ]
+            }
         }
     }
     /// Under WSL, paths are Linux paths: absolute from `/`.
@@ -127,7 +179,7 @@ impl Launcher {
     pub fn describe(&self) -> String {
         match self {
             Launcher::Native(p) => p.display().to_string(),
-            Launcher::Wsl { wsl, orq } => format!("{} -e {orq}", wsl.display()),
+            Launcher::Wsl { wsl, orq, .. } => format!("{} -e {orq}", wsl.display()),
         }
     }
 }
@@ -148,8 +200,9 @@ mod tests {
         let l = Launcher::Wsl {
             wsl: PathBuf::from("wsl.exe"),
             orq: "orq".into(),
+            path: "/usr/bin:/bin".into(),
         };
-        assert_eq!(l.prefix(), ["-e", "orq"]);
+        assert_eq!(l.prefix(), ["-e", "env", "PATH=/usr/bin:/bin", "orq"]);
         assert!(l.wants_unix_paths());
         assert!(!Launcher::Native(PathBuf::from("/x/orq")).wants_unix_paths());
     }

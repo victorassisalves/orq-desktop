@@ -13,6 +13,31 @@ use crate::platform::{self, Launcher};
 
 pub const DEFAULT_QUEUE: &str = "~/queues/queue.toml";
 pub const CONFIG_FILE: &str = "config.json";
+/// The PATH orq gets inside WSL after `path_extra`: a Linux login's usual folders. Folders under
+/// the Linux home cannot be guessed from Windows; list them in `path_extra`.
+pub const WSL_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// The queue the app opens first: `queue` from config.json, else `~/queues/queue.toml`, except
+/// under WSL, where `~` cannot be expanded and the queue must be given.
+pub fn default_queue(cfg: &FileConfig) -> Option<String> {
+    match &cfg.queue {
+        Some(q) => Some(q.clone()),
+        None if cfg.wsl => None,
+        None => Some(DEFAULT_QUEUE.into()),
+    }
+}
+
+/// orq's PATH inside WSL: the absolute `path_extra` folders, then `WSL_PATH`.
+pub fn wsl_path(cfg: &FileConfig) -> String {
+    let mut parts: Vec<&str> = cfg
+        .path_extra
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| p.starts_with('/') && !p.contains(':'))
+        .collect();
+    parts.push(WSL_PATH);
+    parts.join(":")
+}
 
 /// `config.json` in the app's config folder. Every key is optional; unknown keys are ignored.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -126,9 +151,16 @@ pub fn resolve_launcher(
     if cfg.wsl {
         let wsl = on_path("wsl.exe")
             .ok_or("wsl is set in config.json, but wsl.exe is not on the PATH")?;
+        let orq = cfg.orq.clone().unwrap_or_else(|| "orq".into());
+        if !(orq == "orq" || (orq.starts_with('/') && !orq.contains('\0'))) {
+            return Err(format!(
+                "config.json (orq): under WSL give orq's Linux path from / (or just orq), not {orq}"
+            ));
+        }
         return Ok(Launcher::Wsl {
             wsl,
-            orq: cfg.orq.clone().unwrap_or_else(|| "orq".into()),
+            orq,
+            path: wsl_path(cfg),
         });
     }
     for (src, raw) in [
@@ -232,5 +264,67 @@ mod tests {
         assert!(resolve_launcher(&wsl, None, &path, None)
             .unwrap_err()
             .contains("wsl.exe"));
+    }
+
+    /// A Windows home, on every OS: nothing here may lean on a Unix home.
+    fn windows_home() -> PathBuf {
+        PathBuf::from("C:\\Users\\me")
+    }
+
+    #[test]
+    fn under_wsl_tilde_is_refused_with_the_linux_path_to_give() {
+        let e = checked_path("~/queues/queue.toml", Some(&windows_home()), true).unwrap_err();
+        assert!(e.contains("/home/<you>/queues/queue.toml"), "{e}");
+        assert!(checked_path("/home/me/q.toml", Some(&windows_home()), true).is_ok());
+        assert!(checked_path("C:\\q.toml", Some(&windows_home()), true).is_err());
+    }
+
+    #[test]
+    fn under_wsl_there_is_no_default_queue_and_the_path_goes_to_linux() {
+        let cfg = FileConfig {
+            wsl: true,
+            path_extra: vec![
+                "/home/me/.cargo/bin".into(),
+                "~/x".into(),
+                "C:\\tools".into(),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(default_queue(&cfg), None);
+        assert_eq!(wsl_path(&cfg), format!("/home/me/.cargo/bin:{WSL_PATH}"));
+        assert_eq!(
+            default_queue(&FileConfig::default()).as_deref(),
+            Some(DEFAULT_QUEUE)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn under_wsl_the_launcher_runs_env_with_the_linux_path_and_refuses_a_windows_orq() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("orq-desktop-wsl-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let wsl = d.join("wsl.exe");
+        std::fs::write(&wsl, "").unwrap();
+        std::fs::set_permissions(&wsl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cfg = FileConfig {
+            wsl: true,
+            orq: Some("/home/me/.cargo/bin/orq".into()),
+            ..Default::default()
+        };
+        let path = d.as_os_str();
+        let l = resolve_launcher(&cfg, None, path, Some(&windows_home())).unwrap();
+        assert_eq!(
+            l.prefix(),
+            [
+                "-e".to_string(),
+                "env".into(),
+                format!("PATH={WSL_PATH}"),
+                "/home/me/.cargo/bin/orq".into()
+            ]
+        );
+        cfg.orq = Some("~/.cargo/bin/orq".into());
+        assert!(resolve_launcher(&cfg, None, path, Some(&windows_home())).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

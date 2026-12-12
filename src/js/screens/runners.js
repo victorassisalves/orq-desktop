@@ -2,7 +2,7 @@
 // Slots, PR and CI: slots from orq status; fix rounds and PRs from orq report.
 import { html } from '../html.js';
 import { arr, obj } from '../contract.js';
-import { src, inScope, heading, limitBadge, median, latestStart, loading, seal } from '../ui.js';
+import { src, inScope, heading, limitBadge, median, latestStart, byNewest, loading, seal } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -15,10 +15,9 @@ export function render(c) {
   const reps = (c.reports || []).filter((r) => inScope(scope, r.project));
   const items = reps.flatMap((r) => arr(obj(r.doc).items).map((it) => ({ project: r.project, it: obj(it) })));
   const byItem = new Map(items.map((x) => [x.project + '/' + x.it.item, latestStart(x.it)]));
-  const newest = (/** @type {string} */ a, /** @type {string} */ b) => (a < b ? 1 : a > b ? -1 : 0);
   const fixRows = items
     .filter((x) => arr(x.it.rounds).length)
-    .sort((a, b) => newest(latestStart(a.it), latestStart(b.it)))
+    .sort((a, b) => byNewest(latestStart(a.it), latestStart(b.it)))
     .slice(0, 12);
   const prRows = reps
     .flatMap((r) =>
@@ -26,7 +25,7 @@ export function render(c) {
         .map(obj)
         .flatMap((si) => arr(si.prs).map((pr) => ({ project: r.project, item: si.item, pr: obj(pr) }))),
     )
-    .sort((a, b) => newest(byItem.get(a.project + '/' + a.item) || '', byItem.get(b.project + '/' + b.item) || '') || (b.pr.pr || 0) - (a.pr.pr || 0))
+    .sort((a, b) => byNewest(byItem.get(a.project + '/' + a.item) || '', byItem.get(b.project + '/' + b.item) || '') || (b.pr.pr || 0) - (a.pr.pr || 0))
     .slice(0, 10);
   const merges = reps.flatMap((r) =>
     arr(obj(obj(r.doc).outside_waits).items).flatMap((o) =>
@@ -81,7 +80,7 @@ export function render(c) {
                         <td>
                           ${arr(it.rounds)
                             .map(obj)
-                            .map((x) => i.t('runners.round', { reason: x.reason, last: x.last }))
+                            .map((x) => i.t('runners.round', { reason: i.label('round', x.reason), last: i.label('result', x.last) }))
                             .join(', ')}
                         </td>
                       </tr>`,
@@ -108,7 +107,7 @@ export function render(c) {
                   ${prRows.map(
                     ({ project, item, pr }) =>
                       html`<tr data-pr-row="${pr.pr}">
-                        <td>${i.t('inbox.pr', { n: pr.pr })}</td>
+                        <td>${i.t('inbox.pr', { pr: pr.pr })}</td>
                         <td class="mono">${project} ${item}</td>
                         <td>${pr.rounds}</td>
                         <td>

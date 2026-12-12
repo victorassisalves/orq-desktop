@@ -9,7 +9,7 @@ pub mod orq;
 pub mod platform;
 
 use serde::Serialize;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tauri::Manager;
 
 use commands::{AppState, Ctx};
@@ -19,34 +19,48 @@ use orq::Outcome;
 /// The hash of the front embedded in this binary (build.rs).
 pub const FRONT_HASH: &str = env!("FRONT_HASH");
 
-fn ctx(app: &tauri::AppHandle) -> Ctx {
-    let home = app.path().home_dir().ok();
-    let (cfg, cfg_error) = match app.path().app_config_dir() {
-        Ok(dir) => match FileConfig::read(&dir) {
-            Ok(c) => (c, None),
-            Err(e) => (FileConfig::default(), Some(e)),
-        },
-        Err(e) => (FileConfig::default(), Some(e.to_string())),
-    };
-    let inherited = std::env::var_os("PATH");
-    let child_path = config::child_path(
-        &cfg,
-        inherited.as_deref(),
-        &config::read_etc_paths(),
-        home.as_deref(),
-    );
-    Ctx {
-        cfg,
-        cfg_error,
-        home,
-        child_path,
-        env_bin: std::env::var("ORQ_BIN").ok(),
-    }
+/// `/etc/paths` and `/etc/paths.d`, read once: they change with an installer, not while the app runs.
+static ETC_PATHS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// The context of a call, cached until `config.json` changes (its modification time), so the
+/// polling neither rereads the config nor `/etc/paths.d` every few seconds.
+fn ctx(app: &tauri::AppHandle, state: &AppState) -> Arc<Ctx> {
+    let dir = app.path().app_config_dir();
+    let stamp = dir
+        .as_ref()
+        .ok()
+        .and_then(|d| std::fs::metadata(d.join(config::CONFIG_FILE)).ok())
+        .and_then(|m| m.modified().ok());
+    state.ctx_cached(stamp, || {
+        let home = app.path().home_dir().ok();
+        let (cfg, cfg_error) = match &dir {
+            Ok(dir) => match FileConfig::read(dir) {
+                Ok(c) => (c, None),
+                Err(e) => (FileConfig::default(), Some(e)),
+            },
+            Err(e) => (FileConfig::default(), Some(e.to_string())),
+        };
+        let inherited = std::env::var_os("PATH");
+        let child_path = config::child_path(
+            &cfg,
+            inherited.as_deref(),
+            ETC_PATHS.get_or_init(config::read_etc_paths),
+            home.as_deref(),
+        );
+        Ctx {
+            cfg,
+            cfg_error,
+            home,
+            child_path,
+            env_bin: std::env::var("ORQ_BIN").ok(),
+        }
+    })
 }
 
 #[derive(Serialize)]
 struct AppInfo {
-    queue: String,
+    queue: Option<String>,
+    wsl: bool,
     orq: Option<String>,
     orq_error: Option<String>,
     config_file: Option<String>,
@@ -57,15 +71,12 @@ struct AppInfo {
 }
 
 #[tauri::command]
-fn app_info(app: tauri::AppHandle) -> AppInfo {
-    let c = ctx(&app);
+fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> AppInfo {
+    let c = ctx(&app, &state);
     let launcher = c.launcher();
     AppInfo {
-        queue: c
-            .cfg
-            .queue
-            .clone()
-            .unwrap_or_else(|| config::DEFAULT_QUEUE.into()),
+        queue: config::default_queue(&c.cfg),
+        wsl: c.cfg.wsl,
         orq: launcher.as_ref().ok().map(|l| l.describe()),
         orq_error: launcher.err(),
         config_file: app
@@ -73,7 +84,7 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
             .app_config_dir()
             .ok()
             .map(|d| d.join(config::CONFIG_FILE).display().to_string()),
-        config_error: c.cfg_error,
+        config_error: c.cfg_error.clone(),
         front: FRONT_HASH,
         platform: std::env::consts::OS,
         log_file: applog::file().map(|p| p.display().to_string()),
@@ -88,7 +99,7 @@ async fn orq_read(
     path: String,
 ) -> Result<Outcome, ()> {
     let state = Arc::clone(&state);
-    let c = ctx(&app);
+    let c = ctx(&app, &state);
     let started = std::time::Instant::now();
     let (sub2, path2) = (sub.clone(), path.clone());
     let out = tauri::async_runtime::spawn_blocking(move || {
@@ -104,6 +115,12 @@ async fn orq_read(
     Ok(out)
 }
 
+/// A screen that failed or an uncaught error in the front, into the app's log.
+#[tauri::command]
+fn log_front(level: String, message: String) {
+    commands::log_front(&level, &message);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -115,7 +132,7 @@ pub fn run() {
             applog::line(&format!("started, front {FRONT_HASH}"));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_info, orq_read])
+        .invoke_handler(tauri::generate_handler![app_info, orq_read, log_front])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
             applog::line(&format!("the app could not start: {e}"));

@@ -74,9 +74,9 @@ export function render(c) {
       ${phases.map((p) => {
         const l = d.lastByPhase[p];
         return html`<div class="card tile" data-last-phase="${p}">
-          <div class="l">${p}</div>
+          <div class="l">${i.label('phase', p)}</div>
           <div class="v v18">${l.agent || '?'}</div>
-          <div class="d mono">${l.model || i.t('uso.default_model')}${l.effort ? i.t('agents.effort', { e: l.effort }) : ''}</div>
+          <div class="d mono">${l.model || i.t('uso.default_model')}${l.effort ? i.t('agents.effort', { e: i.label('effort', l.effort) }) : ''}</div>
           <div class="d">${l.project} ${l.item}${i.t('ui.dot_sep')}${i.time(l.started)}</div>
         </div>`;
       })}
@@ -99,10 +99,10 @@ export function render(c) {
           ${rows.map(
             (r) =>
               html`<tr data-agent-row="${r.phase + '|' + r.agent + '|' + (r.model || '')}">
-                <td>${r.phase}</td>
+                <td>${i.label('phase', r.phase)}</td>
                 <td>${r.agent}</td>
                 <td class="mono">${r.model || i.t('uso.default_model')}</td>
-                <td>${r.effort || i.t('common.none')}</td>
+                <td>${i.label('effort', r.effort)}</td>
                 <td class="num">${r.n}</td>
                 <td class="num">${r.closed ? i.pct(r.ok / r.closed) : i.t('common.no_data')}</td>
                 <td class="num">${i.dur(median(r.ms))}</td>

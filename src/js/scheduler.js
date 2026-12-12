@@ -8,7 +8,7 @@ import { arr, obj, docProblem } from './contract.js';
 
 /**
  * @typedef {{ kind: string, doc?: any, [k: string]: any }} Outcome
- * @typedef {{ doc: any, at: number, err: Outcome | null, tried: number, name: string }} ReportSlot
+ * @typedef {{ doc: import('./docs.js').ReportDoc | null, at: number, err: Outcome | null, tried: number, name: string }} ReportSlot
  * @typedef {{
  *   queue: string, gen: number, busy: boolean,
  *   status: any, pending: any, at: { status: number, pending: number },
@@ -44,6 +44,8 @@ export function createScheduler(deps) {
   let queueDue = false,
     wantReports = false,
     running = false;
+  /** The project path whose report is being read now, or ''. */
+  let reading = '';
   /** Projects to read again now, whatever their age (the reload button). */
   let forced = new Set();
   const changed = () => deps.onChange && deps.onChange(s);
@@ -87,6 +89,7 @@ export function createScheduler(deps) {
     changed();
     try {
       for (;;) {
+        if (queueDue && !s.queue) queueDue = false; // no queue yet: nothing to read
         if (queueDue) {
           queueDue = false;
           const gen = s.gen,
@@ -117,9 +120,12 @@ export function createScheduler(deps) {
         if (!p) break;
         const gen = s.gen;
         const prev = s.reports.get(p.path);
-        const out = await read('report', p.path);
+        reading = p.path;
+        changed();
+        const out = await read('report', p.path).finally(() => (reading = ''));
         forced.delete(p.path);
         if (gen !== s.gen) continue;
+        /** @type {ReportSlot} */
         const slot = { doc: prev ? prev.doc : null, at: prev ? prev.at : 0, err: null, tried: now(), name: String(p.name) };
         if (out.kind === 'ok') {
           slot.doc = out.doc;
@@ -162,14 +168,42 @@ export function createScheduler(deps) {
       queueDue = true;
       return loop();
     },
-    /** Reports as screens read them: null until one arrived or failed. */
-    reportList() {
-      const list = [...s.reports.entries()].filter(([, r]) => r.doc || r.err);
-      if (!list.length) return null;
-      return list.filter(([, r]) => r.doc).map(([path, r]) => ({ project: r.name, path, doc: r.doc }));
+    /**
+     * The reports of the projects in `scope` ('all' or a project name), as screens read them.
+     * Each project of the last good status is in one state: `reading` (now), `queued` (not read
+     * yet), `ok` (has a document, maybe an older one) or `failed` (no document, an error).
+     * `list` is null while no project in scope has a document and some are still to come, so a
+     * screen shows "reading" and never a zero; `waiting` names the projects still to come when
+     * some already arrived, so a partial view says it is partial. A queue with no project to
+     * report on is ready and empty.
+     * @param {string} scope
+     */
+    reportView(scope) {
+      const mine = projects().filter((p) => scope === 'all' || p.name === scope);
+      /** @type {{ project: string, path: string, doc: any }[]} */
+      const list = [];
+      /** @type {string[]} */
+      const waiting = [];
+      /** @type {Record<string, 'reading' | 'queued' | 'ok' | 'failed'>} */
+      const state = {};
+      for (const p of mine) {
+        const r = s.reports.get(p.path);
+        const name = String(p.name);
+        if (r && r.doc) {
+          list.push({ project: name, path: p.path, doc: r.doc });
+          state[name] = 'ok';
+        } else if (r && r.err) state[name] = 'failed';
+        else {
+          state[name] = reading === p.path ? 'reading' : 'queued';
+          waiting.push(name);
+        }
+      }
+      const failed = Object.values(state).filter((x) => x === 'failed').length;
+      return { list: list.length || failed || !waiting.length ? list : null, waiting, state };
     },
-    reportErrors() {
-      return [...s.reports.values()].filter((r) => r.err).map((r) => ({ project: r.name, err: r.err, at: r.at }));
+    /** The failed reports in `scope`, with the time of the last good one. */
+    reportErrors(scope = 'all') {
+      return [...s.reports.values()].filter((r) => r.err && (scope === 'all' || r.name === scope)).map((r) => ({ project: r.name, err: r.err, at: r.at }));
     },
     pollMs,
   };

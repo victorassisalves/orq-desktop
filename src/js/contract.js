@@ -13,52 +13,158 @@ export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? /**
 /** A map keyed by document text, with no prototype (no `__proto__` surprises). */
 export const dict = () => /** @type {Record<string, any>} */ (Object.create(null));
 
+/**
+ * A shape: `'str' | 'num' | 'bool' | 'any'`, with a trailing `?` when null or missing is fine;
+ * `[shape]` for a required array, `['?', shape]` for an optional one; an object of shapes, with
+ * `'?': true` when the object itself may be null or missing. Keys a shape does not name are
+ * not checked (v1 documents only gain keys).
+ * @typedef {string | any[] | { [k: string]: any }} Shape
+ */
+
 const isObj = (/** @type {unknown} */ v) => !!v && typeof v === 'object' && !Array.isArray(v);
-const isStr = (/** @type {unknown} */ v) => typeof v === 'string';
-const isStrOrNull = (/** @type {unknown} */ v) => v == null || typeof v === 'string';
-const isNumOrNull = (/** @type {unknown} */ v) => v == null || (typeof v === 'number' && isFinite(v));
+/** @type {Record<string, (v: unknown) => boolean>} */
+const SCALAR = {
+  str: (v) => typeof v === 'string',
+  num: (v) => typeof v === 'number' && isFinite(v),
+  bool: (v) => typeof v === 'boolean',
+  any: () => true,
+};
 
 /**
- * Checks `list[i][key]` with `ok` for every element; returns the first bad place.
- * @param {unknown} list @param {string} where @param {Record<string, (v: unknown) => boolean>} keys
+ * The first place where `v` does not fit `shape`, as text; null when it fits.
+ * @param {unknown} v @param {Shape} shape @param {string} where
+ * @returns {string | null}
  */
-function each(list, where, keys) {
-  if (!Array.isArray(list)) return where + ' is not an array';
-  for (let i = 0; i < list.length; i++) {
-    if (!isObj(list[i])) return where + '[' + i + '] is not an object';
-    for (const [k, ok] of Object.entries(keys)) if (!ok(list[i][k])) return where + '[' + i + '].' + k + ' has the wrong type';
+function check(v, shape, where) {
+  if (typeof shape === 'string') {
+    const opt = shape.endsWith('?');
+    if (v == null) return opt ? null : where + ' is missing';
+    return SCALAR[opt ? shape.slice(0, -1) : shape](v) ? null : where + ' has the wrong type';
+  }
+  if (Array.isArray(shape)) {
+    const opt = shape[0] === '?';
+    if (v == null && opt) return null;
+    if (!Array.isArray(v)) return where + ' is not an array';
+    const inner = opt ? shape[1] : shape[0];
+    for (let n = 0; n < v.length; n++) {
+      const bad = check(v[n], inner, where + '[' + n + ']');
+      if (bad) return bad;
+    }
+    return null;
+  }
+  if (v == null && shape['?']) return null;
+  if (!isObj(v)) return where + ' is not an object';
+  const o = /** @type {Record<string, unknown>} */ (v);
+  for (const [k, sub] of Object.entries(shape)) {
+    if (k === '?') continue;
+    const bad = check(o[k], sub, where ? where + '.' + k : k);
+    if (bad) return bad;
   }
   return null;
 }
 
-/** @type {Record<string, (doc: Record<string, any>) => string | null>} */
-const SHAPES = {
-  status: (d) =>
-    (!isObj(d.limits) && 'limits is not an object') ||
-    each(d.entries, 'entries', { project: isStr, item: isStr, state: isStr, list: isStrOrNull, reason: isStrOrNull, text: isStrOrNull }) ||
-    each(d.projects, 'projects', { name: isStr, path: isStrOrNull }) ||
-    arr(d.projects)
-      .map((p, i) => each(p.items == null ? [] : p.items, 'projects[' + i + '].items', { id: isStr }))
-      .find(Boolean) ||
-    null,
-  pending: (d) =>
-    (!isNumOrNull(d.count) && 'count is not a number') ||
-    each(d.entries, 'entries', { id: isStr, project: isStr, item: isStrOrNull, reason: isStr, action: isStr, why: isStrOrNull, next: isStrOrNull }) ||
-    null,
-  report: (d) =>
-    each(d.items, 'items', { item: isStr }) ||
-    arr(d.items)
-      .map((it, i) =>
-        each(it.attempts, 'items[' + i + '].attempts', {
-          phase: isStrOrNull,
-          agent: isStrOrNull,
-          started: isStrOrNull,
-          cost_usd: isNumOrNull,
-          wall_ms: isNumOrNull,
-        }),
-      )
-      .find(Boolean) ||
-    null,
+const LIMIT = { '?': true, used: 'num?', allowed: 'num?' };
+const ANSWER = { '?': true, choice: 'str?', at: 'str?' };
+const SLOT = { index: 'num?', state: 'str?', pid: 'num?', session_dir: 'str?', detail: 'str?' };
+const STATUS_ITEM = {
+  id: 'str',
+  areas: 'str?',
+  worktree: 'str?',
+  item_file_error: 'str?',
+  item_lock_error: 'str?',
+  branches: ['?', 'str'],
+  card: { '?': true, complete: 'bool?', criteria: 'num?', gaps: ['?', 'str'], text: 'str?' },
+  last_row: { '?': true, phase: 'str?', attempt: 'num?', kind: 'str?', result: 'str?', at: 'str?' },
+  item_lock: { '?': true, held: 'bool?', pid: 'num?' },
+};
+const COUNTS = { '?': true, ok: 'num?', refused: 'num?', failed: 'num?', wrong_test: 'num?', interrupted: 'num?' };
+const TOKENS = { '?': true, input: 'num?', cache_read: 'num?', cache_write: 'num?', output: 'num?', reasoning: 'num?' };
+
+/** Every field a screen reads, per document. @type {Record<'status' | 'pending' | 'report', Shape>} */
+export const SHAPES = {
+  status: {
+    file: 'str?',
+    item_locks_error: 'str?',
+    limits: { wip: LIMIT, sessions: LIMIT, runners: LIMIT },
+    slots: { '?': true, runners: ['?', SLOT], sessions: ['?', SLOT] },
+    // `answer` here is the choice's name (orq-status), not the object orq-pending has.
+    entries: [{ project: 'str', item: 'str', state: 'str', list: 'str?', reason: 'str?', text: 'str?', start: 'str?', held: 'bool?', answer: 'str?' }],
+    projects: [
+      {
+        name: 'str',
+        path: 'str?',
+        problem: 'str?',
+        wip: LIMIT,
+        in_progress: ['?', 'str'],
+        stale_base: 'str?',
+        stale_base_behind: 'num?',
+        stale_base_detail: 'str?',
+        card_gate: 'bool?',
+        items: ['?', STATUS_ITEM],
+      },
+    ],
+  },
+  pending: {
+    count: 'num?',
+    held: 'num?',
+    file: 'str?',
+    entries: [
+      {
+        id: 'str',
+        project: 'str',
+        item: 'str?',
+        reason: 'str',
+        action: 'str',
+        why: 'str?',
+        next: 'str?',
+        held: 'bool?',
+        wrong_test: 'str?',
+        branches: ['?', 'str'],
+        refusal: ['?', 'str'],
+        command: { '?': true, text: 'str?', argv: ['?', 'str'] },
+        evidence: { '?': true, item_file: 'str?', journal: 'str?', log: 'str?', worktree: 'str?', wrong_test_report: 'str?' },
+        pr: { '?': true, number: 'num?', url: 'str?' },
+        decisions: ['?', { label: 'str?', text: 'str?' }],
+        answer: ANSWER,
+      },
+    ],
+  },
+  report: {
+    not_measured: ['?', 'str'],
+    items: [
+      {
+        item: 'str',
+        attempts: [
+          { phase: 'str?', agent: 'str?', model: 'str?', effort: 'str?', started: 'str?', result: 'str?', cost_usd: 'num?', wall_ms: 'num?', tokens: TOKENS },
+        ],
+        ci_fix_rounds: 'num?',
+        review_fix_rounds: 'num?',
+        rounds: ['?', { reason: 'str?', last: 'str?' }],
+        total: { '?': true, attempts: 'num?', cost_usd: 'num?', cost_known: 'num?', wall_ms: 'num?', results: COUNTS },
+      },
+    ],
+    shipcraft: {
+      '?': true,
+      reason: 'str?',
+      items: ['?', { item: 'str?', prs: ['?', { pr: 'num?', rounds: 'num?', first_round_approved: 'bool?', red_to_merge: 'num?' }] }],
+    },
+    outside_waits: {
+      '?': true,
+      median_ms: 'num?',
+      median_items: 'num?',
+      effort_not_measured: 'str?',
+      items: [
+        '?',
+        {
+          item: 'str?',
+          open: 'num?',
+          waited_ms: 'num?',
+          waits: ['?', { kind: 'str?', ms: 'num?', phase: 'str?', result: 'str?' }],
+          outside_actions: { '?': true, merges: 'num?', reruns: 'num?', hand_repairs: 'num?' },
+        },
+      ],
+    },
+  },
 };
 
 /**
@@ -70,7 +176,7 @@ export function docProblem(kind, doc) {
   const d = /** @type {Record<string, any>} */ (doc);
   if (d.schema !== SCHEMAS[kind]) return 'schema ' + JSON.stringify(d.schema) + ', expected ' + JSON.stringify(SCHEMAS[kind]);
   if (d.version !== 1) return 'version ' + JSON.stringify(d.version) + ' of ' + SCHEMAS[kind] + '; this app reads version 1 only';
-  return SHAPES[kind](d);
+  return check(d, SHAPES[kind], '');
 }
 
 /** Pending actions the app knows; an unknown one is read as read_status (orq's item 053). */

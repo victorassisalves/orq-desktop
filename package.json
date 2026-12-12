@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "tauri dev",
-    "build:app": "tauri build --bundles app && node scripts/check-bundle.cjs",
+    "build:app": "node scripts/build.cjs",
     "check:bundle": "node scripts/check-bundle.cjs",
     "icons": "tauri icon icon-source.svg",
     "test": "node --test tests/*.test.js",
@@ -21,14 +21,15 @@
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
     "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
-    "check:windows": "sh scripts/check-windows.sh",
-    "check": "npm test && npm run lint && npm run format && npm run typecheck && npm run rust:fmt && npm run rust:clippy && npm run rust:test && npm run check:windows"
+    "check:windows": "sh scripts/check-windows.sh --required",
+    "check": "npm test && npm run lint && npm run format && npm run typecheck && npm run rust:fmt && npm run rust:clippy && npm run rust:test && sh scripts/check-windows.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@tauri-apps/cli": "2.13.0",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "happy-dom": "21.0.4",
     "prettier": "3.10.2",
     "typescript": "7.0.2"
   }

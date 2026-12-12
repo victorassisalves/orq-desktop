@@ -1,7 +1,8 @@
 // @ts-check
 // A tagged template that escapes every value by default. Only `raw()` and nested `html`
 // results go in as markup. Text a person reads never sits in a template's static parts: it
-// comes from the catalog (i18n.js), and a test reads the static parts to refuse it.
+// comes from the catalog (i18n.js); the lint rule orq/no-prose (eslint.config.js) reads every
+// template's static parts and refuses it.
 
 /** Markup that is already safe. */
 export class Safe {
@@ -22,13 +23,6 @@ export function escape(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
 }
 
-/** @type {((statics: readonly string[]) => void) | null} */
-let sink = null;
-/** Tests only: receives the static parts of every template rendered. */
-export function setStaticsSink(/** @type {((statics: readonly string[]) => void) | null} */ fn) {
-  sink = fn;
-}
-
 /** @param {unknown} v @returns {string} */
 function part(v) {
   if (v == null || v === false || v === true) return '';
@@ -42,7 +36,6 @@ function part(v) {
  * @param {...unknown} values
  */
 export function html(strings, ...values) {
-  if (sink) sink(strings);
   let out = strings[0];
   for (let i = 0; i < values.length; i++) out += part(values[i]) + strings[i + 1];
   return new Safe(out);

@@ -1,9 +1,12 @@
 // @ts-check
 // The app shell: navigation, the top bar, the language and the screens. Every orq read goes
 // through the scheduler (scheduler.js), one call at a time. A screen that throws shows an error
-// card; an error anywhere else shows a banner. A refresh that changes nothing touches no DOM.
+// card; an error anywhere else shows a banner, and both reach the app's log. A refresh that
+// changes nothing touches no DOM; one that changes a part replaces only that part. main.js
+// builds the app over the real window; tests build it over their own.
 import { html, raw, str } from './html.js';
 import { arr, obj } from './contract.js';
+import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
 import { outcomeCard, screenError } from './screens/errors.js';
@@ -58,47 +61,60 @@ const ICONS = {
 };
 const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '') + '</svg>');
 
-/** Writes markup only when it changed; keeps focus (by data-key), open sections and scroll. */
-export function patch(/** @type {HTMLElement} */ el, /** @type {string} */ markup) {
-  if (el.dataset.markup === markup) return false;
-  const act = /** @type {HTMLElement | null} */ (document.activeElement);
-  const focusKey = act && el.contains(act) ? act.dataset.key || '' : '';
-  /** @type {Map<string, boolean>} */
-  const open = new Map();
-  for (const d of el.querySelectorAll('details[data-key]'))
-    open.set(/** @type {HTMLElement} */ (d).dataset.key || '', /** @type {HTMLDetailsElement} */ (d).open);
-  const top = el.scrollTop;
-  el.innerHTML = markup;
-  el.dataset.markup = markup;
-  for (const d of el.querySelectorAll('details[data-key]')) {
-    const was = open.get(/** @type {HTMLElement} */ (d).dataset.key || '');
-    if (was !== undefined) /** @type {HTMLDetailsElement} */ (d).open = was;
-  }
-  // Bar widths go through the CSSOM: the CSP refuses inline style attributes.
-  for (const b of el.querySelectorAll('[data-w]')) /** @type {HTMLElement} */ (b).style.width = /** @type {HTMLElement} */ (b).dataset.w + '%';
-  if (focusKey) {
-    const f = /** @type {HTMLElement | null} */ (el.querySelector('[data-key="' + CSS.escape(focusKey) + '"]'));
-    if (f) f.focus();
-  }
-  el.scrollTop = top;
-  return true;
-}
-
 /**
- * The shell, built over the page's document and a backend. `invoke` is Tauri's (absent in a
- * plain browser); `storage` is localStorage or a stand-in.
- * @param {{ invoke: ((cmd: string, args?: any) => Promise<any>) | null, storage: { get: (k: string) => string | null, set: (k: string, v: string) => void }, languages: readonly string[], pollMs?: number, reportMs?: number }} env
+ * @typedef {{
+ *   invoke: import('./tauri.js').Invoke | null,
+ *   storage: { get: (k: string) => string | null, set: (k: string, v: string) => void },
+ *   languages: readonly string[],
+ *   pollMs?: number,
+ *   reportMs?: number,
+ *   fatalMs?: number,
+ *   now?: () => number,
+ * }} Env
  */
+
+/** Text from an error for the log and the banner: the stack when there is one. */
+const errText = (/** @type {unknown} */ e) => (e instanceof Error ? e.stack || e.message : String(e));
+
+/** @param {Env} env */
 export function createApp(env) {
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
-  const UI = { view: 'board', project: 'all', info: /** @type {any} */ (null), fatal: /** @type {string | null} */ (null) };
+  const UI = {
+    view: 'board',
+    project: 'all',
+    /** @type {any} */ info: null,
+    /** @type {string | null} */ fatal: null,
+    /** When the fatal error happened and in which cycle: see cycle(). */
+    fatalAt: 0,
+    fatalCycle: 0,
+    cycles: 0,
+  };
+  const now = env.now || Date.now;
+  /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
+  const fatalMs = env.fatalMs ?? 60_000;
   let i = makeI18n(pickLocale(env.storage.get('locale'), env.languages));
 
+  /** Messages already logged: a screen that throws throws on every redraw, and the log gets it once. */
+  const logged = new Set();
+  /** One line in the app's log, once per distinct message; never throws, never waits. */
+  const log = (/** @type {'error' | 'warn'} */ level, /** @type {string} */ message) => {
+    const text = message.slice(0, 4000);
+    // Keyed by the first line: the same error reached from another caller has another stack.
+    const key = text.split('\n', 1)[0];
+    if (!env.invoke || logged.has(key)) return;
+    if (logged.size >= 200) logged.clear();
+    logged.add(key);
+    env.invoke('log_front', { level, message: text }).catch(() => {});
+  };
+
   const sched = createScheduler({
-    read: (sub, path) =>
-      env.invoke
-        ? env.invoke('orq_read', { sub, path })
-        : Promise.resolve({ kind: 'invalid_request', detail: 'no backend: open this page through the app (npm run dev)' }),
+    read: async (sub, path) => {
+      if (!env.invoke) return { kind: 'invalid_request', detail: 'no backend: open this page through the app (npm run dev)' };
+      const out = await env.invoke('orq_read', { sub, path });
+      // orq missing or unstartable: the config may have changed, so read app_info again.
+      if (out && (out.kind === 'not_found' || out.kind === 'spawn_failed')) await refreshInfo();
+      return out;
+    },
     onChange: () => render(),
     pollMs: env.pollMs,
     reportMs: env.reportMs,
@@ -122,7 +138,10 @@ export function createApp(env) {
   }
 
   /** @returns {Ctx} */
-  const ctx = () => ({ i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: sched.reportList(), info: UI.info });
+  function ctx() {
+    const v = sched.reportView(UI.project);
+    return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info };
+  }
 
   function renderNav() {
     const s = sched.state;
@@ -145,7 +164,7 @@ export function createApp(env) {
         data-key="${'nav-' + id}"
         ${UI.view === id ? raw('aria-current="page"') : ''}
       >
-        ${ico(id)}${i.t('nav.' + id)}${id === 'inbox' && need ? html`<span class="count">${need}</span>` : ''}
+        ${ico(id)}${i.t('nav.' + id)}${id === 'inbox' && need ? html`<span class="count">${i.num(need)}</span>` : ''}
       </button>`;
     const front = UI.info && UI.info.front ? i.t('nav.front', { hash: String(UI.info.front).slice(0, 7) }) : '';
     const markup = str(
@@ -154,7 +173,18 @@ export function createApp(env) {
           ><span>${i.t('nav.app')}<small title="${i.t('nav.front_tip')}">${i.t('nav.read_only')}${front}</small></span>
         </div>
         <div class="navgroup">${i.t('nav.projects')}</div>
-        ${['all', ...projects].map((n) => html`<button class="navitem proj ${UI.project === n ? 'sel' : ''}" data-act="project" data-v="${n}" data-key="${'proj-' + n}" aria-pressed="${UI.project === n ? 'true' : 'false'}"><span class="pdot${n === 'all' ? ' all' : ''}"></span><span class="pname">${n === 'all' ? i.t('nav.all') : n}</span></button>`)}
+        ${['all', ...projects].map(
+          (n) =>
+            html`<button
+              class="navitem proj ${UI.project === n ? 'sel' : ''}"
+              data-act="project"
+              data-v="${n}"
+              data-key="${'proj-' + n}"
+              aria-pressed="${UI.project === n ? 'true' : 'false'}"
+            >
+              <span class="pdot${n === 'all' ? ' all' : ''}"></span><span class="pname">${n === 'all' ? i.t('nav.all') : n}</span>
+            </button>`,
+        )}
         ${NAV.map(
           ([g, ids]) =>
             html`<div class="navgroup">${i.t(g)}</div>
@@ -166,15 +196,16 @@ export function createApp(env) {
     patch($('nav'), markup);
   }
 
-  /** The top bar is built once per language; a refresh only updates its state, so typing is never lost. */
+  /**
+   * The top bar is built once per language. The queue field shows the active queue until the
+   * person types; then it keeps their draft until they open it (submit) or clear it.
+   */
   function renderTop() {
     if (!document.getElementById('qf')) {
       $('top').innerHTML = str(
         html`<form class="row grow gap6" data-form="queue">
-            <label class="small muted" for="qf">${i.t('top.queue')}</label><input id="qf" type="text" class="grow mono small qf" spellcheck="false" /><button
-              class="btn sm"
-              type="submit"
-            >
+            <label class="small muted" for="qf">${i.t('top.queue')}</label
+            ><input id="qf" data-key="queue" type="text" class="grow mono small qf" spellcheck="false" /><button class="btn sm" type="submit">
               ${i.t('top.open')}
             </button>
           </form>
@@ -184,8 +215,10 @@ export function createApp(env) {
           <span class="small muted" id="readstate"></span
           ><button class="btn icon" id="reloadbtn" data-act="reload" title="${i.t('top.reload')}" aria-label="${i.t('top.reload')}">${ico('reload')}</button>`,
       );
-      /** @type {HTMLInputElement} */ ($('qf')).value = sched.state.queue;
     }
+    const qf = /** @type {HTMLInputElement} */ ($('qf'));
+    // Never under the person's cursor: while the field has focus, what is in it is theirs.
+    if (qf.dataset.draft !== 'yes' && document.activeElement !== qf && qf.value !== sched.state.queue) qf.value = sched.state.queue;
     /** @type {HTMLSelectElement} */ ($('lang')).value = i.locale;
     const s = sched.state;
     $('readstate').textContent = s.busy ? i.t('top.reading') : i.t('top.read_at', { at: s.at.status ? i.timeSec(s.at.status) : i.t('top.never') });
@@ -204,42 +237,68 @@ export function createApp(env) {
         : ''
     }
     ${info.config_error ? html`<div class="attention"><b>${i.t('setup.bad_config')}</b> <span class="mono small">${info.config_error}</span></div>` : ''}
-    ${UI.fatal ? html`<div class="attention" data-kind="app_error"><b>${i.t('err.app')}</b> <span class="mono small">${UI.fatal}</span></div>` : ''}`;
+    ${
+      UI.fatal
+        ? html`<div class="attention" data-kind="app_error">
+            <b>${i.t('err.app')}</b>
+            <pre class="small pre">${UI.fatal}</pre>
+          </div>`
+        : ''
+    }`;
   }
 
   const errBlock = (/** @type {string} */ what, /** @type {any} */ out, /** @type {number} */ had) =>
     html`${outcomeCard(i, what, out)}${had ? html`<p class="small muted" data-stale>${i.t('err.stale', { at: i.timeSec(had) })}</p>` : ''}`;
 
+  /** The view as keyed regions: patch() replaces only the regions whose markup changed. */
   function viewMarkup() {
     const s = sched.state;
     const v = SCREENS[UI.view] || SCREENS.board;
-    /** @type {unknown[]} */
-    const parts = [setupProblem()];
+    /** @type {[string, unknown][]} */
+    const parts = [['setup', setupProblem()]];
+    const out = () => str(parts.map(([k, m]) => html`<div data-region="${k}">${m}</div>`));
+    if (!s.queue) {
+      parts.push([
+        'queue',
+        html`<div class="card" data-empty="queue">
+          <b>${i.t('setup.no_queue')}</b>
+          <p class="small muted">${i.t('setup.no_queue_hint')}</p>
+        </div>`,
+      ]);
+      return out();
+    }
     if (v.doc) {
       const err = s.err[v.doc];
-      if (err) parts.push(errBlock('orq ' + v.doc + ' ' + s.queue + ' --json', err, s[v.doc] ? s.at[v.doc] : 0));
+      if (err) parts.push(['err-' + v.doc, errBlock('orq ' + v.doc + ' ' + s.queue + ' --json', err, s[v.doc] ? s.at[v.doc] : 0)]);
       if (!s[v.doc]) {
-        if (!err) parts.push(html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq ' + v.doc })}</p>`);
-        return str(parts);
+        if (!err) parts.push(['loading', html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq ' + v.doc })}</p>`]);
+        return out();
       }
     } else if (!s.status) {
       // Usage and Agents read no status, but without one there are no projects to report on.
       if (s.err.status)
-        parts.push(errBlock('orq status ' + s.queue + ' --json', s.err.status, 0), html`<p class="small muted">${i.t('err.report_needs_status')}</p>`);
-      else parts.push(html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq status' })}</p>`);
-      return str(parts);
+        parts.push([
+          'err-status',
+          html`${errBlock('orq status ' + s.queue + ' --json', s.err.status, 0)}
+            <p class="small muted">${i.t('err.report_needs_status')}</p>`,
+        ]);
+      else parts.push(['loading', html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq status' })}</p>`]);
+      return out();
     }
-    if (v.report)
-      for (const r of sched.reportErrors().filter((r) => UI.project === 'all' || r.project === UI.project))
-        parts.push(errBlock('orq report ' + r.project + ' --json', r.err, r.at));
+    if (v.report) {
+      for (const r of sched.reportErrors(UI.project)) parts.push(['err-report-' + r.project, errBlock('orq report ' + r.project + ' --json', r.err, r.at)]);
+      const rv = sched.reportView(UI.project);
+      if (rv.list && rv.waiting.length)
+        parts.push(['partial', html`<p class="small muted" data-partial>${i.t('ui.partial', { list: i.list(rv.waiting) })}</p>`]);
+    }
     try {
-      parts.push(v.render(ctx()));
+      parts.push(['screen', v.render(ctx())]);
     } catch (e) {
-      console.error(e);
-      parts.push(screenError(i, e));
+      log('error', 'screen ' + UI.view + ': ' + errText(e));
+      parts.push(['screen', screenError(i, e)]);
     }
-    if (v.report) parts.push(html`<p class="small muted mt12">${i.t('ui.report_note')}</p>`);
-    return str(parts);
+    if (v.report) parts.push(['note', html`<p class="small muted mt12">${i.t('ui.report_note')}</p>`]);
+    return out();
   }
 
   function render() {
@@ -248,8 +307,9 @@ export function createApp(env) {
       renderTop();
       patch($('view'), viewMarkup());
     } catch (e) {
-      console.error(e);
-      $('view').textContent = String(e instanceof Error ? e.stack || e.message : e);
+      log('error', 'render: ' + errText(e));
+      forget($('view'));
+      $('view').textContent = errText(e);
     }
   }
 
@@ -264,8 +324,23 @@ export function createApp(env) {
     env.storage.set('locale', l);
     i = makeI18n(pickLocale(l, []));
     document.documentElement.lang = i.locale;
+    const draft = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
+    const keep = draft && draft.dataset.draft === 'yes' ? draft.value : null;
     $('top').innerHTML = '';
     render();
+    if (keep != null) {
+      const qf = /** @type {HTMLInputElement} */ ($('qf'));
+      qf.value = keep;
+      qf.dataset.draft = 'yes';
+    }
+  }
+  /** Opens a queue: it becomes the active one, the draft ends, and everything is read again. */
+  function openQueue(/** @type {string} */ q) {
+    env.storage.set('queue', q);
+    UI.project = 'all';
+    const qf = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
+    if (qf) delete qf.dataset.draft;
+    return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
   }
 
   document.addEventListener('click', (ev) => {
@@ -277,6 +352,7 @@ export function createApp(env) {
       UI.project = v;
       $('view').scrollTop = 0;
       render();
+      sched.wantReports(wantsReports());
     } else if (b.dataset.act === 'reload') {
       refreshInfo().then(render);
       if (wantsReports()) sched.wantReports(true, true);
@@ -288,34 +364,44 @@ export function createApp(env) {
       );
     }
   });
+  document.addEventListener('input', (ev) => {
+    const el = /** @type {HTMLInputElement} */ (ev.target);
+    if (el.id === 'qf') el.dataset.draft = el.value.trim() && el.value !== sched.state.queue ? 'yes' : '';
+  });
   document.addEventListener('submit', (ev) => {
     const f = /** @type {HTMLElement} */ (ev.target);
     if (!f.matches('[data-form="queue"]')) return;
     ev.preventDefault();
     const q = /** @type {HTMLInputElement} */ ($('qf')).value.trim();
-    if (!q) return;
-    env.storage.set('queue', q);
-    UI.project = 'all';
-    sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
+    if (q) openQueue(q);
   });
   document.addEventListener('change', (ev) => {
     const el = /** @type {HTMLElement} */ (ev.target);
     if (el.id === 'lang') setLocale(/** @type {HTMLSelectElement} */ (el).value);
   });
 
-  /** One read cycle: app info (it can change: config, orq on the PATH), the queue, due reports. */
+  /**
+   * One read cycle: the queue, then the due reports. A fatal banner clears after a whole cycle
+   * with no new error that starts once the banner has been up for `fatalMs`.
+   */
   async function cycle() {
-    await refreshInfo();
+    const n = ++UI.cycles;
+    const old = UI.fatal != null && now() - UI.fatalAt >= fatalMs;
     await sched.refresh();
     await sched.wantReports(wantsReports());
+    if (old && UI.fatal && UI.fatalCycle < n) {
+      UI.fatal = null;
+      render();
+    }
   }
 
+  /** Reads app_info, picks the queue (saved, else the config's, else none) and reads it. */
   async function start() {
     document.documentElement.lang = i.locale;
     await refreshInfo();
-    const queue = env.storage.get('queue') || (UI.info && UI.info.queue) || '~/queues/queue.toml';
-    render();
-    await sched.setQueue(queue);
+    const queue = env.storage.get('queue') || (UI.info && UI.info.queue) || (env.invoke ? '' : '~/queues/queue.toml');
+    if (queue) await sched.setQueue(queue);
+    else render();
   }
 
   return {
@@ -323,55 +409,17 @@ export function createApp(env) {
     cycle,
     go,
     setLocale,
+    openQueue,
     render,
     sched,
     ui: UI,
-    /** A global error shows as a banner over the screen. */
-    fatal(/** @type {string} */ msg) {
-      UI.fatal = msg;
+    /** An uncaught error: a banner over the screen until a later clean cycle, and a log line. */
+    fatal(/** @type {unknown} */ e) {
+      UI.fatal = errText(e);
+      UI.fatalAt = now();
+      UI.fatalCycle = UI.cycles + 1;
+      log('error', 'uncaught: ' + UI.fatal);
       render();
     },
   };
-}
-
-// In the app (or a browser) the module starts itself; tests set __ORQ_TEST__ and call createApp.
-if (typeof window !== 'undefined' && !(/** @type {any} */ (window).__ORQ_TEST__)) {
-  const tauri = /** @type {any} */ (window).__TAURI__;
-  const app = createApp({
-    invoke: tauri && tauri.core ? tauri.core.invoke : null,
-    storage: {
-      get: (k) => {
-        try {
-          return localStorage.getItem(k);
-        } catch {
-          return null;
-        }
-      },
-      set: (k, v) => {
-        try {
-          localStorage.setItem(k, v);
-        } catch {
-          /* no storage */
-        }
-      },
-    },
-    languages: navigator.languages || [navigator.language || ''],
-  });
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const theme = () => {
-    document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
-  };
-  dark.addEventListener('change', theme);
-  theme();
-  window.addEventListener('error', (ev) => app.fatal(ev.message || String(ev.error)));
-  window.addEventListener('unhandledrejection', (ev) => app.fatal(String(ev.reason)));
-  // The window coming back reads again right away; the timer keeps reading while it is shown.
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) app.cycle();
-  });
-  window.addEventListener('focus', () => app.cycle());
-  app.start();
-  setInterval(() => {
-    if (!document.hidden) app.cycle();
-  }, app.sched.pollMs);
 }

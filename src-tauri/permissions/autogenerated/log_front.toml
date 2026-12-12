@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-log-front"
+description = "Enables the log_front command without any pre-configured scope."
+commands.allow = ["log_front"]
+
+[[permission]]
+identifier = "deny-log-front"
+description = "Denies the log_front command without any pre-configured scope."
+commands.deny = ["log_front"]

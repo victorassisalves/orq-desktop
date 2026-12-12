@@ -3,7 +3,7 @@
 // command and the evidence. The answers (orq answer) stay disabled until orq item 082 brings
 // `orq answer --json` and an error document; the app sends nothing today.
 import { html } from '../html.js';
-import { arr, obj, actionCode, EVIDENCE_KEYS } from '../contract.js';
+import { arr, obj, actionCode, canAnswer, EVIDENCE_KEYS } from '../contract.js';
 import { src, inScope, heading, off } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -19,6 +19,11 @@ function card(c, pe) {
   const evidence = EVIDENCE_KEYS.filter((k) => typeof ev[k] === 'string' && ev[k]);
   const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
   const decisions = arr(pe.decisions).map(obj);
+  // Only the answers orq takes for this action (orq answer, item 069); disabled until item 082.
+  const answers = [
+    canAnswer(pe.action, 'retry') ? off(i, 'inbox.answer_retry', 'inbox.answer_tip') : '',
+    canAnswer(pe.action, 'hold') ? off(i, 'inbox.answer_hold', 'inbox.answer_tip') : '',
+  ].filter(Boolean);
   return html`<div class="card pend mb8" data-id="${pe.id}" data-action="${action}">
     <div class="row">
       <b class="mono grow">${pe.id}</b
@@ -27,7 +32,7 @@ function card(c, pe) {
     </div>
     <div class="small mono" title="${i.t('inbox.why_tip')}">${pe.why}</div>
     <div class="small mt4"><b>${i.t('inbox.next')}</b> <span class="mono">${pe.next}</span></div>
-    ${pr ? html`<div class="small mt4" data-pr="${pr.number}"><b>${i.t('inbox.pr', { n: pr.number })}</b> <span class="mono muted">${pr.url}</span></div>` : ''}
+    ${pr ? html`<div class="small mt4" data-pr="${pr.number}"><b>${i.t('inbox.pr', { pr: pr.number })}</b> <span class="mono muted">${pr.url}</span></div>` : ''}
     ${
       refusal.length
         ? html`<div class="small mt6" data-refusal>
@@ -59,8 +64,8 @@ function card(c, pe) {
           </div>`
         : ''
     }
-    ${pe.item != null && !merge ? html`<div class="row mt6">${off(i, 'inbox.answer_retry', 'inbox.answer_tip')}${off(i, 'inbox.answer_hold', 'inbox.answer_tip')}</div>` : ''}
-    ${pe.answer ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: obj(pe.answer).choice, at: i.time(obj(pe.answer).at) })}</div>` : ''}
+    ${answers.length ? html`<div class="row mt6">${answers}</div>` : ''}
+    ${pe.answer ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: i.label('choice', obj(pe.answer).choice), at: i.time(obj(pe.answer).at) })}</div>` : ''}
   </div>`;
 }
 

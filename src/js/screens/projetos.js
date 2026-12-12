@@ -6,6 +6,16 @@ import { src, inScope, heading, limitBadge, lastRowText } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
+/** The card_gate and base badges of a project. @param {Ctx} c @param {Record<string, any>} p */
+function badges(c, p) {
+  const { i } = c;
+  const gate = p.card_gate ? html`<span class="badge">${i.t('th.card_gate')}</span>` : '';
+  const base = p.stale_base_behind
+    ? html`<span class="badge warn" title="${p.stale_base_detail}">${i.t('board.behind', { n: p.stale_base_behind })}</span>`
+    : html`<span class="badge">${i.t('proj.base', { base: i.label('base', p.stale_base) })}</span>`;
+  return html`${gate}${base}`;
+}
+
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
@@ -20,7 +30,7 @@ export function render(c) {
         html`<div class="card mb12" data-project="${p.name}">
           <div class="row">
             <h2 class="grow m0">${p.name}</h2>
-            ${limitBadge(i, 'limit.wip', p.wip)}${p.card_gate ? html`<span class="badge">${i.t('th.card_gate')}</span>` : ''}${p.stale_base_behind ? html`<span class="badge warn" title="${p.stale_base_detail}">${i.t('board.behind', { n: p.stale_base_behind })}</span>` : html`<span class="badge">${i.t('proj.base', { base: i.label('base', p.stale_base) })}</span>`}
+            ${limitBadge(i, 'limit.wip', p.wip)}${badges(c, p)}
           </div>
           <p class="small mono muted">${p.path}</p>
           ${p.problem ? html`<div class="attention"><b>${i.t('proj.unread')}</b> <span class="mono small">${p.problem}</span></div>` : ''}
