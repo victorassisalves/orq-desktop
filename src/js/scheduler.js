@@ -17,6 +17,12 @@ import { arr, obj, docProblem } from './contract.js';
  * }} State
  */
 
+/** orq-error's journal_missing (orq item 082): the project has no run yet. */
+const noRunsYet = (/** @type {Outcome} */ out) => out.kind === 'refused' && !!out.refusal && out.refusal.code === 'journal_missing';
+
+/** An orq-report v1 with no items: what a project with no runs reads as. */
+const emptyReport = () => /** @type {import('./docs.js').ReportDoc} */ ({ schema: 'orq-report', version: 1, items: [], not_measured: [] });
+
 /**
  * @param {{
  *   read: (sub: string, path: string) => Promise<Outcome>,
@@ -27,12 +33,6 @@ import { arr, obj, docProblem } from './contract.js';
  *   reportMs?: number,
  * }} deps
  */
-/** orq-error's journal_missing (orq item 082): the project has no run yet. */
-const noRunsYet = (/** @type {Outcome} */ out) => out.kind === 'refused' && !!out.refusal && out.refusal.code === 'journal_missing';
-
-/** An orq-report v1 with no items: what a project with no runs reads as. */
-const emptyReport = () => /** @type {import('./docs.js').ReportDoc} */ ({ schema: 'orq-report', version: 1, items: [], not_measured: [] });
-
 export function createScheduler(deps) {
   const now = deps.now || (() => Date.now());
   const pollMs = deps.pollMs ?? 15000;
