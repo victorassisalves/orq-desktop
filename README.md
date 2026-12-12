@@ -1,0 +1,75 @@
+# orq desktop
+
+App desktop do orq (Tauri 2), **só leitura**. Mostra três telas com dados reais:
+
+- **Quadro**: `orq status <fila> --json` (orq-status v1)
+- **Precisa de você**: `orq pending <fila> --json` (orq-pending v1)
+- **Uso e custo**: `orq report <projeto> --json` (orq-report v1), um por projeto da fila
+
+O backend Rust roda só esses três subcomandos do binário `orq`, sem shell, uma chamada por vez, com prazo (20 s para status e pending, 90 s para o report). Uma recusa do orq (exit 1, as linhas `orq refused:` / `Why:` / `Next:`) aparece na tela. O app não roda `orq run`, `orq queue`, `orq answer` nem `shipcraft`: os botões desses comandos ficam desabilitados com o selo "ainda sem back".
+
+## Pré-requisitos
+
+- Rust (stable) e Node 20 ou mais novo; Xcode Command Line Tools no macOS.
+- O binário `orq` (0.39.0 ou mais novo). No repositório do orq: `cargo install --path crates/orq-cli --locked`.
+
+## Configuração
+
+Um `.app` aberto pelo Finder não herda o PATH do terminal. O app procura o `orq` nesta ordem: chave `orq` do `config.json`, a variável `ORQ_BIN`, e então o PATH que ele monta (`path_extra`, PATH herdado, `/etc/paths`, `~/.cargo/bin`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). O orq roda git, gh e shipcraft, então ponha em `path_extra` a pasta de cada um que não esteja nesses lugares.
+
+`~/Library/Application Support/dev.drakentide.orq-desktop/config.json` (toda chave é opcional):
+
+```json
+{
+  "orq": "~/.cargo/bin/orq",
+  "queue": "~/queues/queue.toml",
+  "path_extra": ["~/.local/shipcraft-2/bin"]
+}
+```
+
+A fila padrão é `~/queues/queue.toml`. Dá para trocar no campo "Fila" do topo (o app lembra a última).
+
+## Rodar em dev
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+## Gerar o .app
+
+```bash
+npm run build:app
+```
+
+O app sai em `src-tauri/target/release/bundle/macos/orq.app`. Ele não é assinado: na primeira vez, abra com o botão direito → Abrir.
+
+## Testes
+
+```bash
+npm test
+```
+
+```bash
+cd src-tauri && cargo test
+```
+
+- `tests/contract.test.js`: as funções de tela reais sobre as fixtures reais, e a regra do contrato (chaves desconhecidas não mudam a tela; código desconhecido aparece como o próprio código; ação desconhecida vira `read_status`).
+- `src-tauri/src/orq.rs` e `config.rs`: lista fechada de subcomandos, argv sem shell, recusa em três linhas, prazo que mata o filho, stdout grande, PATH do filho.
+
+## Fixtures
+
+Em `fixtures/`, geradas com o orq 0.39.0 (main 7819bad) em 2026-12-11, só com comandos de leitura:
+
+- `status-real.json`, `pending-real-empty.json`, `report-real.json`: a fila real (`~/queues/queue.toml`) e o journal real do orq.
+- `loja-status.json`, `loja-pending.json`: uma fila descartável com um item recusado e um parado depois do PR, para o pending não ficar vazio. Caminhos trocados por `/fixture`.
+- `refusal-status.stderr.txt`, `refusal-report.stderr.txt`: recusas reais.
+
+Para gerar de novo: rode os mesmos comandos com `--json` e substitua os arquivos; os testes dizem o que mudou.
+
+## Contrato com o back
+
+Os documentos v1 só ganham chaves, nunca mudam nem perdem. O app ignora chaves desconhecidas e recusa um documento com `schema` errado ou `version` diferente de 1.
