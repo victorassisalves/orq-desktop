@@ -22,6 +22,7 @@ import { arr, obj, docProblem } from './contract.js';
  *   read: (sub: string, path: string) => Promise<Outcome>,
  *   now?: () => number,
  *   onChange?: (s: State) => void,
+ *   onBadDoc?: (sub: string, path: string, problem: string) => void,
  *   pollMs?: number,
  *   reportMs?: number,
  * }} deps
@@ -49,6 +50,8 @@ export function createScheduler(deps) {
   /** Projects to read again now, whatever their age (the reload button). */
   let forced = new Set();
   const changed = () => deps.onChange && deps.onChange(s);
+  /** A document orq gave that the contract refuses: the app logs it (orq said ok). */
+  const onBadDoc = deps.onBadDoc || (() => {});
 
   /** A read whose document is checked here too; a wrong document is a bad_json outcome. */
   async function read(/** @type {'status' | 'pending' | 'report'} */ sub, /** @type {string} */ path) {
@@ -60,7 +63,10 @@ export function createScheduler(deps) {
     }
     if (out && out.kind === 'ok') {
       const p = docProblem(sub, out.doc);
-      if (p) return { kind: 'bad_json', detail: p };
+      if (p) {
+        onBadDoc(sub, path, p);
+        return { kind: 'bad_json', detail: p };
+      }
     }
     return out || { kind: 'spawn_failed', detail: 'no answer' };
   }
@@ -82,7 +88,15 @@ export function createScheduler(deps) {
     );
   }
 
-  async function loop() {
+  /** The loop in flight: a second caller waits for it (it picks up what that caller asked for). */
+  /** @type {Promise<void> | null} */
+  let current = null;
+  function loop() {
+    if (!current) current = run().finally(() => (current = null));
+    return current;
+  }
+
+  async function run() {
     if (running) return;
     running = true;
     s.busy = true;

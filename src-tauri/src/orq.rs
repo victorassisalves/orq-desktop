@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use crate::platform::{self, Launcher};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -124,6 +125,13 @@ pub enum Outcome {
     TooLarge {
         limit_bytes: u64,
     },
+    /// orq exited, but a process outside its group (one that called `setsid`, say) still
+    /// holds its output, and what arrived is not a whole document. `stuck` names the pipes.
+    OutputHeld {
+        exit: Option<i32>,
+        stuck: Vec<&'static str>,
+        after_ms: u64,
+    },
     Busy,
     InvalidRequest {
         detail: String,
@@ -224,50 +232,98 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
     }
 }
 
-/// What a reader thread hands back: the bytes it kept and whether the stream had more.
-type Drained = (Vec<u8>, bool);
-
-/// Reads at most `cap` bytes; `true` when the stream had more. The rest is drained and dropped
-/// so the child never blocks on a full pipe. The result comes through a channel, so the caller
-/// can stop waiting for it (a process that outlives orq may hold the pipe open forever).
-fn drain<R: Read + Send + 'static>(r: R, cap: usize) -> mpsc::Receiver<Drained> {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut buf = Vec::new();
-        let mut limited = r.take(cap as u64 + 1);
-        let _ = limited.read_to_end(&mut buf);
-        let over = buf.len() > cap;
-        if over {
-            buf.truncate(cap);
-            let _ = std::io::copy(&mut limited.into_inner(), &mut std::io::sink());
-        }
-        let _ = tx.send((buf, over));
-    });
-    rx
+/// What a reader has gathered so far. The reader thread appends to it and marks the end, so
+/// the caller can take what arrived at any moment, even when the pipe never closes.
+#[derive(Default)]
+struct Stream {
+    buf: Vec<u8>,
+    over: bool,
+    eof: bool,
+    /// The caller stopped waiting for this reader; it ends when the pipe closes.
+    abandoned: bool,
 }
 
-/// Waits for both readers until `until`; `None` when either is still blocked then.
-fn collect(
-    out: &mpsc::Receiver<Drained>,
-    err: &mpsc::Receiver<Drained>,
-    until: Instant,
-) -> Option<(Drained, Drained)> {
-    let left = || until.saturating_duration_since(Instant::now());
-    let o = out.recv_timeout(left()).ok()?;
-    let e = err.recv_timeout(left()).ok()?;
-    Some((o, e))
+type Shared = Arc<Mutex<Stream>>;
+
+fn lock(s: &Shared) -> std::sync::MutexGuard<'_, Stream> {
+    s.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Reader threads still blocked on a pipe that something outside orq's group holds open.
+static ABANDONED: AtomicUsize = AtomicUsize::new(0);
+/// Past this many, calls are refused until those pipes close: each costs a thread.
+const MAX_ABANDONED: usize = 16;
+
+/// Reads into a shared [`Stream`], keeping at most `cap` bytes and draining the rest so the
+/// child never blocks on a full pipe.
+fn reader<R: Read + Send + 'static>(mut r: R, cap: usize) -> Shared {
+    let shared: Shared = Arc::default();
+    let mine = Arc::clone(&shared);
+    thread::spawn(move || {
+        let mut chunk = [0u8; 64 * 1024];
+        loop {
+            match r.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut s = lock(&mine);
+                    let room = cap.saturating_sub(s.buf.len());
+                    if n > room {
+                        s.over = true;
+                    }
+                    let keep = n.min(room);
+                    s.buf.extend_from_slice(&chunk[..keep]);
+                }
+            }
+        }
+        let mut s = lock(&mine);
+        s.eof = true;
+        if s.abandoned {
+            ABANDONED.fetch_sub(1, Ordering::SeqCst);
+        }
+    });
+    shared
+}
+
+/// Waits until both streams ended or `until` passes; true when both ended.
+fn wait_eof(a: &Shared, b: &Shared, until: Instant) -> bool {
+    loop {
+        if lock(a).eof && lock(b).eof {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Stops waiting for a reader that has not ended; it is counted until its pipe closes.
+fn abandon(s: &Shared) {
+    let mut s = lock(s);
+    if !s.eof && !s.abandoned {
+        s.abandoned = true;
+        ABANDONED.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 /// How long the readers get after orq exits before the app stops what orq left running.
 const AFTER_EXIT_GRACE: Duration = Duration::from_millis(1000);
 /// How long the readers get after that stop.
 const AFTER_STOP_GRACE: Duration = Duration::from_millis(1000);
+/// How often the app looks whether orq exited.
+const POLL: Duration = Duration::from_millis(15);
 
 /// The command the app starts, before spawning: the launcher, orq's arguments, the child's
-/// PATH, no stdin, piped output, its own process group, and never `ORQ_SESSION`.
-pub fn command(launcher: &Launcher, argv: &[String], child_path: &OsStr) -> Command {
+/// PATH, no stdin, piped output, and never `ORQ_SESSION`. Its own process group (or job) comes
+/// with [`platform::Group::spawn`].
+pub fn command(
+    launcher: &Launcher,
+    argv: &[String],
+    child_path: &OsStr,
+    deadline: Duration,
+) -> Command {
     let mut cmd = Command::new(launcher.program());
-    cmd.args(launcher.prefix())
+    cmd.args(launcher.prefix(deadline))
         .args(argv)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -275,16 +331,18 @@ pub fn command(launcher: &Launcher, argv: &[String], child_path: &OsStr) -> Comm
         .env("PATH", child_path)
         // A process the app starts is never an agent session.
         .env_remove("ORQ_SESSION");
-    platform::own_group(&mut cmd);
     cmd
 }
 
 /// Runs orq, reading stdout and stderr at once (the report is over 300 KB: without this the
-/// child blocks on a full pipe), with a cap on each. At the deadline the whole process group
-/// stops, so git, gh and shipcraft started by orq stop too. After orq exits, a process it left
-/// behind may still hold a pipe open (an ssh ControlPersist master, say): the readers get a
-/// short grace, then the group is stopped, and the call never waits past its deadline plus
-/// that stop. A reader still blocked then is left behind; the call slot is freed either way.
+/// child blocks on a full pipe), with a cap on each.
+///
+/// At the deadline the whole group stops, so git, gh and shipcraft started by orq stop too.
+/// After orq exits, a process it left behind may still hold a pipe (an ssh ControlPersist
+/// master, say): the readers get a short grace, then the group is stopped, the leader still
+/// unreaped so its pgid is not reused. A process that left the group can hold a pipe even
+/// then: the call takes what arrived, which is a whole document or `output_held`, and leaves
+/// that reader behind. The call never waits past its deadline plus the stop.
 pub fn run(
     launcher: &Launcher,
     sub: Sub,
@@ -293,72 +351,118 @@ pub fn run(
     deadline: Duration,
     cap: usize,
 ) -> Outcome {
+    let held = ABANDONED.load(Ordering::SeqCst);
+    if held >= MAX_ABANDONED {
+        return Outcome::SpawnFailed {
+            detail: format!(
+                "{held} earlier calls still have output held open by processes orq left outside its group; stop them and try again"
+            ),
+        };
+    }
     let started = Instant::now();
-    let mut child = match command(launcher, argv, child_path).spawn() {
-        Ok(c) => c,
+    let mut group = match platform::Group::spawn(&mut command(launcher, argv, child_path, deadline))
+    {
+        Ok(g) => g,
         Err(e) => {
             return Outcome::SpawnFailed {
                 detail: format!("{}: {e}", launcher.describe()),
             }
         }
     };
-    let pid = child.id();
-    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        platform::stop_group(&mut child, Duration::ZERO);
+    let (Some(stdout), Some(stderr)) = (group.child().stdout.take(), group.child().stderr.take())
+    else {
+        group.stop();
+        let _ = group.reap();
         return Outcome::SpawnFailed {
             detail: "orq started without its output pipes".into(),
         };
     };
-    let out = drain(stdout, cap);
-    let err = drain(stderr, cap);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if started.elapsed() >= deadline => {
-                platform::stop_group(&mut child, Duration::from_millis(500));
-                break None;
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(15)),
+    let out = reader(stdout, cap);
+    let err = reader(stderr, cap);
+    let end = started + deadline;
+    let timed_out = loop {
+        match group.exited() {
+            Ok(true) => break false,
+            Ok(false) if Instant::now() >= end => break true,
+            Ok(false) => thread::sleep(POLL),
             Err(e) => {
-                platform::stop_group(&mut child, Duration::ZERO);
+                group.stop();
+                let _ = group.reap();
                 return Outcome::SpawnFailed {
                     detail: format!("waiting for orq failed: {e}"),
                 };
             }
         }
     };
-    let Some(status) = status else {
-        // The group is stopped, so the pipes close and both readers end; they are not awaited
-        // past a short grace in case something escaped the group.
-        let _ = collect(&out, &err, Instant::now() + AFTER_STOP_GRACE);
+    if timed_out {
+        group.stop();
+        let _ = group.reap();
+        if !wait_eof(&out, &err, Instant::now() + AFTER_STOP_GRACE) {
+            abandon(&out);
+            abandon(&err);
+        }
         return Outcome::Timeout {
             after_ms: started.elapsed().as_millis() as u64,
         };
-    };
-    let end = (started + deadline).max(Instant::now());
-    let read = match collect(&out, &err, (Instant::now() + AFTER_EXIT_GRACE).min(end)) {
-        Some(r) => Some(r),
-        None => {
-            // orq is gone but something it started holds a pipe: stop its group.
-            platform::stop_orphans(pid);
-            collect(&out, &err, Instant::now() + AFTER_STOP_GRACE)
-        }
-    };
+    }
+    // orq exited and is not reaped yet: its group can still be signalled safely.
+    let mut ended = wait_eof(
+        &out,
+        &err,
+        (Instant::now() + AFTER_EXIT_GRACE).min(end.max(Instant::now())),
+    );
+    if !ended {
+        group.stop();
+        ended = wait_eof(&out, &err, Instant::now() + AFTER_STOP_GRACE);
+    }
+    let code = group.reap().and_then(|s| s.code());
     let ms = started.elapsed().as_millis() as u64;
-    let Some(((stdout, out_over), (stderr, err_over))) = read else {
-        return Outcome::Timeout { after_ms: ms };
-    };
-    if out_over || err_over {
+    let (o, e) = (lock(&out), lock(&err));
+    if o.over || e.over {
         return Outcome::TooLarge {
             limit_bytes: cap as u64,
         };
     }
-    classify(sub, status.code(), &stdout, &stderr, ms)
+    let outcome = classify(sub, code, &o.buf, &e.buf, ms);
+    let stuck: Vec<&'static str> = [("stdout", o.eof), ("stderr", e.eof)]
+        .into_iter()
+        .filter(|(_, eof)| !eof)
+        .map(|(n, _)| n)
+        .collect();
+    drop((o, e));
+    if ended {
+        return outcome;
+    }
+    abandon(&out);
+    abandon(&err);
+    crate::applog::line(&format!(
+        "orq {} exited, but {} stayed open (a process outside its group holds it)",
+        sub.word(),
+        stuck.join(" and ")
+    ));
+    // stdout complete, or a whole document already in it: what arrived is the answer.
+    if !stuck.contains(&"stdout") || matches!(outcome, Outcome::Ok { .. }) {
+        return outcome;
+    }
+    Outcome::OutputHeld {
+        exit: code,
+        stuck,
+        after_ms: ms,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An absolute path on this system: `/x` on Unix, `C:\\x` on Windows (the CI runs both).
+    fn abs(p: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{}", p.replace('/', "\\"))
+        } else {
+            p.to_string()
+        }
+    }
 
     const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures");
 
@@ -394,10 +498,11 @@ mod tests {
 
     #[test]
     fn checked_path_expands_home_and_refuses_relative_and_flags() {
-        let home = Path::new("/Users/v");
+        let home_s = abs("/Users/v");
+        let home = Path::new(&home_s);
         assert_eq!(
             checked_path("~/queues/queue.toml", Some(home), false).unwrap(),
-            PathBuf::from("/Users/v/queues/queue.toml")
+            PathBuf::from(abs("/Users/v/queues/queue.toml"))
         );
         for unix in [false, true] {
             assert!(checked_path("--json", Some(home), unix).is_err());
@@ -484,7 +589,7 @@ mod tests {
     fn the_command_drops_orq_session_and_sets_path() {
         let l = Launcher::Native(PathBuf::from("/x/orq"));
         let argv = build_argv(Sub::Status, Path::new("/q.toml")).unwrap();
-        let cmd = command(&l, &argv, OsStr::new("/a:/b"));
+        let cmd = command(&l, &argv, OsStr::new("/a:/b"), Duration::from_secs(20));
         let envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
             .map(|(k, v)| {
@@ -507,7 +612,7 @@ mod tests {
             orq: "orq".into(),
             path: "/usr/bin:/bin".into(),
         };
-        let args: Vec<String> = command(&wsl, &argv, OsStr::new(""))
+        let args: Vec<String> = command(&wsl, &argv, OsStr::new(""), Duration::from_secs(20))
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
@@ -517,6 +622,10 @@ mod tests {
                 "-e",
                 "env",
                 "PATH=/usr/bin:/bin",
+                "timeout",
+                "-k",
+                "2",
+                "19",
                 "orq",
                 "status",
                 "/q.toml",
@@ -615,6 +724,92 @@ mod tests {
                 !alive(pid)
             });
             assert!(gone, "the orphan {pid} still runs");
+        }
+
+        /// Waits for a pid in `file` to be gone, then kills it if it is not (cleanup).
+        fn reap_pidfile(file: &Path) {
+            if let Ok(pid) = std::fs::read_to_string(file) {
+                if let Ok(pid) = pid.trim().parse::<libc::pid_t>() {
+                    // SAFETY: a plain signal to a pid this test started.
+                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                }
+            }
+        }
+
+        const DOC: &str = "printf '{\"schema\":\"orq-status\",\"version\":1}'";
+
+        fn call(l: &Launcher) -> (Outcome, Duration) {
+            let t = Instant::now();
+            let o = run(
+                l,
+                Sub::Status,
+                &[],
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(20),
+                OUTPUT_CAP,
+            );
+            (o, t.elapsed())
+        }
+
+        #[test]
+        fn stdout_done_and_only_stderr_held_keeps_the_document() {
+            let d = tmp("stderr-held");
+            let l = orq(&d, &format!("{DOC}\nsleep 30 >/dev/null &\nexit 0"));
+            let (o, t) = call(&l);
+            assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+            assert!(t < Duration::from_secs(5), "{t:?}");
+        }
+
+        #[test]
+        fn stderr_done_and_only_stdout_held_keeps_the_document() {
+            let d = tmp("stdout-held");
+            let l = orq(&d, &format!("{DOC}\nsleep 30 2>/dev/null &\nexit 0"));
+            let (o, t) = call(&l);
+            assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+            assert!(t < Duration::from_secs(5), "{t:?}");
+        }
+
+        /// A process that calls setsid leaves orq's group: no stop reaches it, and it holds both
+        /// pipes. A whole document that already arrived is still the answer.
+        #[test]
+        fn a_process_outside_the_group_holding_both_pipes_does_not_turn_a_document_into_a_timeout()
+        {
+            let d = tmp("setsid-ok");
+            let pidfile = d.join("escaped.pid");
+            let l = orq(
+                &d,
+                &format!(
+                    "{DOC}\nperl -MPOSIX -e 'POSIX::setsid(); open(my $f, \">\", \"{}\"); print $f $$; close $f; sleep 30' &\nsleep 0.2\nexit 0",
+                    pidfile.display()
+                ),
+            );
+            let (o, t) = call(&l);
+            reap_pidfile(&pidfile);
+            assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+            assert!(t < Duration::from_secs(5), "{t:?}");
+        }
+
+        #[test]
+        fn a_held_pipe_with_half_a_document_is_output_held() {
+            let d = tmp("setsid-half");
+            let pidfile = d.join("escaped.pid");
+            let l = orq(
+                &d,
+                &format!(
+                    "printf '{{\"schema\":'\nperl -MPOSIX -e 'POSIX::setsid(); open(my $f, \">\", \"{}\"); print $f $$; close $f; sleep 30' &\nsleep 0.2\nexit 0",
+                    pidfile.display()
+                ),
+            );
+            let (o, t) = call(&l);
+            reap_pidfile(&pidfile);
+            match o {
+                Outcome::OutputHeld { exit, stuck, .. } => {
+                    assert_eq!(exit, Some(0));
+                    assert_eq!(stuck, ["stdout", "stderr"]);
+                }
+                other => panic!("{other:?}"),
+            }
+            assert!(t < Duration::from_secs(5), "{t:?}");
         }
 
         #[test]

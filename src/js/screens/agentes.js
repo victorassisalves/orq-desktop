@@ -84,32 +84,36 @@ export function render(c) {
     <div class="card mt12">
       <h2 class="mt0">${i.t('agents.table')}</h2>
       <div class="scrollx">
-        <table class="small">
-          <tr>
-            <th>${i.t('th.phase')}</th>
-            <th>${i.t('th.agent')}</th>
-            <th>${i.t('th.model')}</th>
-            <th>${i.t('th.effort')}</th>
-            <th class="num">${i.t('th.attempts')}</th>
-            <th class="num">${i.t('th.ok')}</th>
-            <th class="num">${i.t('th.median_time')}</th>
-            <th class="num">${i.t('th.cost')}</th>
-            <th>${i.t('th.last')}</th>
-          </tr>
-          ${rows.map(
-            (r) =>
-              html`<tr data-agent-row="${r.phase + '|' + r.agent + '|' + (r.model || '')}">
-                <td>${i.label('phase', r.phase)}</td>
-                <td>${r.agent}</td>
-                <td class="mono">${r.model || i.t('uso.default_model')}</td>
-                <td>${i.label('effort', r.effort)}</td>
-                <td class="num">${r.n}</td>
-                <td class="num">${r.closed ? i.pct(r.ok / r.closed) : i.t('common.no_data')}</td>
-                <td class="num">${i.dur(median(r.ms))}</td>
-                <td class="num">${r.known ? i.t('uso.cost_of', { cost: i.usd(r.cost), known: r.known, n: r.n }) : i.t('common.cost_unknown')}</td>
-                <td>${i.day(r.last || null)}</td>
-              </tr>`,
-          )}
+        <table class="small" data-key="agentes-table-1">
+          <thead>
+            <tr>
+              <th scope="col">${i.t('th.phase')}</th>
+              <th scope="col">${i.t('th.agent')}</th>
+              <th scope="col">${i.t('th.model')}</th>
+              <th scope="col">${i.t('th.effort')}</th>
+              <th scope="col" class="num">${i.t('th.attempts')}</th>
+              <th scope="col" class="num">${i.t('th.ok')}</th>
+              <th scope="col" class="num">${i.t('th.median_time')}</th>
+              <th scope="col" class="num">${i.t('th.cost')}</th>
+              <th scope="col">${i.t('th.last')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(
+              (r) =>
+                html`<tr data-agent-row="${r.phase + '|' + r.agent + '|' + (r.model || '')}">
+                  <td>${i.label('phase', r.phase)}</td>
+                  <td>${r.agent}</td>
+                  <td class="mono">${r.model || i.t('uso.default_model')}</td>
+                  <td>${i.label('effort', r.effort)}</td>
+                  <td class="num">${i.num(r.n)}</td>
+                  <td class="num">${r.closed ? i.pct(r.ok / r.closed) : i.t('common.no_data')}</td>
+                  <td class="num">${i.dur(median(r.ms))}</td>
+                  <td class="num">${r.known ? i.t('uso.cost_of', { cost: i.usd(r.cost), known: r.known, n: r.n }) : i.t('common.cost_unknown')}</td>
+                  <td>${i.day(r.last || null)}</td>
+                </tr>`,
+            )}
+          </tbody>
         </table>
       </div>
       <p class="small muted">${i.t('agents.note')}</p>

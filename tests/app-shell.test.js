@@ -304,3 +304,72 @@ test('the chosen project falls back to all when the queue no longer has it', asy
   b.app.render();
   assert.equal(b.app.ui.project, 'all');
 });
+
+test('Bottlenecks waits for the pending too, and shows its error', async () => {
+  const refused = { kind: 'refused', refusal: { what: 'pending refused', why: 'w', next: 'n' }, stderr: '' };
+  const b = boot((cmd, a) => (a.sub === 'pending' ? Promise.resolve(refused) : happy(cmd, a)));
+  await b.app.start();
+  await b.app.go('gargalos');
+  await settle();
+  assert.match(b.view(), /data-region="err-pending"/);
+  assert.doesNotMatch(b.view(), /data-region="screen"/, 'no screen drawn without the pending');
+});
+
+test('Usage keeps its data when a later status fails, and says how old it is', async () => {
+  let fail = false;
+  const refused = { kind: 'refused', refusal: { what: 'status refused', why: 'w', next: 'n' }, stderr: '' };
+  const b = boot((cmd, a) => (a.sub === 'status' && fail ? Promise.resolve(refused) : happy(cmd, a)));
+  await b.app.start();
+  await b.app.go('uso');
+  await settle();
+  fail = true;
+  await b.app.cycle();
+  await settle();
+  assert.match(b.view(), /data-region="err-status"/);
+  assert.match(b.view(), /data-stale/, 'the age of what is still shown');
+  assert.match(b.view(), /data-region="screen"/);
+});
+
+test('app_info failing is its own message, not "orq not found", and reaches the log', async () => {
+  const b = boot((cmd, a) => (cmd === 'app_info' ? Promise.reject(new Error('ipc down')) : happy(cmd, a)));
+  await b.app.start();
+  await settle();
+  assert.match(b.view(), /data-kind="info_error"/);
+  assert.doesNotMatch(b.view(), /data-kind="not_found"/);
+  assert.ok(b.calls.some(([c, a]) => c === 'log_front' && /app_info failed: Error: ipc down/.test(a.message)));
+});
+
+test('a document the contract refuses goes to the log as well as to the screen', async () => {
+  const bad = clone(STATUS);
+  bad.limits = 'x';
+  const b = boot((cmd, a) => (a.sub === 'status' ? ok(bad) : happy(cmd, a)));
+  await b.app.start();
+  await settle();
+  assert.match(b.view(), /data-kind="bad_json"/);
+  assert.ok(b.calls.some(([c, a]) => c === 'log_front' && a.level === 'warn' && /refuses the document: limits is not an object/.test(a.message)));
+});
+
+test('the board keeps its horizontal scroll when the status changes', async () => {
+  let doc = clone(STATUS);
+  const b = boot((cmd, a) => (a.sub === 'status' ? ok(doc) : happy(cmd, a)));
+  await b.app.start();
+  await settle();
+  const wrap = b.$('#view [data-key="board-columns"]');
+  wrap.scrollLeft = 140;
+  doc = clone(STATUS);
+  doc.entries[0].text = 'changed';
+  await b.app.cycle();
+  await settle();
+  const again = b.$('#view [data-key="board-columns"]');
+  assert.notEqual(again, wrap, 'the board was written again');
+  assert.equal(again.scrollLeft, 140);
+});
+
+test('switching the language keeps the focus on the language selector', async () => {
+  const b = boot(happy);
+  await b.app.start();
+  await settle();
+  b.$('#lang').focus();
+  b.app.setLocale('en');
+  assert.equal(b.win.document.activeElement, b.$('#lang'));
+});

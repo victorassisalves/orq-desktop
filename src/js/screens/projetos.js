@@ -2,7 +2,7 @@
 // Projects: each project of the queue and what orq status reads of each item.
 import { html } from '../html.js';
 import { arr, obj } from '../contract.js';
-import { src, inScope, heading, limitBadge, lastRowText } from '../ui.js';
+import { src, inScope, heading, limitBadge, lastRowText, baseBadge, gapList } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -10,10 +10,23 @@ import { src, inScope, heading, limitBadge, lastRowText } from '../ui.js';
 function badges(c, p) {
   const { i } = c;
   const gate = p.card_gate ? html`<span class="badge">${i.t('th.card_gate')}</span>` : '';
-  const base = p.stale_base_behind
-    ? html`<span class="badge warn" title="${p.stale_base_detail}">${i.t('board.behind', { n: p.stale_base_behind })}</span>`
-    : html`<span class="badge">${i.t('proj.base', { base: i.label('base', p.stale_base) })}</span>`;
-  return html`${gate}${base}`;
+  return html`${gate}${baseBadge(i, p)}`;
+}
+
+/** An item's lock: held or free, with its pid; or why it could not be read. @param {Ctx} c @param {Record<string, any> | null} l @param {Record<string, any>} it */
+function lockText(c, l, it) {
+  const { i } = c;
+  if (!l) return it.item_lock_error || i.t('common.none_item');
+  const pid = l.pid != null ? i.t('proj.pid', { pid: l.pid }) : '';
+  return html`<span data-lock="${l.held ? 'held' : 'free'}">${l.held ? i.t('proj.lock_held') : i.t('proj.lock_free')}${pid}</span>`;
+}
+
+/** An item card: complete with its criteria, or what it lacks. @param {Ctx} c @param {Record<string, any>} card */
+function cardText(c, card) {
+  const { i } = c;
+  if (card.complete === true) return i.t('proj.card_complete', { n: card.criteria });
+  if (card.complete === false) return i.t('proj.card_missing', { gaps: gapList(i, card.gaps) });
+  return i.t('common.none');
 }
 
 /** @param {Ctx} c */
@@ -34,35 +47,35 @@ export function render(c) {
           </div>
           <p class="small mono muted">${p.path}</p>
           ${p.problem ? html`<div class="attention"><b>${i.t('proj.unread')}</b> <span class="mono small">${p.problem}</span></div>` : ''}
-          <table class="small">
-            <tr>
-              <th>${i.t('th.item')}</th>
-              <th>${i.t('th.areas')}</th>
-              <th>${i.t('th.last_row')}</th>
-              <th>${i.t('th.item_lock')}</th>
-              <th>${i.t('th.worktree')}</th>
-              <th>${i.t('th.branches')}</th>
-              <th>${i.t('th.card')}</th>
-            </tr>
-            ${arr(p.items)
-              .map(obj)
-              .map((it) => {
-                const l = it.item_lock ? obj(it.item_lock) : null,
-                  card = obj(it.card);
-                return html`<tr data-item="${p.name + '/' + it.id}">
-                  <td class="mono">${it.id}</td>
-                  <td>${it.areas || '*'}</td>
-                  <td>${lastRowText(i, it.last_row) || i.t('common.none_f')}</td>
-                  <td>
-                    ${l ? html`<span data-lock="${l.held ? 'held' : 'free'}">${l.held ? i.t('proj.lock_held') : i.t('proj.lock_free')}${l.pid != null ? i.t('proj.pid', { pid: l.pid }) : ''}</span>` : it.item_lock_error || i.t('common.none_item')}
-                  </td>
-                  <td class="mono">${it.worktree || i.t('common.none')}</td>
-                  <td class="mono">${arr(it.branches).join(', ') || i.t('common.none')}</td>
-                  <td>
-                    ${card.complete === true ? i.t('proj.card_complete', { n: card.criteria }) : card.complete === false ? i.t('proj.card_missing', { gaps: arr(card.gaps).join(', ') }) : i.t('common.none')}${it.item_file_error ? html`<div class="warn-text">${it.item_file_error}</div>` : ''}
-                  </td>
-                </tr>`;
-              })}
+          <table class="small" data-key="projetos-table-1">
+            <thead>
+              <tr>
+                <th scope="col">${i.t('th.item')}</th>
+                <th scope="col">${i.t('th.areas')}</th>
+                <th scope="col">${i.t('th.last_row')}</th>
+                <th scope="col">${i.t('th.item_lock')}</th>
+                <th scope="col">${i.t('th.worktree')}</th>
+                <th scope="col">${i.t('th.branches')}</th>
+                <th scope="col">${i.t('th.card')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${arr(p.items)
+                .map(obj)
+                .map((it) => {
+                  const l = it.item_lock ? obj(it.item_lock) : null,
+                    card = obj(it.card);
+                  return html`<tr data-item="${p.name + '/' + it.id}">
+                    <td class="mono">${it.id}</td>
+                    <td>${it.areas || '*'}</td>
+                    <td>${lastRowText(i, it.last_row) || i.t('common.none_f')}</td>
+                    <td>${lockText(c, l, it)}</td>
+                    <td class="mono">${it.worktree || i.t('common.none')}</td>
+                    <td class="mono">${arr(it.branches).length ? i.list(arr(it.branches).map(String)) : i.t('common.none')}</td>
+                    <td>${cardText(c, card)}${it.item_file_error ? html`<div class="warn-text">${it.item_file_error}</div>` : ''}</td>
+                  </tr>`;
+                })}
+            </tbody>
           </table>
         </div>`,
     )}`;

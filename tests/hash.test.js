@@ -1,6 +1,7 @@
 // The front hash: Node (scripts/front-hash.cjs, used by the bundle check) and Rust (build.rs,
 // embedded in the binary) must agree, or the bundle check would call every build stale.
 // src-tauri/src/lib.rs checks the Rust side against the same expected value.
+import os from 'node:os';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,7 @@ test('the Node front hash of the fixture matches the value Rust also checks', ()
 });
 
 test('hidden files (.DS_Store and the like) do not change the hash', () => {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'orq-hash-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'orq-hash-'));
   try {
     fs.cpSync(path.join(ROOT, 'tests/hash-fixture'), dir, { recursive: true });
     const before = frontHash(dir);

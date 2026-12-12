@@ -39,7 +39,7 @@ export function render(c) {
     const sl = obj(s),
       busy = sl.state && sl.state !== 'free';
     return html`<div class="slot${busy ? ' busy' : ''}" data-slot="${kind + '-' + sl.index}">
-      <b>${kind + '-' + sl.index}</b>
+      <b>${i.t('runners.slot_name', { kind: i.label('slotkind', kind), n: sl.index })}</b>
       <span class="muted small">${busy ? i.label('slot', sl.state) + (sl.pid != null ? i.t('proj.pid', { pid: sl.pid }) : '') : i.t('slot.free')}</span
       >${sl.session_dir ? html`<div class="small mono break">${sl.session_dir}</div>` : ''}${sl.detail ? html`<div class="small">${sl.detail}</div>` : ''}
     </div>`;
@@ -64,27 +64,32 @@ export function render(c) {
           wait
             ? html`<p class="small">${loading(i)}</p>`
             : fixRows.length
-              ? html`<table class="small">
-                  <tr>
-                    <th>${i.t('th.item')}</th>
-                    <th>${i.t('th.ci')}</th>
-                    <th>${i.t('th.review')}</th>
-                    <th>${i.t('th.rounds')}</th>
-                  </tr>
-                  ${fixRows.map(
-                    ({ project, it }) =>
-                      html`<tr data-fix="${project + '/' + it.item}">
-                        <td class="mono">${project} ${it.item}</td>
-                        <td>${it.ci_fix_rounds}</td>
-                        <td>${it.review_fix_rounds}</td>
-                        <td>
-                          ${arr(it.rounds)
-                            .map(obj)
-                            .map((x) => i.t('runners.round', { reason: i.label('round', x.reason), last: i.label('result', x.last) }))
-                            .join(', ')}
-                        </td>
-                      </tr>`,
-                  )}
+              ? html`<table class="small" data-key="runners-table-1">
+                  <thead>
+                    <tr>
+                      <th scope="col">${i.t('th.item')}</th>
+                      <th scope="col">${i.t('th.ci')}</th>
+                      <th scope="col">${i.t('th.review')}</th>
+                      <th scope="col">${i.t('th.rounds')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${fixRows.map(
+                      ({ project, it }) =>
+                        html`<tr data-fix="${project + '/' + it.item}">
+                          <td class="mono">${project} ${it.item}</td>
+                          <td>${i.num(it.ci_fix_rounds)}</td>
+                          <td>${i.num(it.review_fix_rounds)}</td>
+                          <td>
+                            ${i.list(
+                              arr(it.rounds)
+                                .map(obj)
+                                .map((x) => i.t('runners.round', { reason: i.label('round', x.reason), last: i.label('result', x.last) })),
+                            )}
+                          </td>
+                        </tr>`,
+                    )}
+                  </tbody>
                 </table>`
               : html`<p class="muted small">${i.t('runners.no_rounds')}</p>`
         }
@@ -96,26 +101,30 @@ export function render(c) {
           wait
             ? ''
             : prRows.length
-              ? html`<table class="small">
-                  <tr>
-                    <th>${i.t('th.pr')}</th>
-                    <th>${i.t('th.item')}</th>
-                    <th>${i.t('th.review_rounds')}</th>
-                    <th>${i.t('th.first_round')}</th>
-                    <th class="num">${i.t('th.red_to_merge')}</th>
-                  </tr>
-                  ${prRows.map(
-                    ({ project, item, pr }) =>
-                      html`<tr data-pr-row="${pr.pr}">
-                        <td>${i.t('inbox.pr', { pr: pr.pr })}</td>
-                        <td class="mono">${project} ${item}</td>
-                        <td>${pr.rounds}</td>
-                        <td>
-                          ${pr.first_round_approved === true ? i.t('common.yes') : pr.first_round_approved === false ? i.t('common.no') : i.t('common.none')}
-                        </td>
-                        <td class="num">${i.dur(typeof pr.red_to_merge === 'number' ? pr.red_to_merge * 1000 : null)}</td>
-                      </tr>`,
-                  )}
+              ? html`<table class="small" data-key="runners-table-2">
+                  <thead>
+                    <tr>
+                      <th scope="col">${i.t('th.pr')}</th>
+                      <th scope="col">${i.t('th.item')}</th>
+                      <th scope="col">${i.t('th.review_rounds')}</th>
+                      <th scope="col">${i.t('th.first_round')}</th>
+                      <th scope="col" class="num">${i.t('th.red_to_merge')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${prRows.map(
+                      ({ project, item, pr }) =>
+                        html`<tr data-pr-row="${pr.pr}">
+                          <td>${i.t('inbox.pr', { pr: pr.pr })}</td>
+                          <td class="mono">${project} ${item}</td>
+                          <td>${i.num(pr.rounds)}</td>
+                          <td>
+                            ${pr.first_round_approved === true ? i.t('common.yes') : pr.first_round_approved === false ? i.t('common.no') : i.t('common.none')}
+                          </td>
+                          <td class="num">${i.dur(typeof pr.red_to_merge === 'number' ? pr.red_to_merge * 1000 : null)}</td>
+                        </tr>`,
+                    )}
+                  </tbody>
                 </table>`
               : html`<p class="muted small">${i.t('runners.no_prs')}</p>`
         }

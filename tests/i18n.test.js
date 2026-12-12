@@ -8,7 +8,7 @@ import path from 'node:path';
 import { CATALOGS } from '../src/js/catalog.js';
 import { pickLocale, makeI18n, missing, LOCALES } from '../src/js/i18n.js';
 import { ESLint } from 'eslint';
-import { ACTIONS, COLUMNS, LISTS } from '../src/js/contract.js';
+import { CODES, COLUMNS, LISTS } from '../src/js/contract.js';
 import { str } from '../src/js/html.js';
 import { outcomeCard, screenError } from '../src/js/screens/errors.js';
 import { ROOT, SCREENS, STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, PT, EN, ctx } from './helpers.js';
@@ -47,44 +47,42 @@ test('every literal key the code asks for exists', () => {
   assert.deepEqual(missing, []);
 });
 
-test('labels cover every code the app knows: states, reasons, actions, lists, columns, outcomes', () => {
+test('labels cover every code of the contract (CODES), in both catalogs, and nothing it lacks', () => {
+  for (const [locale, cat] of Object.entries(CATALOGS)) {
+    for (const [group, list] of Object.entries(CODES)) for (const c of list) assert.ok(group + '.' + c in cat, locale + ' ' + group + '.' + c);
+    // No label for a code orq never writes (slot.running was one). `outcome.*` also holds the
+    // outcome cards' sentences, so it is left out of this check.
+    for (const k of Object.keys(cat)) {
+      const [group, code] = k.split('.');
+      if (group in CODES && group !== 'outcome' && !(/** @type {readonly string[]} */ (CODES[/** @type {keyof typeof CODES} */ (group)]).includes(code)))
+        assert.fail(locale + ' labels ' + k + ', which is not in CODES');
+    }
+  }
   const pt = CATALOGS['pt-BR'];
-  const codes = {
-    state: ['running', 'can_start', 'waits', 'waits_for_person', 'done'],
-    reason: [
-      'not_in_now',
-      'area_held',
-      'project_limit',
-      'overall_limit',
-      'overall_unknown',
-      'project_unread',
-      'stale_base',
-      'no_facts',
-      'unknown_project',
-      'started_already',
-      'card',
-      'refused',
-      'failed',
-      'wrong_test',
-      'ok_end',
-      'two_interrupts',
-      'no_rows',
-      'branch_exists',
-      'old_layout',
-      'merge_wait',
-    ],
-    action: ACTIONS,
-    list: LISTS,
-    col: [...COLUMNS.map((c) => c.id), 'other'],
-    lane: [...LISTS, 'other'],
-    outcome: ['ok', 'refused', 'usage', 'failed', 'timeout', 'not_found', 'spawn_failed', 'bad_json', 'busy', 'invalid_request', 'too_large'],
-    nav: Object.keys(SCREENS),
-  };
-  for (const [group, list] of Object.entries(codes)) for (const c of list) assert.ok(group + '.' + c in pt, group + '.' + c);
+  for (const c of [...COLUMNS.map((c) => c.id), 'other']) assert.ok('col.' + c in pt, c);
+  for (const l of [...LISTS, 'other']) assert.ok('lane.' + l in pt, l);
   for (const l of LISTS) assert.ok('lane.' + l + '.hint' in pt, l);
-  // A code the catalog does not know shows as itself.
+  for (const n of Object.keys(SCREENS)) assert.ok('nav.' + n in pt, n);
+  // A code no catalog knows shows as itself.
   assert.equal(PT.label('reason', 'brand_new'), 'brand_new');
   assert.equal(PT.label('reason', null), '—');
+});
+
+test('label() falls back to the other catalog when this one lacks the code', () => {
+  const saved = CATALOGS.en['slot.orphan'];
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    delete CATALOGS.en['slot.orphan'];
+    const seen = /** @type {string[]} */ ([]);
+    const en = makeI18n('en', { onMissing: (t) => seen.push(t) });
+    assert.equal(en.label('slot', 'orphan'), CATALOGS['pt-BR']['slot.orphan']);
+    assert.deepEqual(seen, ['i18n: en has no key slot.orphan'], 'the missing key reaches the hook (the app logs it)');
+  } finally {
+    CATALOGS.en['slot.orphan'] = saved;
+    missing.delete('en:slot.orphan');
+    console.warn = warn;
+  }
 });
 
 test('the locale comes from the saved choice, then the system, then Portuguese', () => {
@@ -161,6 +159,8 @@ test('a time from another day shows its date; today shows only the time', () => 
   const i = makeI18n('pt-BR', { now: () => noon });
   assert.equal(i.time('2026-12-12T09:05:00'), '09:05');
   assert.match(i.time('2026-12-10T09:05:00'), /^10\/12,? 09:05$/);
+  assert.match(i.time('2025-12-10T09:05:00'), /^10\/12\/2025,? 09:05$/, 'another year shows the year');
+  assert.match(i.timeSec('2025-12-10T09:05:00'), /2025/);
 });
 
 test('the lint refuses fixed text in its known forms', async () => {
@@ -174,6 +174,10 @@ test('the lint refuses fixed text in its known forms', async () => {
     'capitalized literal': "export const x = 'Nenhum';",
     'accented literal': "export const x = 'ação';",
     'two words': "export const x = 'no data';",
+    'one word put in a template': "import { html } from '../html.js'; export const x = () => html`<p>${'total'}</p>`;",
+    'one word given to toast': "export const x = (toast) => toast('copied');",
+    'one word set as textContent': "export const x = (el) => (el.textContent = 'reading');",
+    'one word set as title': "export const x = (el) => (el.title = 'reload');",
   };
   for (const [name, code] of Object.entries(bad)) {
     const [r] = await eslint.lintText(code, { filePath: path.join(ROOT, 'src/js/screens/probe.js') });
@@ -183,7 +187,7 @@ test('the lint refuses fixed text in its known forms', async () => {
     );
   }
   const fine =
-    "import { html } from '../html.js'; export const x = (i, c) => html`<p class=\"small\" data-k=\"${c}\">${i.t('board.title')}</p>`; export const y = 'read_status';";
+    "import { html } from '../html.js'; export const x = (i, c) => html`<p class=\"small\" data-k=\"${c}\">${i.t('board.title')}</p>`; export const y = 'read_status'; export const z = (log) => log('warn', 'the app refuses the document: ' + 1);";
   const [r] = await eslint.lintText(fine, { filePath: path.join(ROOT, 'src/js/screens/probe.js') });
   assert.deepEqual(
     r.messages.filter((m) => m.ruleId === 'orq/no-prose'),

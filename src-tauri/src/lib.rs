@@ -1,4 +1,4 @@
-//! The app's backend: two commands for the front, `app_info` and `orq_read`. `orq_read` runs
+//! The app's backend: three commands for the front, `app_info`, `orq_read` and `log_front`. `orq_read` runs
 //! only `orq status|pending|report <path> --json`, one call at a time (see `commands`).
 
 pub mod applog;

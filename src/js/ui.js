@@ -85,6 +85,16 @@ export function latestStart(/** @type {unknown} */ item) {
   return best;
 }
 
+/** The gaps of an item card, labeled and joined for the language. */
+export const gapList = (/** @type {I18n} */ i, /** @type {unknown} */ gaps) =>
+  i.list((Array.isArray(gaps) ? gaps : []).map((/** @type {unknown} */ g) => i.label('gap', g)));
+
+/** A project's base: how far behind (with orq's detail as a tip), or its state. */
+export const baseBadge = (/** @type {I18n} */ i, /** @type {Record<string, any>} */ p) =>
+  p.stale_base_behind
+    ? html`<span class="badge warn" title="${p.stale_base_detail}">${i.t('board.behind', { n: p.stale_base_behind })}</span>`
+    : html`<span class="badge">${i.t('proj.base', { base: i.label('base', p.stale_base) })}</span>`;
+
 /** A sort comparator for ISO times, newest first; equal (or both missing) is 0. */
 export const byNewest = (/** @type {string} */ a, /** @type {string} */ b) => (a < b ? 1 : a > b ? -1 : 0);
 

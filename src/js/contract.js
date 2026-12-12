@@ -63,10 +63,10 @@ function check(v, shape, where) {
   return null;
 }
 
-const LIMIT = { '?': true, used: 'num?', allowed: 'num?' };
-const ANSWER = { '?': true, choice: 'str?', at: 'str?' };
-const SLOT = { index: 'num?', state: 'str?', pid: 'num?', session_dir: 'str?', detail: 'str?' };
-const STATUS_ITEM = {
+const LIMIT = /** @type {const} */ ({ '?': true, used: 'num?', allowed: 'num?' });
+const ANSWER = /** @type {const} */ ({ '?': true, choice: 'str?', at: 'str?' });
+const SLOT = /** @type {const} */ ({ index: 'num?', state: 'str?', pid: 'num?', session_dir: 'str?', detail: 'str?' });
+const STATUS_ITEM = /** @type {const} */ ({
   id: 'str',
   areas: 'str?',
   worktree: 'str?',
@@ -76,12 +76,26 @@ const STATUS_ITEM = {
   card: { '?': true, complete: 'bool?', criteria: 'num?', gaps: ['?', 'str'], text: 'str?' },
   last_row: { '?': true, phase: 'str?', attempt: 'num?', kind: 'str?', result: 'str?', at: 'str?' },
   item_lock: { '?': true, held: 'bool?', pid: 'num?' },
-};
-const COUNTS = { '?': true, ok: 'num?', refused: 'num?', failed: 'num?', wrong_test: 'num?', interrupted: 'num?' };
-const TOKENS = { '?': true, input: 'num?', cache_read: 'num?', cache_write: 'num?', output: 'num?', reasoning: 'num?' };
+});
+const COUNTS = /** @type {const} */ ({ '?': true, ok: 'num?', refused: 'num?', failed: 'num?', wrong_test: 'num?', interrupted: 'num?' });
+const TOKEN_FIELDS = /** @type {const} */ ({ input: 'num?', cache_read: 'num?', cache_write: 'num?', output: 'num?', reasoning: 'num?' });
+const TOKENS = /** @type {const} */ ({ '?': true, ...TOKEN_FIELDS });
+/** Phase and item totals (orq-report `phases[]` and `items[].total`). */
+const TOTAL = /** @type {const} */ ({
+  '?': true,
+  attempts: 'num?',
+  cost_usd: 'num?',
+  cost_known: 'num?',
+  wall_ms: 'num?',
+  results: COUNTS,
+  tokens: ['?', { agent: 'str?', ...TOKEN_FIELDS }],
+});
 
-/** Every field a screen reads, per document. @type {Record<'status' | 'pending' | 'report', Shape>} */
-export const SHAPES = {
+/**
+ * Every field a screen reads, per document: the one table the run-time check (docProblem),
+ * the documents' types (types/shapes.d.ts) and the tests derive from.
+ */
+export const SHAPES = /** @type {const} */ ({
   status: {
     file: 'str?',
     item_locks_error: 'str?',
@@ -140,11 +154,12 @@ export const SHAPES = {
         ci_fix_rounds: 'num?',
         review_fix_rounds: 'num?',
         rounds: ['?', { reason: 'str?', last: 'str?' }],
-        total: { '?': true, attempts: 'num?', cost_usd: 'num?', cost_known: 'num?', wall_ms: 'num?', results: COUNTS },
+        total: TOTAL,
       },
     ],
     shipcraft: {
       '?': true,
+      measured: 'bool?',
       reason: 'str?',
       items: ['?', { item: 'str?', prs: ['?', { pr: 'num?', rounds: 'num?', first_round_approved: 'bool?', red_to_merge: 'num?' }] }],
     },
@@ -165,7 +180,7 @@ export const SHAPES = {
       ],
     },
   },
-};
+});
 
 /**
  * Null when the document can be read, or why not (a technical text, in English).
@@ -179,8 +194,53 @@ export function docProblem(kind, doc) {
   return check(d, SHAPES[kind], '');
 }
 
+/**
+ * orq's codes per group, as the screens label them with i18n's `label(group, code)`: taken from
+ * orq's own writers (orq-core status.rs, pending.rs, journal.rs, stale_base.rs, card.rs) and
+ * the app's outcome kinds. tests/i18n.test.js checks both catalogs label every one.
+ */
+export const CODES = /** @type {const} */ ({
+  state: ['can_start', 'running', 'waits', 'waits_for_person', 'done'],
+  start: ['fresh', 'resume'],
+  reason: [
+    'area_held',
+    'branch_exists',
+    'card',
+    'failed',
+    'no_facts',
+    'no_rows',
+    'not_in_now',
+    'ok_end',
+    'old_layout',
+    'overall_limit',
+    'overall_unknown',
+    'project_limit',
+    'project_unread',
+    'refused',
+    'stale_base',
+    'started_already',
+    'two_interrupts',
+    'unknown_project',
+    'wrong_test',
+    'merge_wait',
+    'unknown',
+  ],
+  action: ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status'],
+  list: ['now', 'next', 'later'],
+  phase: ['red', 'green', 'fix', 'draft'],
+  result: ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'],
+  choice: ['retry', 'hold'],
+  round: ['review', 'ci'],
+  slot: ['free', 'held', 'orphan', 'unjudged'],
+  base: ['current', 'behind', 'not_checked', 'unknown'],
+  gap: ['unread', 'section', 'problem', 'signal', 'criteria'],
+  slotkind: ['runner', 'session'],
+  tokens: ['input', 'cache_read', 'cache_write', 'output', 'reasoning'],
+  outcome: ['ok', 'refused', 'usage', 'failed', 'timeout', 'not_found', 'spawn_failed', 'bad_json', 'busy', 'invalid_request', 'too_large', 'output_held'],
+});
+
 /** Pending actions the app knows; an unknown one is read as read_status (orq's item 053). */
-export const ACTIONS = ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status'];
+export const ACTIONS = /** @type {readonly string[]} */ (CODES.action);
 export const actionCode = (/** @type {unknown} */ c) => (typeof c === 'string' && ACTIONS.includes(c) ? c : 'read_status');
 
 // orq answer <file> <id> retry|hold (orq item 069): which actions take which answer, as in
@@ -203,7 +263,7 @@ export const COLUMNS = [
 export const columnOf = (/** @type {Record<string, any>} */ e) => (COLUMNS.find((c) => c.test(e)) || { id: 'other' }).id;
 
 /** The attempt results the journal knows (orq item 019); new keys in total.results are ignored. */
-export const RESULT_KEYS = ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'];
+export const RESULT_KEYS = CODES.result;
 /** The evidence keys of a pending entry (orq item 053). */
 export const EVIDENCE_KEYS = ['item_file', 'journal', 'log', 'worktree', 'wrong_test_report'];
-export const LISTS = ['now', 'next', 'later'];
+export const LISTS = CODES.list;

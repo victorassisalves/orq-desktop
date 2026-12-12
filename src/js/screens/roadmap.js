@@ -3,9 +3,16 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, inScope, heading, itemOf, entryTitle, off } from '../ui.js';
+import { src, inScope, heading, itemOf, entryTitle, off, gapList } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
+
+/** An item card as a badge: complete, or what it lacks (orq's text as the tip). @param {import('../ui.js').I18n} i @param {Record<string, any>} card */
+function cardBadge(i, card) {
+  if (card.complete === true) return html`<span class="badge">${i.t('roadmap.card_ok', { n: card.criteria })}</span>`;
+  if (card.complete === false) return html`<span class="badge warn" title="${card.text}">${i.t('board.card_gaps', { gaps: gapList(i, card.gaps) })}</span>`;
+  return '';
+}
 
 /** @param {Ctx} c */
 export function render(c) {
@@ -25,9 +32,7 @@ export function render(c) {
           e.state === 'done' ? 'good' : e.state === 'waits_for_person' ? 'crit' : e.state === 'running' ? 'info' : e.reason === 'not_in_now' ? '' : 'warn';
         return html`<div class="ri static" data-entry="${e.project + '/' + e.item}">
           <span class="muted small">${n + 1}</span><span class="mono small nowrap">${e.project} ${e.item}</span
-          ><span class="t small muted">${it.areas || ''}</span
-          ><span class="badge ${st}" title="${e.text}">${entryTitle(i, e)}</span
-          >${card.complete === true ? html`<span class="badge">${i.t('roadmap.card_ok', { n: card.criteria })}</span>` : card.complete === false ? html`<span class="badge warn" title="${card.text}">${i.t('board.card_gaps', { gaps: arr(card.gaps).join(', ') })}</span>` : ''}
+          ><span class="t small muted">${it.areas || ''}</span><span class="badge ${st}" title="${e.text}">${entryTitle(i, e)}</span>${cardBadge(i, card)}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${i.t('roadmap.none')}</p>`}
     </section>`;

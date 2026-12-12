@@ -247,3 +247,32 @@ test('with no queue, refresh and reports read nothing', async () => {
   assert.equal(b.waiting.length, 0);
   assert.equal(s.state.busy, false);
 });
+
+test('a refresh while a loop runs waits for that loop, which reads the queue again', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  const first = s.setQueue('/q.toml');
+  let done = false;
+  const second = s.refresh().then(() => (done = true));
+  await b.answer(docs(clone(STATUS)));
+  await b.answer(docs(clone(STATUS)));
+  await settle();
+  assert.equal(done, false, 'the refresh asked for one more read of the queue');
+  await b.answer(docs(clone(STATUS)));
+  await b.answer(docs(clone(STATUS)));
+  await Promise.all([first, second]);
+  assert.equal(done, true);
+});
+
+test('a document the contract refuses is reported to onBadDoc', async () => {
+  const b = backend();
+  const seen = /** @type {string[]} */ ([]);
+  const s = createScheduler({ read: b.read, now: () => 0, onBadDoc: (sub, path, p) => seen.push(sub + ' ' + path + ' ' + p) });
+  s.setQueue('/q.toml');
+  const bad = clone(STATUS);
+  bad.limits = 'x';
+  await b.answer(() => ({ kind: 'ok', doc: bad }));
+  await settle();
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /^status \/q\.toml limits is not an object/);
+});

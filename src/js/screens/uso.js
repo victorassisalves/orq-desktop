@@ -50,6 +50,12 @@ export function usage(reports) {
   return { atts, known, cost, byAM, byPh, tok, items, itemsCost };
 }
 
+/** A total's cost with how many attempts it covers, or "unknown". @param {import('../ui.js').I18n} i @param {Record<string, any>} t */
+function costOf(i, t) {
+  if (typeof t.cost_usd !== 'number' || !t.cost_known) return i.t('common.cost_unknown');
+  return i.t('uso.cost_of', { cost: i.usd(t.cost_usd), known: t.cost_known, n: t.attempts });
+}
+
 /** @param {Ctx} c */
 export function render(c) {
   const { i, scope } = c;
@@ -76,9 +82,12 @@ export function render(c) {
     .map((r) => ({ project: r.project, o: obj(r.doc).outside_waits }))
     .filter((x) => x.o)
     .map((x) => ({ project: x.project, o: obj(x.o) }));
+  const noShipcraft = reps
+    .filter((r) => obj(obj(r.doc).shipcraft).measured === false)
+    .map((r) => html`<p class="small muted">${i.t('uso.no_shipcraft', { project: r.project, why: obj(obj(r.doc).shipcraft).reason })}</p>`);
   return html`${head}
     <p class="lead">${i.t('uso.lead')}${reps.length > 1 ? i.t('uso.lead_many', { n: reps.length }) : ''}</p>
-    ${reps.filter((r) => obj(obj(r.doc).shipcraft).measured === false).map((r) => html`<p class="small muted">${i.t('uso.no_shipcraft', { project: r.project, why: obj(obj(r.doc).shipcraft).reason })}</p>`)}
+    ${noShipcraft}
     <div class="grid g3">
       <div class="card tile" data-tile="cost">
         <div class="v">${u.known.length ? i.usd(u.cost) : i.t('common.cost_unknown')}</div>
@@ -104,18 +113,22 @@ export function render(c) {
       <div class="card">
         <h2>${i.t('uso.tokens')}</h2>
         <div class="scrollx">
-          <table class="small">
-            <tr>
-              <th>${i.t('th.agent')}</th>
-              ${TOKEN_KEYS.map((k) => html`<th class="num">${k}</th>`)}
-            </tr>
-            ${Object.entries(u.tok).map(
-              ([ag, t]) =>
-                html`<tr data-agent="${ag}">
-                  <td>${ag}</td>
-                  ${TOKEN_KEYS.map((k) => html`<td class="num">${i.num(t[k])}</td>`)}
-                </tr>`,
-            )}
+          <table class="small" data-key="uso-table-1">
+            <thead>
+              <tr>
+                <th scope="col">${i.t('th.agent')}</th>
+                ${TOKEN_KEYS.map((k) => html`<th scope="col" class="num">${i.label('tokens', k)}</th>`)}
+              </tr>
+            </thead>
+            <tbody>
+              ${Object.entries(u.tok).map(
+                ([ag, t]) =>
+                  html`<tr data-agent="${ag}">
+                    <td>${ag}</td>
+                    ${TOKEN_KEYS.map((k) => html`<td class="num">${i.num(t[k])}</td>`)}
+                  </tr>`,
+              )}
+            </tbody>
           </table>
         </div>
         <p class="small muted">${i.t('uso.tokens_note')}</p>
@@ -123,59 +136,65 @@ export function render(c) {
     </div>
     <div class="card mt12">
       <h2>${i.t('uso.by_phase')}</h2>
-      <table class="small">
-        <tr>
-          <th>${i.t('th.phase')}</th>
-          <th class="num">${i.t('th.attempts')}</th>
-          <th class="num">${i.t('th.time')}</th>
-          <th class="num">${i.t('th.cost')}</th>
-        </tr>
-        ${Object.entries(u.byPh).map(
-          ([k, p]) =>
-            html`<tr data-phase="${k}">
-              <td>${i.label('phase', k)}</td>
-              <td class="num">${i.num(p.n)}</td>
-              <td class="num">${i.dur(p.ms)}</td>
-              <td class="num">${p.known ? i.t('uso.cost_of', { cost: i.usd(p.cost), known: p.known, n: p.n }) : i.t('common.cost_unknown')}</td>
-            </tr>`,
-        )}
+      <table class="small" data-key="uso-table-2">
+        <thead>
+          <tr>
+            <th scope="col">${i.t('th.phase')}</th>
+            <th scope="col" class="num">${i.t('th.attempts')}</th>
+            <th scope="col" class="num">${i.t('th.time')}</th>
+            <th scope="col" class="num">${i.t('th.cost')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${Object.entries(u.byPh).map(
+            ([k, p]) =>
+              html`<tr data-phase="${k}">
+                <td>${i.label('phase', k)}</td>
+                <td class="num">${i.num(p.n)}</td>
+                <td class="num">${i.dur(p.ms)}</td>
+                <td class="num">${p.known ? i.t('uso.cost_of', { cost: i.usd(p.cost), known: p.known, n: p.n }) : i.t('common.cost_unknown')}</td>
+              </tr>`,
+          )}
+        </tbody>
       </table>
     </div>
     <div class="card mt12">
       <h2>${i.t('uso.by_item')} <span class="small muted">${i.t('uso.latest', { n: 20 })}</span></h2>
       ${
         rows.length
-          ? html`<table class="small">
-              <tr>
-                <th>${i.t('th.item')}</th>
-                <th>${i.t('th.attempts')}</th>
-                <th class="num">${i.t('th.time')}</th>
-                <th class="num">${i.t('th.cost')}</th>
-                <th>${i.t('th.fix_rounds')}</th>
-                <th>${i.t('th.tokens_out')}</th>
-              </tr>
-              ${rows.map(({ project, it }) => {
-                const t = obj(it.total),
-                  r = obj(t.results);
-                const res = RESULT_KEYS.filter((k) => typeof r[k] === 'number' && r[k])
-                  .map((k) => i.t('uso.result_n', { result: i.label('result', k), n: r[k] }))
-                  .join(', ');
-                return html`<tr data-item="${project + '/' + it.item}">
-                  <td class="mono">${project} ${it.item}</td>
-                  <td>${t.attempts}${res ? i.t('ui.paren', { x: res }) : ''}</td>
-                  <td class="num">${i.dur(t.wall_ms)}</td>
-                  <td class="num">
-                    ${typeof t.cost_usd === 'number' && t.cost_known ? i.t('uso.cost_of', { cost: i.usd(t.cost_usd), known: t.cost_known, n: t.attempts }) : i.t('common.cost_unknown')}
-                  </td>
-                  <td>${i.t('uso.rounds', { ci: it.ci_fix_rounds ?? i.t('common.none'), review: it.review_fix_rounds ?? i.t('common.none') })}</td>
-                  <td>
-                    ${arr(t.tokens)
-                      .map(obj)
-                      .map((x) => x.agent + ' ' + i.num(x.output))
-                      .join('; ')}
-                  </td>
-                </tr>`;
-              })}
+          ? html`<table class="small" data-key="uso-table-3">
+              <thead>
+                <tr>
+                  <th scope="col">${i.t('th.item')}</th>
+                  <th scope="col">${i.t('th.attempts')}</th>
+                  <th scope="col" class="num">${i.t('th.time')}</th>
+                  <th scope="col" class="num">${i.t('th.cost')}</th>
+                  <th scope="col">${i.t('th.fix_rounds')}</th>
+                  <th scope="col">${i.t('th.tokens_out')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(({ project, it }) => {
+                  const t = obj(it.total),
+                    r = obj(t.results);
+                  const res = RESULT_KEYS.filter((k) => typeof r[k] === 'number' && r[k])
+                    .map((k) => i.t('uso.result_n', { result: i.label('result', k), n: r[k] }))
+                    .join(', ');
+                  return html`<tr data-item="${project + '/' + it.item}">
+                    <td class="mono">${project} ${it.item}</td>
+                    <td>${t.attempts}${res ? i.t('ui.paren', { x: res }) : ''}</td>
+                    <td class="num">${i.dur(t.wall_ms)}</td>
+                    <td class="num">${costOf(i, t)}</td>
+                    <td>${i.t('uso.rounds', { ci: it.ci_fix_rounds ?? i.t('common.none'), review: it.review_fix_rounds ?? i.t('common.none') })}</td>
+                    <td>
+                      ${arr(t.tokens)
+                        .map(obj)
+                        .map((x) => x.agent + ' ' + i.num(x.output))
+                        .join('; ')}
+                    </td>
+                  </tr>`;
+                })}
+              </tbody>
             </table>`
           : html`<p class="muted small">${i.t('uso.no_items')}</p>`
       }
@@ -184,7 +203,12 @@ export function render(c) {
       ow.length
         ? html`<div class="card mt12">
             <h2>${i.t('uso.outside')}</h2>
-            ${ow.map(({ project, o }) => html`<p class="small" data-outside="${project}">${i.t('uso.outside_line', { project, d: i.dur(o.median_ms), n: o.median_items })} <span class="muted">${o.effort_not_measured}</span></p>`)}
+            ${ow.map(
+              ({ project, o }) =>
+                html`<p class="small" data-outside="${project}">
+                  ${i.t('uso.outside_line', { project, d: i.dur(o.median_ms), n: o.median_items })} <span class="muted">${o.effort_not_measured}</span>
+                </p>`,
+            )}
           </div>`
         : ''
     }

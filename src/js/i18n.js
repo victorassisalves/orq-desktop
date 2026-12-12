@@ -35,10 +35,12 @@ export function pickLocale(saved, system) {
 
 /**
  * @param {Locale} locale
- * @param {{ now?: () => number }} [opts] `now` for tests: "today" decides whether a time shows its date.
+ * @param {{ now?: () => number, onMissing?: (text: string) => void }} [opts] `now` for tests: "today"
+ * decides whether a time shows its date. `onMissing` gets each missing key once (the app logs it).
  */
 export function makeI18n(locale, opts = {}) {
   const now = opts.now || (() => Date.now());
+  const onMissing = opts.onMissing || ((/** @type {string} */ text) => console.warn(text));
   /** @type {Record<string, Entry>} */
   const cat = CATALOGS[locale] || CATALOGS['pt-BR'];
   /** @type {Record<string, Entry>} */
@@ -50,6 +52,7 @@ export function makeI18n(locale, opts = {}) {
   const timef = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
   const timesf = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const whenf = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const yearf = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const dayf = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' });
   const listf = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' });
   const own = (/** @type {object} */ o, /** @type {string} */ k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -61,7 +64,7 @@ export function makeI18n(locale, opts = {}) {
     if (own(cat, key)) return cat[key];
     if (!missing.has(locale + ':' + key)) {
       missing.add(locale + ':' + key);
-      console.warn('i18n: ' + locale + ' has no key ' + key);
+      onMissing('i18n: ' + locale + ' has no key ' + key);
     }
     return own(other, key) ? other[key] : key;
   };
@@ -92,13 +95,18 @@ export function makeI18n(locale, opts = {}) {
     return isNaN(d.getTime()) ? null : d;
   };
   const today = (/** @type {Date} */ d) => new Date(now()).toDateString() === d.toDateString();
+  const thisYear = (/** @type {Date} */ d) => new Date(now()).getFullYear() === d.getFullYear();
   return {
     locale,
     t,
     has,
     /** A code's label, or the code itself when the catalog has none. */
-    label: (/** @type {string} */ group, /** @type {unknown} */ code) =>
-      code == null || code === '' ? t('common.none') : has(group + '.' + code) ? t(group + '.' + code) : String(code),
+    label: (/** @type {string} */ group, /** @type {unknown} */ code) => {
+      if (code == null || code === '') return t('common.none');
+      const key = group + '.' + code;
+      // This catalog, else the other one (recorded as missing), else the code as orq wrote it.
+      return has(key) || own(other, key) ? t(key) : String(code);
+    },
     num: (/** @type {unknown} */ n) => (isNum(n) ? nf.format(/** @type {number} */ (n)) : t('common.no_data')),
     usd: (/** @type {unknown} */ n) => (isNum(n) ? money.format(/** @type {number} */ (n)) : t('common.cost_unknown')),
     pct: (/** @type {unknown} */ x) => (isNum(x) ? pctf.format(/** @type {number} */ (x)) : t('common.no_data')),
@@ -112,15 +120,15 @@ export function makeI18n(locale, opts = {}) {
         ? t('fmt.hm', { h: String(Math.floor(m / 60)), m: String(m % 60).padStart(2, '0') })
         : t('fmt.ms', { m: String(m), s: String(s % 60).padStart(2, '0') });
     },
-    /** A time of day; with the date when it is not today. */
+    /** A time of day; with the day and month when it is not today, and the year when not this year. */
     time: (/** @type {unknown} */ iso) => {
       const d = date(iso);
-      return d ? (today(d) ? timef : whenf).format(d) : '';
+      return d ? (today(d) ? timef : thisYear(d) ? whenf : yearf).format(d) : '';
     },
-    /** A time with seconds; with the date when it is not today. */
+    /** A time with seconds; with the date when it is not today (and the year when not this year). */
     timeSec: (/** @type {unknown} */ iso) => {
       const d = date(iso);
-      return d ? (today(d) ? timesf.format(d) : whenf.format(d)) : '';
+      return d ? (today(d) ? timesf : thisYear(d) ? whenf : yearf).format(d) : '';
     },
     day: (/** @type {unknown} */ iso) => {
       const d = date(iso);

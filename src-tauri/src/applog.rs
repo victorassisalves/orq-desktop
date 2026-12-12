@@ -33,7 +33,8 @@ pub fn line(msg: &str) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let text = format!("{secs} orq-desktop: {msg}");
-    eprintln!("{text}");
+    // Never eprintln!: it panics when stderr is closed (an app started from a Finder has none).
+    let _ = writeln!(std::io::stderr(), "{text}");
     if let Some(m) = TARGET.get() {
         if let Ok(path) = m.lock() {
             append(&path, &text);

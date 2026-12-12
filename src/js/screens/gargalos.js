@@ -96,7 +96,7 @@ export function render(c) {
                 return html`<div
                   class="hbar"
                   data-group="${k}"
-                  title="${groups[k].map((/** @type {Record<string, any>} */ x) => x.project + ' ' + x.item).join(', ')}"
+                  title="${i.list(groups[k].map((/** @type {Record<string, any>} */ x) => x.project + ' ' + x.item))}"
                 >
                   <span class="small">${e.state === 'waits_for_person' ? i.t('garg.you') : ''}${i.label('reason', e.reason)}</span
                   >${bar((100 * groups[k].length) / max, k === top)}<span class="val">${groups[k].length}</span>
@@ -121,38 +121,43 @@ export function render(c) {
         wait
           ? html`<p class="small">${loading(i)}</p>`
           : owItems.length
-            ? html`<table class="small">
-                <tr>
-                  <th>${i.t('th.item')}</th>
-                  <th>${i.t('th.waits')}</th>
-                  <th class="num">${i.t('th.total')}</th>
-                  <th>${i.t('th.outside')}</th>
-                </tr>
-                ${owItems
-                  .slice(-12)
-                  .reverse()
-                  .map(
-                    (o) =>
-                      html`<tr data-wait="${o.item}">
-                        <td class="mono">${o.item}</td>
-                        <td>
-                          ${arr(o.waits)
-                            .map(obj)
-                            .map((w) =>
-                              w.kind === 'merge'
-                                ? i.t('garg.wait_merge', { d: i.dur(w.ms) })
-                                : i.t('garg.wait_stop', {
-                                    phase: i.label('phase', w.phase),
-                                    result: i.label('result', w.result),
-                                    d: typeof w.ms === 'number' ? i.dur(w.ms) : i.t('garg.open'),
-                                  }),
-                            )
-                            .join('; ')}
-                        </td>
-                        <td class="num">${i.dur(o.waited_ms)}</td>
-                        <td>${handActions(i, o.outside_actions)}</td>
-                      </tr>`,
-                  )}
+            ? html`<table class="small" data-key="gargalos-table-1">
+                <thead>
+                  <tr>
+                    <th scope="col">${i.t('th.item')}</th>
+                    <th scope="col">${i.t('th.waits')}</th>
+                    <th scope="col" class="num">${i.t('th.total')}</th>
+                    <th scope="col">${i.t('th.outside')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${owItems
+                    .slice(-12)
+                    .reverse()
+                    .map(
+                      (o) =>
+                        html`<tr data-wait="${o.item}">
+                          <td class="mono">${o.item}</td>
+                          <td>
+                            ${i.list(
+                              arr(o.waits)
+                                .map(obj)
+                                .map((w) =>
+                                  w.kind === 'merge'
+                                    ? i.t('garg.wait_merge', { d: i.dur(w.ms) })
+                                    : i.t('garg.wait_stop', {
+                                        phase: i.label('phase', w.phase),
+                                        result: i.label('result', w.result),
+                                        d: typeof w.ms === 'number' ? i.dur(w.ms) : i.t('garg.open'),
+                                      }),
+                                ),
+                            )}
+                          </td>
+                          <td class="num">${i.dur(o.waited_ms)}</td>
+                          <td>${handActions(i, o.outside_actions)}</td>
+                        </tr>`,
+                    )}
+                </tbody>
               </table>`
             : html`<p class="muted small">${i.t('garg.no_waits')}</p>`
       }

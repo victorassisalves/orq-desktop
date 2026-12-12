@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::config::{self, FileConfig};
 use crate::orq::{self, Outcome, Sub};
@@ -183,6 +183,11 @@ pub fn summary(out: &Outcome) -> String {
         },
         Outcome::Timeout { after_ms } => format!("timeout after {after_ms} ms"),
         Outcome::TooLarge { limit_bytes } => format!("too_large: over {limit_bytes} bytes"),
+        Outcome::OutputHeld { exit, stuck, .. } => format!(
+            "output_held: exit {}, {} still open",
+            exit.map_or("none".into(), |c| c.to_string()),
+            stuck.join(" and ")
+        ),
         Outcome::NotFound { detail } => format!("not_found: {detail}"),
         Outcome::SpawnFailed { detail } => format!("spawn_failed: {detail}"),
         Outcome::BadJson { detail } => format!("bad_json: {detail}"),
@@ -203,8 +208,59 @@ pub fn log_call(sub: &str, path: &str, out: &Outcome, ms: u128) {
 
 /// A line from the front (a screen that failed, an uncaught error). Only two levels exist.
 pub fn log_front(level: &str, message: &str) {
-    let level = if level == "warn" { "warn" } else { "error" };
-    crate::applog::line(&format!("front {level}: {}", clean(message, 2000)));
+    if let Some(note) = FRONT_LIMIT.admit(Instant::now()) {
+        if !note.is_empty() {
+            crate::applog::line(note);
+        }
+        let level = if level == "warn" { "warn" } else { "error" };
+        crate::applog::line(&format!("front {level}: {}", clean(message, 2000)));
+    }
+}
+
+/// Most front lines per window; the front already logs each message once, so this only
+/// bounds a page gone wrong (or a hostile one) that sends many different ones.
+const FRONT_LINES: u32 = 30;
+const FRONT_WINDOW: Duration = Duration::from_secs(60);
+
+static FRONT_LIMIT: RateLimit = RateLimit::new(FRONT_LINES, FRONT_WINDOW);
+
+/// A fixed window: `max` lines per `window`, the rest dropped and counted.
+pub struct RateLimit {
+    max: u32,
+    window: Duration,
+    state: Mutex<Option<(Instant, u32, u32)>>,
+}
+
+impl RateLimit {
+    pub const fn new(max: u32, window: Duration) -> RateLimit {
+        RateLimit {
+            max,
+            window,
+            state: Mutex::new(None),
+        }
+    }
+
+    /// `None` drops the line. `Some(note)` lets it through, with a note (non-empty) saying how
+    /// many were dropped in the window that just ended.
+    pub fn admit(&self, now: Instant) -> Option<&'static str> {
+        let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (start, used, dropped) = st.get_or_insert((now, 0, 0));
+        let mut note = "";
+        if now.duration_since(*start) >= self.window {
+            if *dropped > 0 {
+                note = "front lines were dropped in the last minute (over the limit)";
+            }
+            *start = now;
+            *used = 0;
+            *dropped = 0;
+        }
+        if *used >= self.max {
+            *dropped += 1;
+            return None;
+        }
+        *used += 1;
+        Some(note)
+    }
 }
 
 #[cfg(test)]
@@ -213,12 +269,21 @@ mod tests {
     use serde_json::json;
     use std::cell::RefCell;
 
+    /// An absolute path on this system: `/x` on Unix, `C:\\x` on Windows (the CI runs both).
+    fn abs(p: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{}", p.replace('/', "\\"))
+        } else {
+            p.to_string()
+        }
+    }
+
     fn ctx() -> Ctx {
         // ORQ_BIN must name an executable file; the test binary itself is one.
         Ctx {
             cfg: FileConfig::default(),
             cfg_error: None,
-            home: Some(PathBuf::from("/home/v")),
+            home: Some(PathBuf::from(abs("/home/v"))),
             child_path: OsString::new(),
             env_bin: Some(std::env::current_exe().unwrap().display().to_string()),
         }
@@ -243,16 +308,22 @@ mod tests {
         let runner = |_: &Launcher, sub: Sub, argv: &[String], _: &OsStr, _: Duration| {
             calls.borrow_mut().push(argv.to_vec());
             if sub == Sub::Status {
-                status_with(&["/nonexistent/p1", "/nonexistent/p2/"])
+                status_with(&[
+                    abs("/nonexistent/p1").as_str(),
+                    abs("/nonexistent/p2/").as_str(),
+                ])
             } else {
                 Outcome::Busy
             }
         };
-        let r = handle(&state, &c, "report", "/nonexistent/p1", &runner);
+        let r = handle(&state, &c, "report", &abs("/nonexistent/p1"), &runner);
         assert!(matches!(r, Outcome::InvalidRequest { .. }), "{r:?}");
         assert!(calls.borrow().is_empty());
         handle(&state, &c, "status", "~/q.toml", &runner);
-        assert_eq!(calls.borrow()[0], ["status", "/home/v/q.toml", "--json"]);
+        assert_eq!(
+            calls.borrow()[0],
+            ["status", abs("/home/v/q.toml").as_str(), "--json"]
+        );
         // Equivalent spellings of a known project pass; an unknown one does not.
         for p in [
             "/nonexistent/p1",
@@ -260,17 +331,17 @@ mod tests {
             "/nonexistent/./p2",
             "/nonexistent/x/../p2",
         ] {
-            handle(&state, &c, "report", p, &runner);
+            handle(&state, &c, "report", &abs(p), &runner);
         }
         assert_eq!(calls.borrow().len(), 5);
-        let r = handle(&state, &c, "report", "/nonexistent/p3", &runner);
+        let r = handle(&state, &c, "report", &abs("/nonexistent/p3"), &runner);
         assert!(matches!(r, Outcome::InvalidRequest { .. }));
         // A failed status keeps the last good list.
         let failing = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
             Outcome::Timeout { after_ms: 1 }
         };
-        handle(&state, &c, "status", "/q.toml", &failing);
-        let r = handle(&state, &c, "report", "/nonexistent/p1", &runner);
+        handle(&state, &c, "status", &abs("/q.toml"), &failing);
+        let r = handle(&state, &c, "report", &abs("/nonexistent/p1"), &runner);
         assert!(!matches!(r, Outcome::InvalidRequest { .. }));
     }
 
@@ -285,20 +356,20 @@ mod tests {
                 &state,
                 &c,
                 "pending",
-                "/q.toml",
+                &abs("/q.toml"),
                 &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
             );
             *inner.borrow_mut() = Some(matches!(nested, Outcome::Busy));
             status_with(&[])
         };
-        handle(&state, &c, "status", "/q.toml", &runner);
+        handle(&state, &c, "status", &abs("/q.toml"), &runner);
         assert_eq!(*inner.borrow(), Some(true));
         let ran = RefCell::new(false);
         handle(
             &state,
             &c,
             "pending",
-            "/q.toml",
+            &abs("/q.toml"),
             &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
                 *ran.borrow_mut() = true;
                 Outcome::Busy
@@ -330,11 +401,11 @@ mod tests {
             );
         }
         let missing = Ctx {
-            env_bin: Some("/nonexistent/orq".into()),
+            env_bin: Some(abs("/nonexistent/orq")),
             ..ctx()
         };
         assert!(matches!(
-            handle(&state, &missing, "status", "/q", &never),
+            handle(&state, &missing, "status", &abs("/q"), &never),
             Outcome::NotFound { .. }
         ));
     }
@@ -348,5 +419,17 @@ mod tests {
             stderr: "boom\nmore".into(),
         });
         assert_eq!(s, "failed: exit 3: boom");
+    }
+
+    #[test]
+    fn front_lines_are_rate_limited_and_the_drop_is_noted() {
+        let r = RateLimit::new(2, Duration::from_secs(60));
+        let t = Instant::now();
+        assert_eq!(r.admit(t), Some(""));
+        assert_eq!(r.admit(t), Some(""));
+        assert_eq!(r.admit(t), None);
+        let later = t + Duration::from_secs(61);
+        assert!(r.admit(later).is_some_and(|n| n.contains("dropped")));
+        assert_eq!(r.admit(later), Some(""));
     }
 }

@@ -1,9 +1,12 @@
-# Ready for when the repository gets a remote (there is none yet). Runs the same checks as
-# `npm run check` on Linux, macOS and Windows, and builds the bundle of each system.
+# Configured, never run: the repository has no remote yet (README, "Plataformas"). Runs the
+# same checks as `npm run check` on Linux, macOS and Windows, and builds each system's bundle.
+# Actions are pinned by commit; the job can only read the repository.
 name: ci
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   check:
     strategy:
@@ -12,12 +15,15 @@ jobs:
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12
         with:
+          toolchain: stable
           components: rustfmt, clippy
       - name: Linux build dependencies
         if: runner.os == 'Linux'

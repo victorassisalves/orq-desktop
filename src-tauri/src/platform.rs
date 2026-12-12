@@ -66,7 +66,8 @@ pub fn own_group(cmd: &mut Command) {
 }
 
 /// Sends `sig` to the process group led by `pid` with `killpg`, no external binary. A failure
-/// other than "no such group" (the group is already gone) is logged.
+/// other than "no such group" (the group is already gone) is logged. Only called while the
+/// leader is not reaped yet (see [`Group`]), so the pgid cannot belong to anyone else.
 #[cfg(unix)]
 fn signal_group(pid: u32, sig: libc::c_int) {
     let Ok(pgid) = libc::pid_t::try_from(pid) else {
@@ -83,63 +84,190 @@ fn signal_group(pid: u32, sig: libc::c_int) {
     }
 }
 
-/// Stops the child and its group: on Unix, SIGTERM to the group, a short grace, then SIGKILL;
-/// on Windows, `taskkill /T /F` on the tree. Always reaps the child so no zombie is left.
-pub fn stop_group(child: &mut Child, grace: Duration) {
-    let pid = child.id();
-    #[cfg(unix)]
-    {
-        signal_group(pid, libc::SIGTERM);
-        let deadline = std::time::Instant::now() + grace;
-        while std::time::Instant::now() < deadline {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        // The whole group, even when the leader already exited and a grandchild holds the pipe.
-        signal_group(pid, libc::SIGKILL);
-    }
+/// How long the group gets between SIGTERM and SIGKILL.
+#[cfg(unix)]
+const TERM_GRACE: Duration = Duration::from_millis(300);
+
+/// orq and everything it starts, as one unit the app can stop.
+///
+/// On Unix that is orq's process group. The leader is not reaped (`waitid` with `WNOWAIT`)
+/// until the group has been signalled and [`Group::reap`] runs: while it is a zombie its pid,
+/// and so the pgid, cannot be reused, so `killpg` never reaches a stranger's group. A process
+/// that left the group (`setsid`) is out of reach; the caller copes with its pipes.
+///
+/// On Windows it is a Job Object with kill-on-close: stopping terminates every process in the
+/// job, wherever it is in the tree. A process orq starts in the instant before it joins the job
+/// is not in it.
+pub struct Group {
+    child: Child,
     #[cfg(windows)]
-    {
-        let _ = grace;
-        taskkill(pid);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+    job: Option<job::Job>,
 }
 
-/// After orq exited (and was reaped), stops what it left in its group. Under WSL this reaches
-/// only `wsl.exe`'s tree on the Windows side, not processes inside the distribution (see
-/// ARCHITECTURE.md).
-pub fn stop_orphans(pid: u32) {
-    #[cfg(unix)]
-    {
-        signal_group(pid, libc::SIGTERM);
-        std::thread::sleep(Duration::from_millis(100));
-        signal_group(pid, libc::SIGKILL);
+impl Group {
+    /// Starts `cmd` in its own group (see [`own_group`]).
+    pub fn spawn(cmd: &mut Command) -> std::io::Result<Group> {
+        own_group(cmd);
+        let child = cmd.spawn()?;
+        #[cfg(windows)]
+        {
+            let job = job::Job::new().and_then(|j| j.assign(&child).map(|()| j));
+            if let Err(e) = &job {
+                crate::applog::line(&format!("job object for orq failed: {e}"));
+            }
+            Ok(Group {
+                child,
+                job: job.ok(),
+            })
+        }
+        #[cfg(unix)]
+        Ok(Group { child })
     }
-    #[cfg(windows)]
-    taskkill(pid);
+
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn child(&mut self) -> &mut Child {
+        &mut self.child
+    }
+
+    /// Whether the leader has exited, without reaping it on Unix.
+    pub fn exited(&mut self) -> std::io::Result<bool> {
+        #[cfg(unix)]
+        {
+            let pid = libc::id_t::from(self.child.id());
+            // SAFETY: an all-zero siginfo_t is valid; waitid only writes into it.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: plain integers and a pointer to our own siginfo_t.
+            let r = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    pid,
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+                )
+            };
+            if r != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // With WNOHANG and nothing to report, waitid leaves the struct zeroed.
+            Ok(info.si_signo != 0)
+        }
+        #[cfg(windows)]
+        {
+            self.child.try_wait().map(|s| s.is_some())
+        }
+    }
+
+    /// Stops the whole group: on Unix SIGTERM, a short grace, then SIGKILL, the leader still
+    /// unreaped; on Windows the job is terminated.
+    pub fn stop(&mut self) {
+        #[cfg(unix)]
+        {
+            let pid = self.child.id();
+            signal_group(pid, libc::SIGTERM);
+            std::thread::sleep(TERM_GRACE);
+            signal_group(pid, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        {
+            match &self.job {
+                Some(job) => job.terminate(),
+                None => {
+                    let _ = self.child.kill();
+                }
+            }
+        }
+    }
+
+    /// Reaps the leader and gives its exit status. Call [`Group::stop`] first when the group
+    /// may still be running.
+    pub fn reap(mut self) -> Option<std::process::ExitStatus> {
+        self.child.wait().ok()
+    }
 }
 
 #[cfg(windows)]
-fn taskkill(pid: u32) {
-    match Command::new("taskkill")
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .output()
-    {
-        Ok(o) if o.status.success() || o.status.code() == Some(128) => {}
-        Ok(o) => crate::applog::line(&format!(
-            "taskkill {pid} failed: {}",
-            String::from_utf8_lossy(&o.stderr).trim()
-        )),
-        Err(e) => crate::applog::line(&format!("taskkill {pid} could not start: {e}")),
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// A Job Object that kills its processes when the app closes its handle.
+    pub struct Job(HANDLE);
+
+    impl Job {
+        pub fn new() -> std::io::Result<Job> {
+            // SAFETY: null attributes and name are allowed; the handle is owned by Job.
+            let h = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if h.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let job = Job(h);
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: the pointer and size describe `info`, which outlives the call.
+            let ok = unsafe {
+                SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            };
+            if ok == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(job)
+        }
+
+        pub fn assign(&self, child: &Child) -> std::io::Result<()> {
+            // SAFETY: both handles are valid for the duration of the call.
+            let ok = unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE) };
+            if ok == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: the handle is ours and open.
+            if unsafe { TerminateJobObject(self.0, 1) } == 0 {
+                crate::applog::line(&format!(
+                    "terminating orq's job failed: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle is ours; closing it kills what is left in the job.
+            unsafe { CloseHandle(self.0) };
+        }
     }
 }
 
+/// `wsl.exe` in System32, the one Windows ships, not whatever is first on the PATH.
+#[cfg(windows)]
+pub fn system_wsl() -> Option<PathBuf> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let p = PathBuf::from(root).join("System32").join("wsl.exe");
+    p.is_file().then_some(p)
+}
+
 /// How to launch orq. `Native` runs the binary. `Wsl` (Windows before the native port, ADR-011)
-/// runs `wsl.exe -e <orq> …`, and the paths passed to orq are WSL paths.
+/// runs `wsl.exe -e env PATH=… timeout -k 2 <secs> <orq> …`, and the paths passed to orq are
+/// WSL paths. The Linux `timeout` gives the deadline inside the distribution, where the app's
+/// own stop (which reaches `wsl.exe` on the Windows side) does not go; orq comes after
+/// `timeout`, so a `=` in its path is never read as an assignment by `env`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launcher {
     Native(PathBuf),
@@ -158,15 +286,21 @@ impl Launcher {
             Launcher::Wsl { wsl, .. } => wsl,
         }
     }
-    /// Arguments before orq's own.
-    pub fn prefix(&self) -> Vec<String> {
+    /// Arguments before orq's own; `deadline` is the call's, so under WSL orq gets a little
+    /// less, and the app's own stop stays the backstop.
+    pub fn prefix(&self, deadline: Duration) -> Vec<String> {
         match self {
             Launcher::Native(_) => vec![],
             Launcher::Wsl { orq, path, .. } => {
+                let secs = deadline.as_secs().saturating_sub(1).max(1);
                 vec![
                     "-e".into(),
                     "env".into(),
                     format!("PATH={path}"),
+                    "timeout".into(),
+                    "-k".into(),
+                    "2".into(),
+                    secs.to_string(),
                     orq.clone(),
                 ]
             }
@@ -202,7 +336,24 @@ mod tests {
             orq: "orq".into(),
             path: "/usr/bin:/bin".into(),
         };
-        assert_eq!(l.prefix(), ["-e", "env", "PATH=/usr/bin:/bin", "orq"]);
+        assert_eq!(
+            l.prefix(Duration::from_secs(60)),
+            [
+                "-e",
+                "env",
+                "PATH=/usr/bin:/bin",
+                "timeout",
+                "-k",
+                "2",
+                "59",
+                "orq"
+            ]
+        );
+        assert_eq!(
+            l.prefix(Duration::from_millis(500))[6],
+            "1",
+            "never 0: timeout 0 means none"
+        );
         assert!(l.wants_unix_paths());
         assert!(!Launcher::Native(PathBuf::from("/x/orq")).wants_unix_paths());
     }

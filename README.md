@@ -32,21 +32,40 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file lib
 
 Segue o ADR-011 do orq: macOS e Linux por inteiro; Windows por etapas. Tudo o que depende do sistema fica em `src-tauri/src/platform.rs` (`cfg(unix)` / `cfg(windows)`): grupo de processos e como pará-lo, PATH (`split_paths`/`join_paths`), `orq.exe`, e o lançador.
 
-No Windows, enquanto o orq não roda nativo, o app pode chamá-lo pelo WSL: `"wsl": true` no `config.json` faz o app rodar `wsl.exe -e env PATH=<PATH do Linux> <orq> …` (o `env` do Linux, nenhum shell). Sob WSL:
+Como o app para o orq no prazo: no macOS e no Linux, o orq roda no próprio grupo de processos, e o app manda SIGTERM e depois SIGKILL ao grupo inteiro (o orq ainda sem ser colhido, para o número do grupo não ser reaproveitado). No Windows, o orq entra num Job Object que mata tudo o que está nele quando o app encerra o job; nenhum console abre. Um processo que sai do grupo (`setsid`) fica fora de alcance: se ele segura a saída depois que o orq termina, o app fica com o que já chegou (um documento inteiro vale) ou mostra "saída presa".
+
+Se o orq não é achado no Windows, a mensagem lembra que, por ora, ele roda pelo WSL. Com `"wsl": true` no `config.json`, o app usa o `wsl.exe` do System32 e roda `wsl.exe -e env PATH=<PATH do Linux> timeout -k 2 <segundos> <orq> …` (o `env` e o `timeout` do Linux, nenhum shell). Sob WSL:
 
 - caminhos de fila e de projeto são caminhos do Linux, a partir de `/`; `~` é recusado com uma mensagem que diz o caminho a dar, porque a pasta pessoal do Windows não é a do Linux e nenhum shell a expande;
 - não há fila padrão: ponha `queue` no `config.json` ou digite o caminho no topo;
 - `orq` no `config.json` é o caminho do orq dentro do Linux (ou só `orq`);
 - o PATH do orq é o de `path_extra` (só pastas a partir de `/`) seguido das pastas usuais do Linux; ponha em `path_extra` as pastas da sua home do Linux (`/home/<você>/.cargo/bin` etc.);
-- **limite:** no prazo, o app para a árvore do `wsl.exe` no Windows; processos que o orq abriu dentro da distribuição podem seguir até terminarem sozinhos.
+- o prazo vale dentro da distribuição pelo `timeout` do Linux (um segundo antes do prazo do app, com SIGKILL 2 s depois); o app ainda encerra o `wsl.exe` do lado do Windows. **Limite:** um processo que o orq abriu dentro da distribuição e saiu do grupo do `timeout` pode seguir até terminar sozinho.
 
-O `npm run check:windows` confere que o lado Rust compila para Windows (MSVC) a partir do macOS ou do Linux; ele falha se o alvo `x86_64-pc-windows-msvc` não estiver instalado (dentro do `npm run check`, só avisa e pula).
+O `npm run check:windows` compila e passa o clippy do lado Rust para Windows (MSVC) a partir do macOS ou do Linux; ele falha se o alvo `x86_64-pc-windows-msvc` não estiver instalado (dentro do `npm run check`, só avisa e pula). Ele não roda os testes no Windows.
+
+**O que foi verificado e o que só está configurado:**
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Testes do front e do Rust | rodam a cada `npm run check` | nunca rodaram | nunca rodaram |
+| Compila e passa no clippy | sim | sim, no `cargo test` do macOS só o código comum | sim, pelo `check:windows` |
+| Pacote gerado | `orq.app`, a cada marco | `.deb` e AppImage configurados, nunca gerados | NSIS configurado, nunca gerado |
+| CI (`.github/workflows/ci.yml`) | configurado, nunca rodou | configurado, nunca rodou | configurado, nunca rodou |
+
+O CI só roda quando o repositório tiver um remoto, decisão em aberto do Victor.
 
 ## Configuração
 
 Um `.app` aberto pelo Finder não herda o PATH do terminal. O app procura o `orq` nesta ordem: chave `orq` do `config.json`, a variável `ORQ_BIN`, e então o PATH que ele monta (`path_extra`, PATH herdado, `/etc/paths`, `~/.cargo/bin`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). O orq roda git, gh e shipcraft, então ponha em `path_extra` a pasta de cada um que não esteja nesses lugares.
 
-`~/Library/Application Support/dev.drakentide.orq-desktop/config.json` (toda chave é opcional):
+O `config.json` fica na pasta de configuração do app (toda chave é opcional):
+
+- macOS: `~/Library/Application Support/dev.drakentide.orq-desktop/config.json`
+- Linux: `~/.config/dev.drakentide.orq-desktop/config.json`
+- Windows: `%APPDATA%\dev.drakentide.orq-desktop\config.json`
+
+O caminho exato aparece no app quando o orq não é achado.
 
 ```json
 {
@@ -87,11 +106,11 @@ Gera o pacote do sistema em que roda (`scripts/build.cjs`): `orq.app` no macOS, 
 npm run check
 ```
 
-Roda, em ordem: os testes do front (`node --test`), ESLint, Prettier, `tsc` estrito sobre o JS com `@ts-check`, `cargo fmt --check`, clippy sem aviso, `cargo test` e a checagem para Windows. O workflow `.github/workflows/ci.yml` roda o mesmo em Linux, macOS e Windows e gera o pacote de cada um; ele só vale quando o repositório tiver um remoto (ainda não tem). Cada um também roda sozinho (`npm test`, `npm run lint`, `npm run format`, `npm run typecheck`, `npm run rust:test`, …).
+Roda, em ordem: os testes do front (`node --test`), ESLint, Prettier, `tsc` estrito sobre o JS com `@ts-check`, `cargo fmt --check`, clippy sem aviso, `cargo test` e a checagem para Windows. O workflow `.github/workflows/ci.yml` está pronto para rodar o mesmo em Linux, macOS e Windows e gerar o pacote de cada um (só leitura do repositório, actions fixadas por commit), mas nunca rodou: o repositório não tem remoto. Cada um também roda sozinho (`npm test`, `npm run lint`, `npm run format`, `npm run typecheck`, `npm run rust:test`, …).
 
 O que os testes cobrem:
 
-- `tests/contract.test.js`: envelope e tipos dos três documentos, campo a campo (todo campo que uma tela lê está em `SHAPES`, em `src/js/contract.js`; um tipo errado é documento fora do contrato, nunca tela vazia), ações e respostas, colunas, mapas sem protótipo.
+- `tests/contract.test.js`: envelope e tipos dos três documentos, campo a campo pelos campos que `SHAPES` (em `src/js/contract.js`) lista, conferidos contra o código que gera o JSON no orq; um tipo errado é documento fora do contrato, nunca tela vazia, ações e respostas, colunas, mapas sem protótipo.
 - `tests/screens.test.js`: as oito telas sobre as fixtures reais nos dois idiomas; chaves desconhecidas não mudam nada; "lendo" em vez de zero; dois projetos; escape do texto do orq; a recusa em três linhas.
 - `tests/i18n.test.js`: os dois catálogos com as mesmas chaves e os mesmos `{marcadores}`; nenhuma chave faltando em nenhuma tela; rótulos para os códigos do orq; plural (`Intl.PluralRules`) e números formatados; data nos horários de outro dia; e o lint `orq/no-prose`, com os casos que ele tem de recusar.
 - `tests/fuzz.test.js`: 600 documentos com campos trocados por valores hostis ou estranhos; ou o documento é recusado pelo contrato, ou todas as telas desenham sem erro e sem deixar marcação passar.

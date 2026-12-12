@@ -20,18 +20,24 @@ import * as projetos from './screens/projetos.js';
 import * as agentes from './screens/agentes.js';
 
 /** @typedef {import('./ui.js').Ctx} Ctx */
-/** @typedef {{ render: (c: Ctx) => unknown, doc?: 'status' | 'pending', report?: boolean }} Screen */
+/**
+ * A screen, the queue documents it reads (`needs`), and whether it reads reports. It is drawn
+ * only once every document in `needs` is there; an error on any of them shows above it, with
+ * the time of the data it still shows.
+ * @typedef {{ render: (c: Ctx) => unknown, needs: ('status' | 'pending')[], report?: boolean }} Screen
+ */
 
 /** @type {Record<string, Screen>} */
 export const SCREENS = {
-  board: { render: board.render, doc: 'status' },
-  roadmap: { render: roadmap.render, doc: 'status' },
-  runners: { render: runners.render, doc: 'status', report: true },
-  inbox: { render: inbox.render, doc: 'pending' },
-  gargalos: { render: gargalos.render, doc: 'status', report: true },
-  uso: { render: uso.render, report: true },
-  projetos: { render: projetos.render, doc: 'status' },
-  agentes: { render: agentes.render, report: true },
+  board: { render: board.render, needs: ['status'] },
+  roadmap: { render: roadmap.render, needs: ['status'] },
+  runners: { render: runners.render, needs: ['status'], report: true },
+  inbox: { render: inbox.render, needs: ['pending'] },
+  gargalos: { render: gargalos.render, needs: ['status', 'pending'], report: true },
+  // Usage and Agents show only reports, but the projects to report on come from the status.
+  uso: { render: uso.render, needs: ['status'], report: true },
+  projetos: { render: projetos.render, needs: ['status'] },
+  agentes: { render: agentes.render, needs: ['status'], report: true },
 };
 const NAV = /** @type {const} */ ([
   ['nav.operation', ['board', 'roadmap', 'runners', 'inbox', 'gargalos', 'uso']],
@@ -73,6 +79,15 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
  * }} Env
  */
 
+/** How long the log keeps quiet about a message it already has. */
+const LOG_AGAIN_MS = 10 * 60_000;
+/** Messages the log remembers for that; past this many it forgets them all. */
+const LOG_KEYS = 200;
+/** Longest message sent to the log (the backend cuts at 2,000 after escaping). */
+const LOG_MAX_CHARS = 4000;
+/** How long a toast stays. */
+const TOAST_MS = 3200;
+
 /** Text from an error for the log and the banner: the stack when there is one. */
 const errText = (/** @type {unknown} */ e) => (e instanceof Error ? e.stack || e.message : String(e));
 
@@ -92,30 +107,39 @@ export function createApp(env) {
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
   const fatalMs = env.fatalMs ?? 60_000;
-  let i = makeI18n(pickLocale(env.storage.get('locale'), env.languages));
+  /** Catalog keys that are missing go to the log (through `log`, declared below, called later). */
+  const i18nOpts = { onMissing: (/** @type {string} */ text) => log('warn', text) };
+  let i = makeI18n(pickLocale(env.storage.get('locale'), env.languages), i18nOpts);
 
-  /** Messages already logged: a screen that throws throws on every redraw, and the log gets it once. */
-  const logged = new Set();
+  /**
+   * Messages already logged, with when: a screen that throws throws on every redraw, and the
+   * log gets it once per `LOG_AGAIN_MS`.
+   * @type {Map<string, number>}
+   */
+  const logged = new Map();
   /** One line in the app's log, once per distinct message; never throws, never waits. */
   const log = (/** @type {'error' | 'warn'} */ level, /** @type {string} */ message) => {
-    const text = message.slice(0, 4000);
+    const text = message.slice(0, LOG_MAX_CHARS);
     // Keyed by the first line: the same error reached from another caller has another stack.
     const key = text.split('\n', 1)[0];
-    if (!env.invoke || logged.has(key)) return;
-    if (logged.size >= 200) logged.clear();
-    logged.add(key);
+    const t = now();
+    const last = logged.get(key);
+    if (!env.invoke || (last !== undefined && t - last < LOG_AGAIN_MS)) return;
+    if (logged.size >= LOG_KEYS) logged.clear();
+    logged.set(key, t);
     env.invoke('log_front', { level, message: text }).catch(() => {});
   };
 
   const sched = createScheduler({
     read: async (sub, path) => {
-      if (!env.invoke) return { kind: 'invalid_request', detail: 'no backend: open this page through the app (npm run dev)' };
+      if (!env.invoke) return { kind: 'invalid_request', detail: i.t('err.no_backend') };
       const out = await env.invoke('orq_read', { sub, path });
       // orq missing or unstartable: the config may have changed, so read app_info again.
       if (out && (out.kind === 'not_found' || out.kind === 'spawn_failed')) await refreshInfo();
       return out;
     },
     onChange: () => render(),
+    onBadDoc: (sub, path, problem) => log('warn', 'orq ' + sub + ' ' + path + ' answered ok, but the app refuses the document: ' + problem),
     pollMs: env.pollMs,
     reportMs: env.reportMs,
   });
@@ -125,7 +149,9 @@ export function createApp(env) {
     try {
       UI.info = await env.invoke('app_info');
     } catch (e) {
-      UI.info = { orq_error: String(e) };
+      // The backend did not answer: not the same as "orq not found".
+      UI.info = { ...(UI.info || {}), info_error: String(e) };
+      log('error', 'app_info failed: ' + String(e));
     }
   }
 
@@ -134,7 +160,7 @@ export function createApp(env) {
     d.className = 'toast';
     d.textContent = msg;
     $('toasts').appendChild(d);
-    setTimeout(() => d.remove(), 3200);
+    setTimeout(() => d.remove(), TOAST_MS);
   }
 
   /** @returns {Ctx} */
@@ -236,6 +262,11 @@ export function createApp(env) {
           </div>`
         : ''
     }
+    ${
+      info.info_error
+        ? html`<div class="attention" data-kind="info_error"><b>${i.t('setup.info_failed')}</b> <span class="mono small">${info.info_error}</span></div>`
+        : ''
+    }
     ${info.config_error ? html`<div class="attention"><b>${i.t('setup.bad_config')}</b> <span class="mono small">${info.config_error}</span></div>` : ''}
     ${
       UI.fatal
@@ -267,24 +298,19 @@ export function createApp(env) {
       ]);
       return out();
     }
-    if (v.doc) {
-      const err = s.err[v.doc];
-      if (err) parts.push(['err-' + v.doc, errBlock('orq ' + v.doc + ' ' + s.queue + ' --json', err, s[v.doc] ? s.at[v.doc] : 0)]);
-      if (!s[v.doc]) {
-        if (!err) parts.push(['loading', html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq ' + v.doc })}</p>`]);
-        return out();
+    // Every document the screen needs: its error (with the age of what is still shown), and
+    // the screen waits until all are there.
+    let missingDoc = false;
+    for (const d of v.needs) {
+      const err = s.err[d];
+      if (err) parts.push(['err-' + d, errBlock('orq ' + d + ' ' + s.queue + ' --json', err, s[d] ? s.at[d] : 0)]);
+      if (!s[d]) {
+        missingDoc = true;
+        if (!err) parts.push(['loading-' + d, html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq ' + d })}</p>`]);
+        else if (d === 'status' && v.report) parts.push(['needs-status', html`<p class="small muted">${i.t('err.report_needs_status')}</p>`]);
       }
-    } else if (!s.status) {
-      // Usage and Agents read no status, but without one there are no projects to report on.
-      if (s.err.status)
-        parts.push([
-          'err-status',
-          html`${errBlock('orq status ' + s.queue + ' --json', s.err.status, 0)}
-            <p class="small muted">${i.t('err.report_needs_status')}</p>`,
-        ]);
-      else parts.push(['loading', html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq status' })}</p>`]);
-      return out();
     }
+    if (missingDoc) return out();
     if (v.report) {
       for (const r of sched.reportErrors(UI.project)) parts.push(['err-report-' + r.project, errBlock('orq report ' + r.project + ' --json', r.err, r.at)]);
       const rv = sched.reportView(UI.project);
@@ -322,7 +348,7 @@ export function createApp(env) {
   }
   function setLocale(/** @type {string} */ l) {
     env.storage.set('locale', l);
-    i = makeI18n(pickLocale(l, []));
+    i = makeI18n(pickLocale(l, []), i18nOpts);
     document.documentElement.lang = i.locale;
     const draft = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     const keep = draft && draft.dataset.draft === 'yes' ? draft.value : null;
@@ -333,6 +359,8 @@ export function createApp(env) {
       qf.value = keep;
       qf.dataset.draft = 'yes';
     }
+    // The top bar was rebuilt: the selector the person used keeps the focus.
+    $('lang').focus();
   }
   /** Opens a queue: it becomes the active one, the draft ends, and everything is read again. */
   function openQueue(/** @type {string} */ q) {
@@ -358,7 +386,7 @@ export function createApp(env) {
       if (wantsReports()) sched.wantReports(true, true);
       sched.refresh();
     } else if (b.dataset.act === 'copy') {
-      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error('no clipboard'))).then(
+      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error(i.t('toast.no_clipboard')))).then(
         () => toast(i.t('toast.copied')),
         (err) => toast(i.t('toast.copy_failed', { why: err.message })),
       );
@@ -387,6 +415,9 @@ export function createApp(env) {
   async function cycle() {
     const n = ++UI.cycles;
     const old = UI.fatal != null && now() - UI.fatalAt >= fatalMs;
+    // Cheap: the backend reads config.json again only when it changed, so a fixed config
+    // clears its banner on the next cycle.
+    await refreshInfo();
     await sched.refresh();
     await sched.wantReports(wantsReports());
     if (old && UI.fatal && UI.fatalCycle < n) {

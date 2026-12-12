@@ -149,8 +149,14 @@ pub fn resolve_launcher(
             .find(|p| platform::is_executable(p))
     };
     if cfg.wsl {
-        let wsl = on_path("wsl.exe")
-            .ok_or("wsl is set in config.json, but wsl.exe is not on the PATH")?;
+        // The wsl.exe Windows ships (System32), else the PATH's.
+        #[cfg(windows)]
+        let shipped = platform::system_wsl();
+        #[cfg(not(windows))]
+        let shipped: Option<PathBuf> = None;
+        let wsl = shipped
+            .or_else(|| on_path("wsl.exe"))
+            .ok_or("wsl is set in config.json, but wsl.exe is not in System32 nor on the PATH")?;
         let orq = cfg.orq.clone().unwrap_or_else(|| "orq".into());
         if !(orq == "orq" || (orq.starts_with('/') && !orq.contains('\0'))) {
             return Err(format!(
@@ -181,12 +187,21 @@ pub fn resolve_launcher(
     }
     on_path(platform::ORQ_EXE)
         .map(Launcher::Native)
-        .ok_or_else(|| {
-            format!(
-                "{} is not on the PATH; set \"orq\" in config.json or ORQ_BIN",
-                platform::ORQ_EXE
-            )
-        })
+        .ok_or_else(|| not_found_message(cfg!(windows)))
+}
+
+/// What to say when orq is not found. On Windows orq does not run natively yet (ADR-011), so
+/// the message points at WSL first.
+fn not_found_message(windows: bool) -> String {
+    let base = format!(
+        "{} is not on the PATH; set \"orq\" in config.json or ORQ_BIN",
+        platform::ORQ_EXE
+    );
+    if windows {
+        format!("{base}. orq runs on Windows through WSL for now: install it inside your WSL distribution and set \"wsl\": true in config.json")
+    } else {
+        base
+    }
 }
 
 #[cfg(test)]
@@ -298,6 +313,12 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_missing_orq_on_windows_points_at_wsl() {
+        assert!(not_found_message(true).contains("\"wsl\": true"));
+        assert!(!not_found_message(false).contains("WSL"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn under_wsl_the_launcher_runs_env_with_the_linux_path_and_refuses_a_windows_orq() {
@@ -315,11 +336,15 @@ mod tests {
         let path = d.as_os_str();
         let l = resolve_launcher(&cfg, None, path, Some(&windows_home())).unwrap();
         assert_eq!(
-            l.prefix(),
+            l.prefix(std::time::Duration::from_secs(90)),
             [
                 "-e".to_string(),
                 "env".into(),
                 format!("PATH={WSL_PATH}"),
+                "timeout".into(),
+                "-k".into(),
+                "2".into(),
+                "89".into(),
                 "/home/me/.cargo/bin/orq".into()
             ]
         );

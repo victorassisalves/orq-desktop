@@ -19,6 +19,13 @@ function card(c, pe) {
   const evidence = EVIDENCE_KEYS.filter((k) => typeof ev[k] === 'string' && ev[k]);
   const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
   const decisions = arr(pe.decisions).map(obj);
+  const copy = html`<button class="btn sm" data-act="copy" data-v="${cmd.text}">${i.t('inbox.copy')}</button>`;
+  const noCommand = merge ? '' : html`<div class="small muted mt4">${i.t('inbox.no_command')}</div>`;
+  const command = cmd.text ? html`<div class="row mt6"><code class="mono small grow break" data-command>${cmd.text}</code>${copy}</div>` : noCommand;
+  const ans = obj(pe.answer);
+  const answered = pe.answer
+    ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: i.label('choice', ans.choice), at: i.time(ans.at) })}</div>`
+    : '';
   // Only the answers orq takes for this action (orq answer, item 069); disabled until item 082.
   const answers = [
     canAnswer(pe.action, 'retry') ? off(i, 'inbox.answer_retry', 'inbox.answer_tip') : '',
@@ -41,7 +48,7 @@ function card(c, pe) {
           </div>`
         : ''
     }
-    ${cmd.text ? html`<div class="row mt6"><code class="mono small grow break" data-command>${cmd.text}</code><button class="btn sm" data-act="copy" data-v="${cmd.text}">${i.t('inbox.copy')}</button></div>` : merge ? '' : html`<div class="small muted mt4">${i.t('inbox.no_command')}</div>`}
+    ${command}
     ${
       decisions.length
         ? html`<div class="small mt6">
@@ -59,13 +66,12 @@ function card(c, pe) {
             ${[
               ...evidence.map((k) => html`${i.t('evidence.' + k)} <span class="mono">${ev[k]}</span>`),
               ...(pe.wrong_test ? [html`${i.t('evidence.wrong_test')} <span class="mono">${pe.wrong_test}</span>`] : []),
-              ...(arr(pe.branches).length ? [html`${i.t('evidence.branches')} <span class="mono">${arr(pe.branches).join(', ')}</span>`] : []),
+              ...(arr(pe.branches).length ? [html`${i.t('evidence.branches')} <span class="mono">${i.list(arr(pe.branches).map(String))}</span>`] : []),
             ].map((x, n) => html`${n ? i.t('ui.dot_sep') : ''}${x}`)}
           </div>`
         : ''
     }
-    ${answers.length ? html`<div class="row mt6">${answers}</div>` : ''}
-    ${pe.answer ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: i.label('choice', obj(pe.answer).choice), at: i.time(obj(pe.answer).at) })}</div>` : ''}
+    ${answers.length ? html`<div class="row mt6">${answers}</div>` : ''} ${answered}
   </div>`;
 }
 
