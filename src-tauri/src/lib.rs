@@ -155,31 +155,56 @@ fn send_notices(app: &tauri::AppHandle, state: &AppState) {
 }
 
 /// Reads pending itself while the page is asleep (a hidden WebView holds its timers), so a
-/// new pending entry still gets its notice: only with notices on and a queue known, and only
-/// when no pending read ran for notices::IDLE.
+/// new pending entry still gets its notice (commands::idle_tick decides when). A panic in a
+/// tick is caught and logged, and the loop goes on; the same failure is logged once until
+/// the outcome changes (or every 10 minutes), not every 15 s.
 fn idle_reader(app: tauri::AppHandle) {
+    let mut last_logged: Option<(String, std::time::Instant)> = None;
     loop {
         std::thread::sleep(notices::POLL);
-        let state = Arc::clone(app.state::<Arc<AppState>>().inner());
-        let queue = state
-            .notices
-            .lock()
-            .ok()
-            .and_then(|n| n.idle_queue(std::time::Instant::now()));
-        let Some(queue) = queue else { continue };
-        let c = ctx(&app, &state);
-        let started = std::time::Instant::now();
-        let out = commands::handle(&state, &c, "pending", &queue, &|l, s, a, p, d| {
-            orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
-        });
-        commands::log_call(
-            "pending (idle)",
-            &queue,
-            &out,
-            started.elapsed().as_millis(),
-        );
-        send_notices(&app, &state);
+        let tick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let state = Arc::clone(app.state::<Arc<AppState>>().inner());
+            let c = ctx(&app, &state);
+            let started = std::time::Instant::now();
+            let done = commands::idle_tick(&state, &c, started, &|l, s, a, p, d| {
+                orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
+            });
+            send_notices(&app, &state);
+            done.map(|(queue, out)| (queue, out, started.elapsed().as_millis()))
+        }));
+        match tick {
+            Ok(Some((queue, out, ms))) => {
+                let kind = out.kind().to_string();
+                if idle_log_due(&mut last_logged, &kind, std::time::Instant::now()) {
+                    commands::log_call("pending (idle)", &queue, &out, ms);
+                }
+            }
+            Ok(None) => {}
+            Err(_) => applog::line("the idle reader's tick panicked; it goes on"),
+        }
     }
+}
+
+/// Whether an idle read is logged: an ok one always (one line per 15 s, while the page
+/// sleeps), a failure when its kind changed or 10 minutes passed since it was last logged.
+fn idle_log_due(
+    last: &mut Option<(String, std::time::Instant)>,
+    kind: &str,
+    now: std::time::Instant,
+) -> bool {
+    const AGAIN: std::time::Duration = std::time::Duration::from_secs(600);
+    if kind == "ok" {
+        *last = None;
+        return true;
+    }
+    let due = match last {
+        Some((k, at)) => k != kind || now.duration_since(*at) >= AGAIN,
+        None => true,
+    };
+    if due {
+        *last = Some((kind.to_string(), now));
+    }
+    due
 }
 
 #[tauri::command]
@@ -203,15 +228,8 @@ async fn orq_read(
         detail: err.to_string(),
     });
     commands::log_call(&sub, &path, &out, started.elapsed().as_millis());
-    let state = app.state::<Arc<AppState>>();
-    if sub == "pending" {
-        // The page is awake: the idle reader waits. Its own reads do not count, so it keeps
-        // the page's 15 s pace while the page sleeps.
-        if let Ok(mut n) = state.notices.lock() {
-            n.read_at(std::time::Instant::now());
-        }
-    }
-    send_notices(&app, &state);
+    // commands::handle marked the page awake (any read, before the slot).
+    send_notices(&app, &app.state::<Arc<AppState>>());
     Ok(out)
 }
 
@@ -299,7 +317,39 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::notice_action;
+    use super::{idle_log_due, notice_action};
+
+    #[test]
+    fn a_repeated_idle_failure_is_logged_once_until_it_changes_or_ten_minutes_pass() {
+        let t0 = std::time::Instant::now();
+        let mut last = None;
+        assert!(idle_log_due(&mut last, "timeout", t0));
+        assert!(!idle_log_due(
+            &mut last,
+            "timeout",
+            t0 + std::time::Duration::from_secs(15)
+        ));
+        assert!(idle_log_due(
+            &mut last,
+            "not_found",
+            t0 + std::time::Duration::from_secs(30)
+        ));
+        assert!(idle_log_due(
+            &mut last,
+            "not_found",
+            t0 + std::time::Duration::from_secs(630)
+        ));
+        assert!(idle_log_due(
+            &mut last,
+            "ok",
+            t0 + std::time::Duration::from_secs(645)
+        ));
+        assert!(idle_log_due(
+            &mut last,
+            "timeout",
+            t0 + std::time::Duration::from_secs(660)
+        ));
+    }
 
     #[test]
     fn only_a_click_on_the_notice_sets_the_flag_and_app_info_takes_it_once() {

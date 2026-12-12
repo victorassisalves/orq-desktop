@@ -115,11 +115,51 @@ pub fn normalize(p: &Path) -> Option<PathBuf> {
 /// How orq is run; the real one is `orq::run`, tests pass a fake.
 pub type Runner<'a> = &'a dyn Fn(&Launcher, Sub, &[String], &OsStr, Duration) -> Outcome;
 
-/// One read: checks the request, takes the slot, runs orq, and remembers the projects of a good
-/// `orq status`.
+/// Who asked for a read: the page, or the app's own idle reader (lib.rs) while the page sleeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum From {
+    Page,
+    Idle,
+}
+
+/// One read by the page: checks the request, takes the slot, runs orq, and remembers the
+/// projects of a good `orq status` and the last good `orq pending` (the answer's gate).
 pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner) -> Outcome {
+    handle_from(state, ctx, sub, path, runner, From::Page)
+}
+
+/// One idle tick (lib.rs runs it every notices::POLL): when the page has not read for
+/// notices::IDLE and notices are on, reads the current queue's pending for the notices only.
+/// Returns the queue read and its outcome, or None when nothing was due.
+pub fn idle_tick(
+    state: &AppState,
+    ctx: &Ctx,
+    now: Instant,
+    runner: Runner,
+) -> Option<(String, Outcome)> {
+    let queue = state.notices.lock().ok()?.idle_queue(now)?;
+    let out = handle_from(state, ctx, "pending", &queue, runner, From::Idle);
+    Some((queue, out))
+}
+
+/// A read. A page read marks the page awake (whatever the sub, before the slot, even if it
+/// ends Busy) and keeps the answer's snapshot; an idle read touches neither, nor which queue
+/// is current: it only feeds the notices, so the answer's gate stays what the page showed.
+pub fn handle_from(
+    state: &AppState,
+    ctx: &Ctx,
+    sub: &str,
+    path: &str,
+    runner: Runner,
+    from: From,
+) -> Outcome {
     // The queue as the page names it: the notices' key.
     let queue = path.to_string();
+    if from == From::Page {
+        if let Ok(mut n) = state.notices.lock() {
+            n.read_at(Instant::now());
+        }
+    }
     let Some(sub) = Sub::parse(sub) else {
         return Outcome::InvalidRequest {
             detail: format!("subcommand not on the list: {sub}"),
@@ -152,7 +192,7 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
         Ok(a) => a,
         Err(detail) => return Outcome::InvalidRequest { detail },
     };
-    if matches!(sub, Sub::Status | Sub::Pending) {
+    if from == From::Page && matches!(sub, Sub::Status | Sub::Pending) {
         if let Ok(mut n) = state.notices.lock() {
             n.asked(&queue);
         }
@@ -163,15 +203,20 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
     let out = runner(&launcher, sub, &argv, &ctx.child_path, sub.deadline());
     if sub == Sub::Pending {
         if let Ok(mut n) = state.notices.lock() {
+            // Only from a document the page would take too (its schema and version).
             if let Outcome::Ok { doc, .. } = &out {
-                let said = n.see(&queue, doc);
+                let said = if crate::notices::is_pending_doc(doc) {
+                    n.see(&queue, doc)
+                } else {
+                    vec![]
+                };
                 if let Ok(mut o) = state.outbox.lock() {
                     o.extend(said);
                 }
             }
         }
     }
-    if let (Sub::Pending, Outcome::Ok { doc, .. }) = (sub, &out) {
+    if let (Sub::Pending, Outcome::Ok { doc, .. }, From::Page) = (sub, &out, from) {
         // Bound to the queue file orq printed (`file`, canonical), which the answer runs on.
         // A good read that cannot be bound (no `file`, a path that cannot be normalized)
         // clears the old snapshot: an answer is never checked against an older read.
@@ -1236,6 +1281,130 @@ mod tests {
         let out = std::mem::take(&mut *state.outbox.lock().unwrap());
         assert_eq!(out.len(), 1);
         assert!(out[0].body.starts_with("p1 902: "), "{}", out[0].body);
+    }
+
+    fn notices_on(state: &AppState) {
+        use crate::notices::{NoticeConfig, NoticeText};
+        state.notices.lock().unwrap().configure(NoticeConfig {
+            on: true,
+            text: NoticeText {
+                title: "t".into(),
+                body: "{project} {item}: {reason}".into(),
+                ..Default::default()
+            },
+        });
+    }
+    fn pending_runner(
+        doc: Value,
+    ) -> impl Fn(&Launcher, Sub, &[String], &OsStr, Duration) -> Outcome {
+        move |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Ok {
+            doc: doc.clone(),
+            ms: 1,
+        }
+    }
+
+    /// An idle read does not count as the page being awake, keeps the page's queue, and
+    /// leaves the answer's snapshot alone: after a successful answer, an idle read, then a
+    /// second answer still finds no_pending.
+    #[test]
+    fn an_idle_read_feeds_the_notices_only() {
+        let (state, c) = (AppState::default(), ctx());
+        notices_on(&state);
+        let q = abs("/fixture/queues/q.toml");
+        read_pending(&state, &c, &q, pending_fixture());
+        let ok = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Ok {
+                doc: ack("/fixture/queues/q.toml", ID, "hold"),
+                ms: 1,
+            },
+        );
+        assert!(matches!(ok, Outcome::Ok { .. }), "{ok:?}");
+        let later = Instant::now() + crate::notices::IDLE;
+        let (queue, out) =
+            idle_tick(&state, &c, later, &pending_runner(pending_fixture())).expect("due");
+        assert_eq!(queue, q);
+        assert!(matches!(out, Outcome::Ok { .. }));
+        assert!(
+            state.last_pending.lock().unwrap().is_none(),
+            "the idle read refilled the snapshot"
+        );
+        let again = answer(
+            &state,
+            &c,
+            &q,
+            ID,
+            "hold",
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
+        );
+        assert_eq!(not_offered_reason(&again).as_deref(), Some("no_pending"));
+        // Still asleep for the idle reader: its own read did not count.
+        assert!(idle_tick(&state, &c, later, &pending_runner(pending_fixture())).is_some());
+    }
+
+    /// Any page read marks the page awake, a status that ends Busy too, so the idle reader
+    /// does not fight the page for the one slot; a new entry seen by an idle read is said.
+    #[test]
+    fn a_page_read_of_any_kind_keeps_the_idle_reader_quiet() {
+        let (state, c) = (AppState::default(), ctx());
+        notices_on(&state);
+        let q = abs("/fixture/queues/q.toml");
+        read_pending(&state, &c, &q, pending_fixture());
+        let after_pending = Instant::now();
+        assert!(
+            idle_tick(
+                &state,
+                &c,
+                after_pending,
+                &pending_runner(pending_fixture())
+            )
+            .is_none(),
+            "the page just read"
+        );
+        // A second later the page asks for a status, which ends Busy: still a sign of life.
+        std::thread::sleep(Duration::from_millis(1200));
+        let held = Slot::take(&state.busy).unwrap();
+        let busy = handle(
+            &state,
+            &c,
+            "status",
+            &q,
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Busy,
+        );
+        assert!(matches!(busy, Outcome::Busy));
+        drop(held);
+        // IDLE after the pending read, but not after the status: not due.
+        let check = after_pending + crate::notices::IDLE + Duration::from_millis(100);
+        assert!(idle_tick(&state, &c, check, &pending_runner(pending_fixture())).is_none());
+        let mut more = pending_fixture();
+        let mut e = more["entries"][0].clone();
+        e["id"] = json!("p1/903/refused/red-1");
+        e["item"] = json!("903");
+        more["entries"].as_array_mut().unwrap().push(e);
+        let late = Instant::now() + crate::notices::IDLE;
+        assert!(idle_tick(&state, &c, late, &pending_runner(more)).is_some());
+        let out = std::mem::take(&mut *state.outbox.lock().unwrap());
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].body.starts_with("p1 903: "));
+    }
+
+    /// The page's real payload (fixtures/notice-config.json, checked by tests/notices.test.js)
+    /// is what NoticeConfig takes.
+    #[test]
+    fn the_page_notice_config_deserializes() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/notice-config.json");
+        let cfg: crate::notices::NoticeConfig =
+            serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        assert!(cfg.on);
+        assert!(cfg.text.body_project.contains("{project}"));
+        assert!(
+            cfg.text.more.len() >= 2 && !cfg.text.more_many.is_empty() && !cfg.text.none.is_empty()
+        );
+        assert!(cfg.text.reasons.contains_key("refused"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { STATUS, PT, EN, fx, clone } from './helpers.js';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { CODES } from '../src/js/contract.js';
 
 const PAGE =
@@ -28,7 +29,7 @@ const settle = async (n = 60) => {
   for (let k = 0; k < n; k++) await new Promise((r) => setImmediate(r));
 };
 
-/** @param {{ lang?: string, store?: Record<string, string>, configFails?: boolean }} opts */
+/** @param {{ lang?: string, store?: Record<string, string>, configFails?: boolean | (() => boolean) }} opts */
 function boot({ lang = 'pt-BR', store = {}, configFails = false } = {}) {
   page();
   const calls = /** @type {[string, any][]} */ ([]);
@@ -44,7 +45,7 @@ function boot({ lang = 'pt-BR', store = {}, configFails = false } = {}) {
       }
       if (cmd === 'log_front') return null;
       if (cmd === 'notices_config') {
-        if (configFails) throw new Error('backend gone');
+        if (typeof configFails === 'function' ? configFails() : configFails) throw new Error('backend gone');
         return null;
       }
       if (cmd.startsWith('plugin:')) throw new Error('not allowed by the capability: ' + cmd);
@@ -69,9 +70,12 @@ test("at start the page sends notices on and their words in the person's languag
     assert.equal(cfg.on, true);
     assert.equal(cfg.text.title, i.t('notice.title'));
     assert.match(cfg.text.body, /\{project\} \{item\}: \{reason\}/, 'templates: the backend fills them');
-    assert.match(cfg.text.more_one, /\{n\}/);
-    assert.match(cfg.text.more_other, /\{n\}/);
-    assert.notEqual(cfg.text.more_one, cfg.text.more_other, 'singular and plural');
+    // The summary comes ready, by the catalog's plural rule: one for 1, other for 2.
+    assert.equal(cfg.text.more[0], i.t('notice.more', { n: 1 }));
+    assert.equal(cfg.text.more[1], i.t('notice.more', { n: 2 }));
+    assert.notEqual(cfg.text.more[0].replace('1', ''), cfg.text.more[1].replace('2', ''), 'singular and plural');
+    assert.equal(cfg.text.none, i.t('common.none'));
+    assert.ok(cfg.text.more_many.length > 0);
     for (const code of CODES.reason) assert.equal(cfg.text.reasons[code], i.label('reason', code), code);
     assert.equal(b.calls.filter(([c]) => c.startsWith('plugin:')).length, 0, 'the page calls no plugin: the backend sends the notices');
   }
@@ -108,8 +112,9 @@ test('a language change sends the words again, in the new language', async () =>
   assert.equal(b.configs().at(-1).text.title, EN.t('notice.title'));
 });
 
-test('a notices_config that fails only goes to the log', async () => {
-  const b = boot({ configFails: true });
+test('a notices_config that fails: logged, said beside the switch, and sent again at the next cycle', async () => {
+  let fails = true;
+  const b = boot({ configFails: () => fails });
   await b.app.start();
   await settle();
   assert.ok(
@@ -117,6 +122,30 @@ test('a notices_config that fails only goes to the log', async () => {
     b.logs().join('\n'),
   );
   assert.equal(b.app.ui.fatal, null);
+  assert.match(b.$('#noticestate').textContent, /avisos inativos/);
+  fails = false;
+  await b.app.cycle();
+  await settle();
+  assert.match(b.$('#noticestate').textContent, /ajustes de notificação do sistema/);
+});
+
+test("the page's payload is fixtures/notice-config.json, which the backend's NoticeConfig takes (a Rust test)", async () => {
+  const b = boot();
+  await b.app.start();
+  await settle();
+  const got = JSON.stringify(b.configs()[0], null, 2) + '\n';
+  const path = new URL('../fixtures/notice-config.json', import.meta.url);
+  if (process.env.ORQ_DESKTOP_WRITE_FIXTURES) writeFileSync(path, got);
+  assert.equal(got, readFileSync(path, 'utf8'), 'stale: run with ORQ_DESKTOP_WRITE_FIXTURES=1');
+});
+
+test('the switch has its tip read by screen readers too, beside the state', async () => {
+  const b = boot();
+  await b.app.start();
+  await settle();
+  const ids = b.$('#noticebtn').getAttribute('aria-describedby').split(' ');
+  assert.ok(ids.includes('noticetip'));
+  assert.equal(b.$('#noticetip').textContent, PT.t('notice.toggle_tip'));
 });
 
 test('a clicked notice opens "Needs you" at once (the backend runs noticeClicked in the page)', async () => {
@@ -124,8 +153,17 @@ test('a clicked notice opens "Needs you" at once (the backend runs noticeClicked
   await b.app.start();
   await b.app.go('board');
   await settle();
+  b.app.ui.project = '/p/one'; // a project chosen: the new entry may be of another
+  b.fake.clicked = true; // the backend also set its flag
   b.app.noticeClicked();
   assert.equal(b.app.ui.view, 'inbox', 'no cycle needed');
+  assert.equal(b.app.ui.project, 'all', 'every project: the new entry is not filtered out');
+  await settle();
+  // The page took the flag: after the person moves on, a cycle does not pull them back.
+  await b.app.go('board');
+  await b.app.cycle();
+  await settle();
+  assert.equal(b.app.ui.view, 'board');
 });
 
 test('a clicked notice also opens "Needs you" through app_info (a page not loaded at the click)', async () => {

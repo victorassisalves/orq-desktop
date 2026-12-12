@@ -3,11 +3,17 @@
 //! notice anything. Every good `orq pending` read, the page's or the app's own (the idle
 //! reader in lib.rs), goes through `Notices::see`.
 //!
-//! The rule is `orq queue --notify`'s (orq item 070): every entry `orq pending` lists that is
+//! What follows `orq queue --notify` (orq item 070): every entry `orq pending` lists that is
 //! not held (an `orq answer … hold`) and whose action is not `merge` (a live merge wait has its
-//! own notice), once per id per queue while the app runs, never again even if it leaves the
-//! list and comes back (item 070 choice 5). The first good read after the app opens, or after
-//! a read of another queue was asked (even one that failed), only learns the ids.
+//! own notice), once per id while the app runs, never again even if it leaves the list and
+//! comes back (item 070 choice 5); a held entry is not counted as seen, so when it stops being
+//! held it gets its notice.
+//!
+//! The app's own choices, not orq's: the first good read after the app opens, or after the page
+//! asked for another queue (even a read that failed), only learns the ids (orq notifies every
+//! current wait when a new `orq queue` starts; a window that opens is not a new wait); the
+//! ids are kept per queue; a late result of a queue that is no longer the current one only
+//! learns its ids; and only a document the page would take (`orq-pending` v1) counts.
 //!
 //! The words come from the page's catalog (`NoticeText`, sent by the `notices_config` command
 //! in the person's language); until it arrives, or with notices off, ids are learned and
@@ -22,20 +28,58 @@ use std::time::{Duration, Instant};
 pub const NOTICE_MAX: usize = 3;
 /// How often the idle reader looks, the page's own poll interval.
 pub const POLL: Duration = Duration::from_secs(15);
-/// The page is taken as asleep when no pending read ran for this long (its poll is 15 s).
+/// The page is taken as asleep when it asked for no read for this long (its poll is 15 s).
 pub const IDLE: Duration = Duration::from_secs(25);
 
 /// The words of a notice, from the page's catalog, in the person's language. `{project}`,
-/// `{item}`, `{reason}` and `{n}` are filled in here.
+/// `{item}` and `{reason}` are filled in here, in one pass (a value that holds `{item}` stays
+/// as it is). The summary comes ready from the page, which picks the plural form with the
+/// catalog's rule (Intl.PluralRules) and formats the number: `more[n - 1]` for n up to its
+/// length, `more_many` above.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct NoticeText {
     pub title: String,
     pub body: String,
     pub body_project: String,
-    pub more_one: String,
-    pub more_other: String,
+    pub more: Vec<String>,
+    pub more_many: String,
+    /// The label of a missing reason (the page's common.none).
+    pub none: String,
     /// A reason code's label; a code with none shows as itself.
     pub reasons: HashMap<String, String>,
+}
+
+/// A document the page would take as a pending read: `orq-pending`, version 1.
+pub fn is_pending_doc(doc: &Value) -> bool {
+    doc["schema"] == "orq-pending" && doc["version"] == 1
+}
+
+/// `{name}` replaced from `vars` in one pass; an unknown `{name}` stays.
+fn fill(template: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('}').map(|close| (&after[..close], close)) {
+            Some((name, close)) if vars.iter().any(|(k, _)| *k == name) => {
+                out.push_str(
+                    vars.iter()
+                        .find(|(k, _)| *k == name)
+                        .map(|(_, v)| *v)
+                        .unwrap_or(""),
+                );
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// What the page says: notices on or off, and their words.
@@ -85,7 +129,7 @@ impl Notices {
         }
     }
 
-    /// The page read pending (whatever its result).
+    /// The page asked for a read (any sub, whatever its result): it is awake.
     pub fn read_at(&mut self, now: Instant) {
         self.last_read = Some(now);
     }
@@ -104,10 +148,18 @@ impl Notices {
         }
     }
 
-    /// The notices of a good pending read of `queue`.
+    /// The notices of a good pending read of `queue`. A result of a queue that is no longer the
+    /// current one (it came back late, after the page asked for another) only learns its ids:
+    /// it changes neither which queue is current nor its first read.
     pub fn see(&mut self, queue: &str, doc: &Value) -> Vec<Notice> {
-        self.asked(queue);
-        let first = std::mem::take(&mut self.first);
+        if self.current.is_none() {
+            self.asked(queue);
+        }
+        let first = if self.current.as_deref() == Some(queue) {
+            std::mem::take(&mut self.first)
+        } else {
+            true
+        };
         let ids = self.seen.entry(queue.to_string()).or_default();
         let mut fresh = vec![];
         for e in doc["entries"].as_array().into_iter().flatten() {
@@ -131,12 +183,19 @@ impl Notices {
             Value::Null => String::new(),
             v => v.to_string(),
         };
+        let reason_of = |v: &Value| {
+            let code = word(v);
+            if code.is_empty() {
+                t.none.clone()
+            } else {
+                t.reasons.get(&code).cloned().unwrap_or(code)
+            }
+        };
         let mut out: Vec<Notice> = fresh
             .iter()
             .take(NOTICE_MAX)
             .map(|e| {
-                let code = word(&e["reason"]);
-                let reason = t.reasons.get(&code).cloned().unwrap_or(code);
+                let reason = reason_of(&e["reason"]);
                 let body = if e["item"].is_null() {
                     &t.body_project
                 } else {
@@ -144,19 +203,23 @@ impl Notices {
                 };
                 Notice {
                     title: t.title.clone(),
-                    body: body
-                        .replace("{project}", &word(&e["project"]))
-                        .replace("{item}", &word(&e["item"]))
-                        .replace("{reason}", &reason),
+                    body: fill(
+                        body,
+                        &[
+                            ("project", &word(&e["project"])),
+                            ("item", &word(&e["item"])),
+                            ("reason", &reason),
+                        ],
+                    ),
                 }
             })
             .collect();
         if fresh.len() > NOTICE_MAX {
             let n = fresh.len() - NOTICE_MAX;
-            let form = if n == 1 { &t.more_one } else { &t.more_other };
+            let body = t.more.get(n - 1).unwrap_or(&t.more_many).clone();
             out.push(Notice {
                 title: t.title.clone(),
-                body: form.replace("{n}", &n.to_string()),
+                body,
             });
         }
         out
@@ -173,8 +236,12 @@ mod tests {
             title: "orq: precisa de você".into(),
             body: "{project} {item}: {reason}".into(),
             body_project: "{project}: {reason}".into(),
-            more_one: "E mais {n} pendência nova.".into(),
-            more_other: "E mais {n} pendências novas.".into(),
+            more: vec![
+                "E mais 1 pendência nova.".into(),
+                "E mais 2 pendências novas.".into(),
+            ],
+            more_many: "E mais de 2 pendências novas.".into(),
+            none: "—".into(),
             reasons: HashMap::from([("refused".into(), "sessão recusou".into())]),
         }
     }
@@ -192,7 +259,7 @@ mod tests {
     fn doc(entries: Vec<Value>) -> Value {
         json!({"schema": "orq-pending", "version": 1, "entries": entries})
     }
-    fn ids(v: &[Notice]) -> Vec<String> {
+    fn bodies(v: &[Notice]) -> Vec<String> {
         v.iter().map(|n| n.body.clone()).collect()
     }
 
@@ -222,7 +289,10 @@ mod tests {
         let mut m = entry("m");
         m["action"] = json!("merge");
         let p = json!({"id": "p", "project": "p1", "item": null, "reason": "stale_base", "action": "fix_base"});
-        assert_eq!(ids(&n.see("/a", &doc(vec![h, m, p]))), ["p1: stale_base"]);
+        assert_eq!(
+            bodies(&n.see("/a", &doc(vec![h, m, p]))),
+            ["p1: stale_base"]
+        );
     }
 
     #[test]
@@ -239,6 +309,7 @@ mod tests {
         let mut n = on();
         n.see("/a", &doc(vec![entry("a1")]));
         n.asked("/b"); // B asked, its read failed: never seen
+        n.asked("/a"); // the page asks for A again (handle() does it before each read)
         assert!(
             n.see("/a", &doc(vec![entry("a1"), entry("away")]))
                 .is_empty(),
@@ -323,5 +394,75 @@ mod tests {
             text: text(),
         });
         assert_eq!(n.idle_queue(t0 + IDLE), None);
+    }
+
+    /// A late result of the queue the page left only learns: current stays the new one.
+    #[test]
+    fn a_late_result_of_another_queue_only_learns_and_keeps_the_current_queue() {
+        let mut n = on();
+        n.asked("/a");
+        n.see("/a", &doc(vec![entry("a1")]));
+        n.asked("/b");
+        // A's read that was running comes back now, with a new entry: learned, not said.
+        assert!(n.see("/a", &doc(vec![entry("a1"), entry("a2")])).is_empty());
+        assert_eq!(n.idle_queue(Instant::now()).as_deref(), Some("/b"));
+        // B's first read still only learns.
+        assert!(n.see("/b", &doc(vec![entry("b1")])).is_empty());
+        assert_eq!(n.see("/b", &doc(vec![entry("b1"), entry("b2")])).len(), 1);
+    }
+
+    #[test]
+    fn a_held_entry_that_stops_being_held_gets_its_notice() {
+        let mut n = on();
+        n.see("/a", &doc(vec![]));
+        let mut h = entry("h");
+        h["held"] = json!(true);
+        assert!(n.see("/a", &doc(vec![h])).is_empty());
+        assert_eq!(n.see("/a", &doc(vec![entry("h")])).len(), 1);
+    }
+
+    #[test]
+    fn placeholders_fill_in_one_pass_and_a_missing_reason_reads_as_none() {
+        let mut n = on();
+        n.see("/a", &doc(vec![]));
+        let mut e = entry("x");
+        e["project"] = json!("p{item}{reason}{x");
+        e["reason"] = Value::Null;
+        assert_eq!(
+            bodies(&n.see("/a", &doc(vec![e]))),
+            ["p{item}{reason}{x 901: —"]
+        );
+    }
+
+    #[test]
+    fn a_summary_beyond_the_forms_the_page_sent_uses_more_many() {
+        let mut n = on();
+        n.see("/a", &doc(vec![]));
+        let six: Vec<Value> = (1..=6).map(|k| entry(&format!("n{k}"))).collect();
+        assert_eq!(
+            n.see("/a", &doc(six))[3].body,
+            "E mais de 2 pendências novas."
+        );
+    }
+
+    #[test]
+    fn only_an_orq_pending_v1_document_counts() {
+        assert!(is_pending_doc(&doc(vec![])));
+        assert!(!is_pending_doc(
+            &json!({"schema": "orq-pending", "version": 2, "entries": []})
+        ));
+        assert!(!is_pending_doc(
+            &json!({"schema": "orq-status", "version": 1})
+        ));
+    }
+
+    #[test]
+    fn the_page_counts_as_awake_up_to_just_under_idle() {
+        let t0 = Instant::now();
+        let mut n = on();
+        n.asked("/a");
+        n.read_at(t0);
+        assert_eq!(n.idle_queue(t0 + IDLE - Duration::from_secs(1)), None);
+        assert_eq!(n.idle_queue(t0 + IDLE).as_deref(), Some("/a"));
     }
 }

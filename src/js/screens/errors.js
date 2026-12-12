@@ -168,7 +168,6 @@ const UNCERTAIN_REASON = {
   too_large: 'uncertain_reason.too_large',
   output_held: 'uncertain_reason.output_held',
   wait_failed: 'uncertain_reason.wait_failed',
-  refused: 'uncertain_reason.refused_without_document',
   refused_without_document: 'uncertain_reason.refused_without_document',
   join_failed: 'uncertain_reason.join_failed',
   ipc_failed: 'uncertain_reason.ipc_failed',

@@ -101,7 +101,9 @@ function answerControls(c, pe) {
   // Inside an agent session the backend refuses every answer: the buttons are off, with why.
   if (st && st.session)
     return offered.length
-      ? html`<div class="row mt6" data-answers data-in-session>${offered.map((ch) => off(i, answerLabel(ch), 'answer_reason.in_session'))}</div>
+      ? html`<div class="row mt6" data-answers data-in-session>
+            ${offered.map((ch) => html`<button class="btn sm" disabled data-answer="${ch}" title="${i.t('answer_reason.in_session')}">${i.t(answerLabel(ch))}</button>`)}
+          </div>
           <p class="small muted mt4">${i.t('answer_reason.in_session')}</p>`
       : '';
   const ask = st && st.ask && st.ask.id === id ? st.ask : null;

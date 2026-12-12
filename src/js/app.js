@@ -89,6 +89,8 @@ const LOG_AGAIN_MS = 10 * 60_000;
 /** How long an answer waits for the call slot while reads hold it: the longest read (report,
  * 90 s) and a margin. Spent in answerBusyMs steps, "Answering…" meanwhile. */
 const ANSWER_BUSY_BUDGET_MS = 100_000;
+/** Summary forms sent ready to the backend: "and n more" for n = 1…NOTICE_FORMS. */
+const NOTICE_FORMS = 50;
 /** Who signs the app's own refusals (commands.rs APP). */
 const APP_BY = 'orq-desktop';
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -121,6 +123,8 @@ export function createApp(env) {
     /** @type {import('./ui.js').AnswerState['last']} */ lastAnswer: null,
     /** Each answer's number: a result for an older one is dropped. */
     answerSeq: 0,
+    /** Whether the backend took the notices' words: until then it says nothing. */
+    /** @type {'none' | 'sending' | 'ok' | 'failed'} */ noticeConfig: 'none',
     /** After an answer that may have reached orq: off until a good pending read of that queue. */
     /** @type {{ queue: string, pending: unknown } | null} */ answerLock: null,
   };
@@ -173,7 +177,7 @@ export function createApp(env) {
     try {
       UI.info = await env.invoke('app_info');
       // A notice was clicked (the backend brought the window to the front): open "Needs you".
-      if (UI.info && UI.info.notice_clicked && UI.view !== 'inbox') go('inbox');
+      if (UI.info && UI.info.notice_clicked) openNeedsYou();
     } catch (e) {
       // The backend did not answer: not the same as "orq not found".
       UI.info = { ...(UI.info || {}), info_error: String(e) };
@@ -343,18 +347,50 @@ export function createApp(env) {
    */
   function sendNoticeConfig() {
     if (!env.invoke) return;
+    const config = noticeConfig();
+    UI.noticeConfig = 'sending';
+    env.invoke('notices_config', { config }).then(
+      () => {
+        UI.noticeConfig = 'ok';
+        renderTop();
+      },
+      (e) => {
+        // Not taken: the backend says nothing until it has the words. Said beside the
+        // switch, and sent again at the next cycle.
+        UI.noticeConfig = 'failed';
+        log('warn', 'notices_config failed: ' + String(e));
+        renderTop();
+      },
+    );
+  }
+
+  /**
+   * What the backend needs to say a notice in the person's language (notices.rs NoticeText):
+   * the templates with `{project}`, `{item}` and `{reason}`, the label of each reason and of a
+   * missing one, and the summary ready for each count (the catalog's plural rule and number
+   * format), up to NOTICE_FORMS, then `more_many`.
+   */
+  function noticeConfig() {
     const text = {
       title: i.t('notice.title'),
       body: i.t('notice.body'),
       body_project: i.t('notice.body_project'),
-      more_one: i.t('notice.more_one'),
-      more_other: i.t('notice.more_other'),
+      more: Array.from({ length: NOTICE_FORMS }, (_, k) => i.t('notice.more', { n: k + 1 })),
+      more_many: i.t('notice.more_many', { n: NOTICE_FORMS }),
+      none: i.t('common.none'),
       reasons: Object.fromEntries(CODES.reason.map((c) => [c, i.label('reason', c)])),
     };
-    env.invoke('notices_config', { config: { on: noticesOn(), text } }).catch((e) => log('warn', 'notices_config failed: ' + String(e)));
+    return { on: noticesOn(), text };
   }
 
   const noticesOn = () => env.storage.get('notices') !== 'off';
+
+  /** A clicked notice: "Needs you" with every project, so the new entry is not filtered out. */
+  function openNeedsYou() {
+    UI.project = 'all';
+    if (UI.view !== 'inbox') go('inbox');
+    else render();
+  }
 
   function toast(/** @type {string} */ msg) {
     const d = document.createElement('div');
@@ -446,9 +482,10 @@ export function createApp(env) {
           <select id="lang" class="small" aria-label="${i.t('top.language')}">
             ${LOCALES.map((l) => html`<option value="${l}">${i.t('lang.' + l)}</option>`)}
           </select>
-          <button class="btn sm toggle" id="noticebtn" data-act="notices" title="${i.t('notice.toggle_tip')}" aria-describedby="noticestate">
+          <button class="btn sm toggle" id="noticebtn" data-act="notices" title="${i.t('notice.toggle_tip')}" aria-describedby="noticetip noticestate">
             ${i.t('notice.label')}</button
-          ><span class="small muted" id="noticestate"></span> <span class="small muted" id="readstate"></span
+          ><span class="sr-only" id="noticetip">${i.t('notice.toggle_tip')}</span><span class="small muted" id="noticestate"></span>
+          <span class="small muted" id="readstate"></span
           ><button class="btn icon" id="reloadbtn" data-act="reload" title="${i.t('top.reload')}" aria-label="${i.t('top.reload')}">${ico('reload')}</button>`,
       );
     }
@@ -462,7 +499,7 @@ export function createApp(env) {
     const nb = $('noticebtn');
     // One fixed label; the state is aria-pressed (and its look), never said twice.
     nb.setAttribute('aria-pressed', noticesOn() ? 'true' : 'false');
-    $('noticestate').textContent = noticesOn() ? i.t('notice.system_decides') : '';
+    $('noticestate').textContent = !noticesOn() ? '' : UI.noticeConfig === 'failed' ? i.t('notice.not_active') : i.t('notice.system_decides');
   }
 
   function setupProblem() {
@@ -692,6 +729,7 @@ export function createApp(env) {
     // Cheap: the backend reads config.json again only when it changed, so a fixed config
     // clears its banner on the next cycle.
     await refreshInfo();
+    if (UI.noticeConfig === 'failed') sendNoticeConfig();
     await sched.refresh();
     await sched.wantReports(wantsReports());
     if (old && UI.fatal && UI.fatalCycle < n) {
@@ -723,8 +761,11 @@ export function createApp(env) {
     answer: sendAnswer,
     /** A notice was clicked (the backend runs this in the page): "Needs you", at once. */
     noticeClicked() {
-      if (UI.view !== 'inbox') go('inbox');
+      openNeedsYou();
+      // Take the backend's click flag now, so a later cycle does not open the inbox again.
+      refreshInfo();
     },
+    noticeConfig,
     /** An uncaught error: a banner over the screen until a later clean cycle, and a log line. */
     fatal(/** @type {unknown} */ e) {
       UI.fatal = errText(e);

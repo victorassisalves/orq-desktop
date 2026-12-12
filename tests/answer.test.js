@@ -549,6 +549,7 @@ test('inside an agent session the answer buttons are off, with the reason, and n
   assert.equal(b.$$('[data-act="answer"]').length, 0);
   assert.ok(b.$('[data-in-session]'));
   assert.ok(b.view().includes(PT.t('answer_reason.in_session')));
+  assert.ok(!b.view().includes(PT.t('ui.no_back')), 'no "no back end yet" badge: the back end refuses here');
   assert.equal(b.answers().length, 0);
 });
 
@@ -568,4 +569,8 @@ test("after the app's own refusal (orq never ran) the buttons are not locked", a
 test('the front translates every uncertain reason the backend lists (fixtures/uncertain-reasons.json, written by Rust)', () => {
   const fromRust = JSON.parse(readFileSync(new URL('../fixtures/uncertain-reasons.json', import.meta.url), 'utf8'));
   for (const r of fromRust) assert.ok(UNCERTAIN_REASONS.includes(r), r);
+  // And the other way: the page translates nothing the backend no longer sends, but for
+  // the one reason only the page makes (its call to the backend failed).
+  const FRONT_ONLY = ['ipc_failed'];
+  for (const r of UNCERTAIN_REASONS) assert.ok(fromRust.includes(r) || FRONT_ONLY.includes(r), r + ': stale');
 });
