@@ -1,0 +1,16 @@
+{
+  "name": "orq-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "App desktop do orq (Tauri 2), só leitura dos documentos orq-status, orq-pending e orq-report v1.",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "tauri dev",
+    "build:app": "tauri build --bundles app",
+    "icons": "tauri icon icon-source.svg",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

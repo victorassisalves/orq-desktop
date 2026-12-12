@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Janela principal: só os comandos do app (orq_read) e o núcleo mínimo.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
