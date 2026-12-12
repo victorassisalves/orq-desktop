@@ -75,6 +75,8 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
  *   pollMs?: number,
  *   reportMs?: number,
  *   fatalMs?: number,
+ *   answerBusyMs?: number,
+ *   unusableWaitMs?: number,
  *   now?: () => number,
  * }} Env
  */
@@ -83,6 +85,11 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
 // eslint-disable-next-line orq/no-prose -- a key name (KeyboardEvent.key), never shown
 const ESCAPE = 'Escape';
 const LOG_AGAIN_MS = 10 * 60_000;
+/** How many times a "busy" answer is tried again (a read holds the one call slot). */
+const ANSWER_BUSY_TRIES = 10;
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+/** A value for a CSS attribute selector in double quotes. */
+const cssEsc = (/** @type {string} */ s) => s.replace(/["\\]/g, '\\$&');
 /** Messages the log remembers for that; past this many it forgets them all. */
 const LOG_KEYS = 200;
 /** Longest message sent to the log (the backend cuts at 2,000 after escaping). */
@@ -108,10 +115,17 @@ export function createApp(env) {
     /** The answer being confirmed or sent, and the last one that did not go through (Inbox). */
     /** @type {import('./ui.js').AnswerState['ask']} */ ask: null,
     /** @type {import('./ui.js').AnswerState['last']} */ lastAnswer: null,
+    /** Each answer's number: a result for an older one is dropped. */
+    answerSeq: 0,
+    /** After an answer that may have reached orq: off until a good pending read of that queue. */
+    /** @type {{ queue: string, pending: unknown } | null} */ answerLock: null,
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
   const fatalMs = env.fatalMs ?? 60_000;
+  /** Answers: the wait before trying a busy call again, and before the one retry of answers_unusable. */
+  const answerBusyMs = env.answerBusyMs ?? 300;
+  const unusableWaitMs = env.unusableWaitMs ?? 1500;
   /** Catalog keys that are missing go to the log (through `log`, declared below, called later). */
   const i18nOpts = { onMissing: (/** @type {string} */ text) => log('warn', text) };
   let i = makeI18n(pickLocale(env.storage.get('locale'), env.languages), i18nOpts);
@@ -162,31 +176,99 @@ export function createApp(env) {
 
   /**
    * The app's one write: `orq answer` through the backend, which checks it against the last
-   * good pending again. Then status and pending are read again whatever the outcome: on success
-   * to show the answer, on a refusal so the buttons show only what the entry takes now.
+   * good pending again (slot first, then the check) and runs orq on the queue file that
+   * pending printed.
+   *
+   * Each answer is a request with its own number, queue and queue generation. A result that
+   * comes back after the queue changed, or after another answer started, is dropped (logged),
+   * never shown on the new queue; a retry stays on its own queue. While a call runs, and after
+   * any answer until a good pending read, the answer buttons are off. "Busy" (a read holds
+   * the call slot) is tried again a few times; answers_unusable once, after a short wait, as
+   * orq item 082's table says; then the refusal shows.
    * @param {string} id @param {string} choice
    */
   async function sendAnswer(id, choice) {
-    if (UI.ask && UI.ask.phase === 'busy') return;
-    const queue = sched.state.queue;
+    if (UI.ask && UI.ask.phase === 'busy') return; // a double click, or a second answer
+    const req = { seq: ++UI.answerSeq, queue: sched.state.queue, gen: sched.state.gen, id, choice };
+    const current = () => UI.answerSeq === req.seq && sched.state.queue === req.queue && sched.state.gen === req.gen;
     UI.ask = { id, choice, phase: 'busy' };
     UI.lastAnswer = null;
     render();
     /** @type {any} */
     let out;
-    try {
-      out = env.invoke ? await env.invoke('orq_answer', { queue, id, choice }) : { kind: 'invalid_request', detail: i.t('err.no_backend') };
-    } catch (e) {
-      out = { kind: 'spawn_failed', detail: String(e) };
+    let unusableTried = false;
+    for (let busyTries = 0; ;) {
+      try {
+        out = env.invoke ? await env.invoke('orq_answer', { queue: req.queue, id, choice }) : { kind: 'invalid_request', detail: i.t('err.no_backend') };
+      } catch (e) {
+        out = { kind: 'spawn_failed', detail: String(e) };
+      }
+      if (!current()) break;
+      const code = out && out.refusal && out.refusal.code;
+      if (out && out.kind === 'busy' && busyTries++ < ANSWER_BUSY_TRIES) {
+        await sleep(answerBusyMs);
+        if (!current()) break;
+        continue;
+      }
+      if (code === 'answers_unusable' && !unusableTried) {
+        unusableTried = true;
+        await sleep(unusableWaitMs);
+        if (!current()) break;
+        continue;
+      }
+      break;
+    }
+    if (!current()) {
+      log('warn', 'orq answer ' + id + ' ' + choice + ' came back after the queue or the answer changed; dropped: ' + String(out && out.kind));
+      return;
     }
     UI.ask = null;
-    if (out && out.kind === 'ok') toast(i.t('answer.done', { id, choice: i.t(inbox.answerLabel(choice)) }));
-    else {
-      UI.lastAnswer = { id, choice, out };
+    const ran = !(out && (out.kind === 'busy' || out.kind === 'invalid_request' || out.kind === 'not_found' || out.kind === 'spawn_failed'));
+    // After an answer that may have reached orq, the buttons wait for a good pending read.
+    if (ran) UI.answerLock = { queue: req.queue, pending: sched.state.pending };
+    if (out && out.kind === 'ok') {
+      UI.lastAnswer = null;
+      toast(i.t('answer.done', { id, choice: i.t(inbox.answerLabel(choice)) }));
+    } else {
+      UI.lastAnswer = { seq: req.seq, queue: req.queue, id, choice, out, reread: 'reading', unusableTried };
       log('warn', 'orq answer ' + id + ' ' + choice + ' did not go through: ' + String(out && out.kind));
     }
     render();
+    focusAnswerResult(id);
     await sched.refresh();
+    if (UI.answerSeq !== req.seq || sched.state.queue !== req.queue) return;
+    const good = !sched.state.err.pending && sched.state.pending !== (UI.answerLock && UI.answerLock.pending);
+    if (UI.lastAnswer && UI.lastAnswer.seq === req.seq) UI.lastAnswer.reread = good ? 'ok' : 'failed';
+    render();
+  }
+
+  /** Focus after an answer: its result card if there is one, else the entry. @param {string} id */
+  function focusAnswerResult(id) {
+    const el = /** @type {HTMLElement | null} */ (document.querySelector('[data-answer-result="' + cssEsc(id) + '"]'));
+    if (el) el.focus();
+  }
+
+  /** The answer buttons are off while the lock's pending is still the one shown. */
+  function answersLocked() {
+    const l = UI.answerLock;
+    if (!l) return false;
+    if (sched.state.queue !== l.queue || (sched.state.pending !== l.pending && !sched.state.err.pending)) {
+      UI.answerLock = null;
+      return false;
+    }
+    return true;
+  }
+
+  /** Closes an answer's confirmation and gives the focus back to the button that opened it. */
+  function closeConfirm() {
+    const ask = UI.ask;
+    UI.ask = null;
+    render();
+    if (!ask) return;
+    const back = /** @type {HTMLElement | null} */ (
+      document.querySelector('[data-act="answer"][data-id="' + cssEsc(ask.id) + '"][data-v="' + cssEsc(ask.choice) + '"]')
+    );
+    if (back) back.focus();
   }
 
   function toast(/** @type {string} */ msg) {
@@ -200,7 +282,7 @@ export function createApp(env) {
   /** @returns {Ctx} */
   function ctx() {
     const v = sched.reportView(UI.project);
-    const answer = { queue: sched.state.queue, ask: UI.ask, last: UI.lastAnswer };
+    const answer = { queue: sched.state.queue, ask: UI.ask, last: UI.lastAnswer, locked: answersLocked() };
     return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer };
   }
 
@@ -231,7 +313,7 @@ export function createApp(env) {
     const markup = str(
       html`<div class="brand">
           <span class="logo" aria-hidden="true">${i.t('nav.app')}</span
-          ><span>${i.t('nav.app')}<small title="${i.t('nav.front_tip')}">${i.t('nav.read_only')}${front}</small></span>
+          ><span>${i.t('nav.app')}<small title="${i.t('nav.front_tip')}">${i.t('nav.mode')}${front}</small></span>
         </div>
         <div class="navgroup">${i.t('nav.projects')}</div>
         ${['all', ...projects].map(
@@ -405,6 +487,8 @@ export function createApp(env) {
     UI.project = 'all';
     UI.ask = null;
     UI.lastAnswer = null;
+    UI.answerLock = null;
+    UI.answerSeq++; // an answer still running belongs to the old queue: its result is dropped
     const qf = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     if (qf) delete qf.dataset.draft;
     return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
@@ -425,16 +509,17 @@ export function createApp(env) {
       if (wantsReports()) sched.wantReports(true, true);
       sched.refresh();
     } else if (b.dataset.act === 'answer') {
+      if (answersLocked() || (UI.ask && UI.ask.phase === 'busy')) return;
       UI.ask = { id: b.dataset.id || '', choice: v, phase: 'confirm' };
       UI.lastAnswer = null;
       render();
-      const yes = /** @type {HTMLElement | null} */ (document.querySelector('[data-act="answer-confirm"]'));
-      if (yes) yes.focus();
-    } else if (b.dataset.act === 'answer-confirm' || b.dataset.act === 'answer-again') {
+      // Cancel first: a stray Enter must not send an answer.
+      const no = /** @type {HTMLElement | null} */ (document.querySelector('[data-act="answer-cancel"]'));
+      if (no) no.focus();
+    } else if (b.dataset.act === 'answer-confirm') {
       sendAnswer(b.dataset.id || '', v);
     } else if (b.dataset.act === 'answer-cancel') {
-      UI.ask = null;
-      render();
+      closeConfirm();
     } else if (b.dataset.act === 'answer-dismiss') {
       UI.lastAnswer = null;
       render();
@@ -447,10 +532,7 @@ export function createApp(env) {
   });
   document.addEventListener('keydown', (ev) => {
     // Escape closes an answer's confirmation, never one being sent.
-    if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm') {
-      UI.ask = null;
-      render();
-    }
+    if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm') closeConfirm();
   });
   document.addEventListener('input', (ev) => {
     const el = /** @type {HTMLInputElement} */ (ev.target);

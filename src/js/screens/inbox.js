@@ -76,15 +76,19 @@ function card(c, pe) {
 /** The button label of a choice. @param {string} ch */
 export const answerLabel = (ch) => (ch === 'retry' ? 'inbox.answer_retry' : 'inbox.answer_hold');
 
-/** The exact command an answer runs. @param {string} queue @param {string} id @param {string} choice */
-export const answerCommand = (queue, id, choice) => 'orq answer ' + quote(queue) + ' ' + quote(id) + ' ' + choice + ' --json';
+/**
+ * The exact command the backend runs for an answer: on the queue file `orq pending` printed
+ * (canonical, never `~`), as commands.rs builds it. @param {string} file @param {string} id @param {string} choice
+ */
+export const answerCommand = (file, id, choice) => 'orq answer ' + quote(file) + ' ' + quote(id) + ' ' + choice + ' --json';
 /** A shell-safe word, for the command shown (the app itself runs no shell). */
 const quote = (/** @type {string} */ s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'");
 
 /**
- * The entry's answer buttons, from its own `answers`; the confirmation with the exact command;
- * "answering…" while the call runs; and the last answer's refusal, with a retry where orq says
- * the answers file could not be used. An orq before 082 lists no `answers`: disabled buttons.
+ * The entry's answer buttons, from its own `answers`; the confirmation (a dialog with the exact
+ * command, Cancel first); "answering…" while the call runs; buttons off after an answer until
+ * a good pending read; and the last answer that did not go through. An orq before 082 lists no
+ * `answers`: disabled buttons.
  * @param {Ctx} c @param {Partial<import('../docs.js').PendingEntry>} pe
  */
 function answerControls(c, pe) {
@@ -96,49 +100,52 @@ function answerControls(c, pe) {
     return html`<div class="row mt6">${off(i, 'inbox.answer_retry', 'inbox.answer_old_orq')}${off(i, 'inbox.answer_hold', 'inbox.answer_old_orq')}</div>`;
   const ask = st && st.ask && st.ask.id === id ? st.ask : null;
   const anyBusy = !!(st && st.ask && st.ask.phase === 'busy');
+  const locked = !!(st && st.locked);
   const label = (/** @type {string} */ ch) => i.t(answerLabel(ch));
   const button = (/** @type {string} */ ch) =>
     ask && ask.phase === 'busy' && ask.choice === ch
       ? html`<button class="btn sm" disabled aria-busy="true" data-answer="${ch}" data-busy>${i.t('answer.busy')}</button>`
-      : anyBusy || (ask && ask.phase === 'confirm')
-        ? html`<button class="btn sm" disabled data-answer="${ch}">${label(ch)}</button>`
+      : anyBusy || locked || (ask && ask.phase === 'confirm')
+        ? html`<button class="btn sm" disabled data-answer="${ch}" title="${locked ? i.t('answer.locked') : ''}">${label(ch)}</button>`
         : html`<button class="btn sm" data-act="answer" data-id="${id}" data-v="${ch}" data-answer="${ch}">${label(ch)}</button>`;
+  const file = typeof c.pending.file === 'string' ? c.pending.file : st ? st.queue : '';
+  const titleId = 'confirm-' + id;
   const confirm =
     ask && ask.phase === 'confirm'
-      ? html`<div class="card confirm mt6" data-confirm="${ask.choice}" role="group" aria-label="${i.t('answer.confirm_title')}">
-          <p class="small m0">${i.t('answer.confirm_lead', { choice: label(ask.choice) })}</p>
-          <code class="mono small break" data-answer-command>${answerCommand(st ? st.queue : '', id, ask.choice)}</code>
+      ? html`<div class="card confirm mt6" data-confirm="${ask.choice}" role="dialog" aria-modal="false" aria-labelledby="${titleId}">
+          <p class="small m0" id="${titleId}">${i.t('answer.confirm_lead', { choice: label(ask.choice) })}</p>
+          <code class="mono small break" data-answer-command>${answerCommand(file, id, ask.choice)}</code>
           <div class="row mt6">
-            <button class="btn sm primary" data-act="answer-confirm" data-id="${id}" data-v="${ask.choice}">
-              ${i.t('answer.confirm', { choice: label(ask.choice) })}</button
-            ><button class="btn sm" data-act="answer-cancel">${i.t('answer.cancel')}</button>
+            <button class="btn sm" data-act="answer-cancel">${i.t('answer.cancel')}</button
+            ><button class="btn sm primary" data-act="answer-confirm" data-id="${id}" data-v="${ask.choice}">
+              ${i.t('answer.confirm', { choice: label(ask.choice) })}
+            </button>
           </div>
         </div>`
       : '';
-  const last = st && st.last && st.last.id === id ? lastAnswer(c, st.last) : '';
-  return html`${offered.length ? html`<div class="row mt6" data-answers>${offered.map(button)}</div>` : ''}${confirm}${last}`;
+  const last = st && st.last && st.last.id === id ? lastAnswer(c, st.last, file) : '';
+  const lockNote = locked && !last ? html`<p class="small muted mt4" data-locked>${i.t('answer.locked')}</p>` : '';
+  return html`${offered.length ? html`<div class="row mt6" data-answers>${offered.map(button)}</div>` : ''}${confirm}${last}${lockNote}`;
 }
 
+/** What the pending read after an answer found. */
+const REREAD = { reading: 'answer.reread_reading', ok: 'answer.reread_ok', failed: 'answer.reread_failed' };
+
 /**
- * The last answer that did not go through: orq's (or the app's) refusal, a note that the app
- * read pending again (its buttons now show only what the entry takes), and for answers_unusable
- * (a passing lock clash, say) a retry.
- * @param {Ctx} c @param {{ id: string, choice: string, out: unknown }} last
+ * The last answer that did not go through: orq's (or the app's) refusal, or an uncertain
+ * result (orq may have written it); then what the pending read after it found.
+ * @param {Ctx} c @param {NonNullable<import('../ui.js').AnswerState['last']>} last @param {string} file
  */
-export function lastAnswer(c, last) {
+export function lastAnswer(c, last, file) {
   const { i } = c;
-  const out = /** @type {{ refusal?: { code?: unknown } | null }} */ (obj(/** @type {Record<string, unknown>} */ (last.out)));
+  const out = /** @type {{ kind?: unknown, refusal?: { code?: unknown } | null }} */ (obj(/** @type {Record<string, unknown>} */ (last.out)));
   const code = out.refusal && typeof out.refusal.code === 'string' ? out.refusal.code : '';
-  const again =
-    code === 'answers_unusable'
-      ? html`<button class="btn sm" data-act="answer-again" data-id="${last.id}" data-v="${last.choice}">${i.t('answer.again')}</button>`
-      : '';
-  const reread = ['answer_id_unknown', 'answer_choice_not_taken', 'answer_not_offered'].includes(code)
-    ? html`<p class="small mt6" data-reread>${i.t('answer.reread')}</p>`
-    : '';
-  return html`<div class="mt6" data-answer-result="${last.id}">
-    ${outcomeCard(i, answerCommand(c.answer ? c.answer.queue : '', last.id, last.choice), last.out)}${reread}
-    <div class="row mt6">${again}<button class="btn sm" data-act="answer-dismiss">${i.t('answer.dismiss')}</button></div>
+  const uncertain = out.kind === 'uncertain' ? html`<p class="small mt6" data-uncertain>${i.t('answer.uncertain')}</p>` : '';
+  const reread = html`<p class="small mt6" data-reread="${last.reread}">${i.t(REREAD[last.reread])}</p>`;
+  const tried = code === 'answers_unusable' && last.unusableTried ? html`<p class="small mt6" data-tried-again>${i.t('answer.tried_again')}</p>` : '';
+  return html`<div class="mt6" data-answer-result="${last.id}" tabindex="-1" role="alert">
+    ${outcomeCard(i, answerCommand(file, last.id, last.choice), last.out)}${uncertain}${tried}${reread}
+    <div class="row mt6"><button class="btn sm" data-act="answer-dismiss">${i.t('answer.dismiss')}</button></div>
   </div>`;
 }
 
@@ -160,7 +167,7 @@ export function render(c) {
       ${list.length ? list.map((e) => card(c, e)) : html`<p class="muted">${i.t(emptyKey)}</p>`}`;
   // The last answer's refusal for an id pending no longer lists (answer_id_unknown): on top.
   const st = c.answer;
-  const gone = st && st.last && !mine.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last) : '';
+  const gone = st && st.last && !mine.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
   return html`${heading(i, 'inbox.title', scope, src(i, 'orq pending --json'))}
     <p class="lead">${i.t('inbox.lead')}</p>
     ${gone}

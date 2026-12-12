@@ -55,6 +55,7 @@ fn ctx(app: &tauri::AppHandle, state: &AppState) -> Arc<Ctx> {
             home,
             child_path,
             env_bin: std::env::var("ORQ_BIN").ok(),
+            session: std::env::var_os("ORQ_SESSION"),
         }
     })
 }

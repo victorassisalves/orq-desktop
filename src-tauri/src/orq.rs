@@ -202,6 +202,34 @@ pub enum Outcome {
     InvalidRequest {
         detail: String,
     },
+    /// An answer whose result is not known: orq may have written it (it writes before it
+    /// prints). `reason` is the kind of what happened (`timeout`, `failed`, `bad_json`,
+    /// `too_large`, `output_held`), or `mismatch` when its document does not match the request.
+    Uncertain {
+        reason: String,
+        detail: String,
+    },
+}
+
+impl Outcome {
+    /// The `kind` the front reads (serde's tag), for an uncertain answer's reason.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Outcome::Ok { .. } => "ok",
+            Outcome::Refused { .. } => "refused",
+            Outcome::Usage { .. } => "usage",
+            Outcome::Failed { .. } => "failed",
+            Outcome::Timeout { .. } => "timeout",
+            Outcome::NotFound { .. } => "not_found",
+            Outcome::SpawnFailed { .. } => "spawn_failed",
+            Outcome::BadJson { .. } => "bad_json",
+            Outcome::TooLarge { .. } => "too_large",
+            Outcome::OutputHeld { .. } => "output_held",
+            Outcome::Busy => "busy",
+            Outcome::InvalidRequest { .. } => "invalid_request",
+            Outcome::Uncertain { .. } => "uncertain",
+        }
+    }
 }
 
 /// Most bytes read from each of stdout and stderr. The real report is ~340 KB; anything near
@@ -467,9 +495,12 @@ pub fn command(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("PATH", child_path)
-        // A process the app starts is never an agent session.
-        .env_remove("ORQ_SESSION");
+        .env("PATH", child_path);
+    // A read the app starts is never an agent session's. The write keeps the mark: the app
+    // refuses an answer inside a session first (commands::answer), and orq refuses it too.
+    if argv.first().map(String::as_str) != Some(Sub::Answer.word()) {
+        cmd.env_remove("ORQ_SESSION");
+    }
     if launcher.wants_unix_paths() {
         // wsl.exe prints its own errors in UTF-16 unless told otherwise.
         cmd.env("WSL_UTF8", "1");
@@ -805,6 +836,10 @@ mod tests {
             },
             Outcome::Busy,
             Outcome::InvalidRequest { detail: "d".into() },
+            Outcome::Uncertain {
+                reason: "timeout".into(),
+                detail: "d".into(),
+            },
         ];
         let got = serde_json::to_string_pretty(&all).unwrap() + "\n";
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/outcomes.json");

@@ -74,5 +74,10 @@
   {
     "kind": "invalid_request",
     "detail": "d"
+  },
+  {
+    "kind": "uncertain",
+    "reason": "timeout",
+    "detail": "d"
   }
 ]

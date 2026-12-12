@@ -7,7 +7,14 @@ import { arr, obj } from './contract.js';
 /**
  * The app's one write, as the Inbox shows it: the queue answers go to, the answer being
  * confirmed or sent (`ask`), and the last one that did not go through (`last`).
- * @typedef {{ queue: string, ask: { id: string, choice: string, phase: 'confirm' | 'busy' } | null, last: { id: string, choice: string, out: unknown } | null }} AnswerState
+ * `locked`: an answer may have reached orq, and no good pending read came since: buttons off.
+ * `last.reread`: the pending read after it, under way, done or failed.
+ * @typedef {{
+ *   queue: string,
+ *   ask: { id: string, choice: string, phase: 'confirm' | 'busy' } | null,
+ *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', unusableTried: boolean } | null,
+ *   locked?: boolean,
+ * }} AnswerState
  */
 
 /**

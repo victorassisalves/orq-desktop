@@ -79,6 +79,14 @@ const REFUSAL_ARGS = {
   refused: [],
 };
 
+/** The app's own reasons for answer_not_offered (commands.rs NotOffered), in the catalog. */
+const APP_REASON = {
+  no_pending: 'answer_reason.no_pending',
+  other_queue: 'answer_reason.other_queue',
+  unknown_id: 'answer_reason.unknown_id',
+  not_listed: 'answer_reason.not_listed',
+};
+
 /** `by` of a refusal the app makes itself (commands.rs APP): no "passed on by orq" note. */
 const APP = 'orq-desktop';
 
@@ -103,6 +111,7 @@ export const OUTCOME_KEYS = {
   output_held: ['exit', 'stuck', 'after_ms'],
   busy: [],
   invalid_request: ['detail'],
+  uncertain: ['reason', 'detail'],
 };
 
 /** The line under the title that only some kinds have. @param {import('../i18n.js').I18n} i @param {Outcome} out */
@@ -122,6 +131,9 @@ function extra(i, out) {
     case 'failed':
       return html`${out.stderr ? html`<pre class="small pre" lang="en">${out.stderr}</pre>` : ''}
         <p class="small mt6">${out.exit == null ? i.t('outcome.by_signal') : i.t('outcome.exit', { code: out.exit })}</p>`;
+    case 'uncertain':
+      return html`<p class="small mt6">${i.t('outcome.uncertain_detail', { reason: i.label('outcome', out.reason) })}</p>
+        <p class="small mono mt4" lang="en">${out.detail}</p>`;
     default:
       return '';
   }
@@ -133,6 +145,13 @@ function refusalBody(i, r, text, what) {
   const code = refusalCode(r.code);
   const hint = i.has('refusal_hint.' + code) ? html`<p class="small mt6" data-hint>${i.t('refusal_hint.' + code)}</p>` : '';
   const by = r.by && r.by !== 'orq' && r.by !== APP ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
+  // The app's own refusal: its reason in the person's language, not the English parts.
+  if (r.by === APP) {
+    const reason = r.args && typeof r.args.reason === 'string' && i.has('answer_reason.' + r.args.reason) ? r.args.reason : '';
+    const why =
+      code === 'answer_in_agent_session' ? i.t('answer_reason.in_session') : reason ? i.t(APP_REASON[/** @type {keyof typeof APP_REASON} */ (reason)]) : '';
+    return html`${why ? html`<p class="small mt6" data-app-reason="${reason || 'in_session'}">${why}</p>` : ''}${hint}`;
+  }
   return html`${by}${parts(i, r)}${hint}${text ? whole(i, text, what) : ''}`;
 }
 

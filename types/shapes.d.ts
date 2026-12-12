@@ -53,4 +53,5 @@ export type Outcome =
   | { kind: 'too_large'; limit_bytes: number }
   | { kind: 'output_held'; exit: number | null; stuck: string[]; after_ms: number }
   | { kind: 'busy' }
-  | { kind: 'invalid_request'; detail: string };
+  | { kind: 'invalid_request'; detail: string }
+  | { kind: 'uncertain'; reason: string; detail: string };
