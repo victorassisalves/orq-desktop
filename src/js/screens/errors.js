@@ -73,10 +73,14 @@ const REFUSAL_ARGS = {
   answers_unusable: [],
   answer_id_unknown: ['id'],
   answer_choice_not_taken: ['id', 'choice'],
+  answer_not_offered: ['id', 'choice'],
   usage: [],
   // The generic code: its title is the generic one (refusalTitle).
   refused: [],
 };
+
+/** `by` of a refusal the app makes itself (commands.rs APP): no "passed on by orq" note. */
+const APP = 'orq-desktop';
 
 /** @typedef {import('../../../types/shapes.js').Outcome} Outcome */
 /** @typedef {import('../../../types/shapes.js').Refusal} Refusal */
@@ -128,7 +132,7 @@ function refusalBody(i, r, text, what) {
   if (!r) return text ? html`<pre class="small pre" lang="en">${text}</pre>` : '';
   const code = refusalCode(r.code);
   const hint = i.has('refusal_hint.' + code) ? html`<p class="small mt6" data-hint>${i.t('refusal_hint.' + code)}</p>` : '';
-  const by = r.by && r.by !== 'orq' ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
+  const by = r.by && r.by !== 'orq' && r.by !== APP ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
   return html`${by}${parts(i, r)}${hint}${text ? whole(i, text, what) : ''}`;
 }
 

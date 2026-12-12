@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "at": "2026-12-12T04:31:07.768Z",
+    "at_row": "2026-01-05T10:05:00.000Z",
+    "choice": "hold",
+    "id": "p1/901/refused/red-1"
+  },
+  "file": "/fixture/queues/q.toml",
+  "schema": "orq-answer",
+  "text": "orq: answered p1/901/refused/red-1 with hold; orq pending lists it as held until a new journal row gives it a new id",
+  "version": 1
+}

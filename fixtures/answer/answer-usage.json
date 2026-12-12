@@ -1,0 +1,15 @@
+{
+  "args": {},
+  "by": "orq",
+  "code": "usage",
+  "command": "answer",
+  "lines": [
+    "orq: usage: orq answer <file> <id> retry|hold [--json]"
+  ],
+  "next": "",
+  "schema": "orq-error",
+  "text": "orq: usage: orq answer <file> <id> retry|hold [--json]",
+  "version": 1,
+  "what": "orq answer <file> <id> retry|hold [--json]",
+  "why": ""
+}

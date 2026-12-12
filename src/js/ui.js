@@ -5,12 +5,19 @@ import { arr, obj } from './contract.js';
 
 /** @typedef {import('./i18n.js').I18n} I18n */
 /**
+ * The app's one write, as the Inbox shows it: the queue answers go to, the answer being
+ * confirmed or sent (`ask`), and the last one that did not go through (`last`).
+ * @typedef {{ queue: string, ask: { id: string, choice: string, phase: 'confirm' | 'busy' } | null, last: { id: string, choice: string, out: unknown } | null }} AnswerState
+ */
+
+/**
  * What a screen gets. The shell calls a screen only once the document it reads is there, so
  * `status` and `pending` are typed as present; `reports` is null while they are being read.
  * @typedef {{
  *   i: I18n, scope: string,
  *   status: import('./docs.js').StatusDoc, pending: import('./docs.js').PendingDoc,
  *   reports: { project: string, path: string, doc: import('./docs.js').ReportDoc }[] | null,
+ *   answer?: AnswerState,
  *   info: any,
  * }} Ctx
  */

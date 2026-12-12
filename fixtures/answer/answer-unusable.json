@@ -1,0 +1,19 @@
+{
+  "args": {
+    "file": "/fixture/queues/q.toml"
+  },
+  "by": "orq",
+  "code": "answers_unusable",
+  "command": "answer",
+  "lines": [
+    "orq refused: orq answer cannot use the answers of /fixture/queues/q.toml",
+    "Why: answers failed: /fixture/queues/q.toml.orq/answers.jsonl is not a regular file",
+    "Next: fix what the Why line says (orq keeps the answers of /fixture/queues/q.toml in /fixture/queues/q.toml.orq/answers.jsonl), then run orq answer again"
+  ],
+  "next": "fix what the Why line says (orq keeps the answers of /fixture/queues/q.toml in /fixture/queues/q.toml.orq/answers.jsonl), then run orq answer again",
+  "schema": "orq-error",
+  "text": "orq refused: orq answer cannot use the answers of /fixture/queues/q.toml\nWhy: answers failed: /fixture/queues/q.toml.orq/answers.jsonl is not a regular file\nNext: fix what the Why line says (orq keeps the answers of /fixture/queues/q.toml in /fixture/queues/q.toml.orq/answers.jsonl), then run orq answer again",
+  "version": 1,
+  "what": "orq answer cannot use the answers of /fixture/queues/q.toml",
+  "why": "answers failed: /fixture/queues/q.toml.orq/answers.jsonl is not a regular file"
+}

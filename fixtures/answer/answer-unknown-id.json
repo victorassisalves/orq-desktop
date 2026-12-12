@@ -1,0 +1,20 @@
+{
+  "args": {
+    "file": "/fixture/queues/q.toml",
+    "id": "p1/999/refused/red-1"
+  },
+  "by": "orq",
+  "code": "answer_id_unknown",
+  "command": "answer",
+  "lines": [
+    "orq refused: p1/999/refused/red-1 is not a wait orq pending lists for /fixture/queues/q.toml",
+    "Why: orq pending /fixture/queues/q.toml lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id",
+    "Next: run orq pending /fixture/queues/q.toml and answer an id it lists"
+  ],
+  "next": "run orq pending /fixture/queues/q.toml and answer an id it lists",
+  "schema": "orq-error",
+  "text": "orq refused: p1/999/refused/red-1 is not a wait orq pending lists for /fixture/queues/q.toml\nWhy: orq pending /fixture/queues/q.toml lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id\nNext: run orq pending /fixture/queues/q.toml and answer an id it lists",
+  "version": 1,
+  "what": "p1/999/refused/red-1 is not a wait orq pending lists for /fixture/queues/q.toml",
+  "why": "orq pending /fixture/queues/q.toml lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id"
+}

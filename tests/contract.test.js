@@ -1,7 +1,7 @@
 // The contract with orq's v1 documents: envelope, field types, codes, answer rules.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { docProblem, actionCode, canAnswer, columnOf, COLUMNS, dict, arr, obj } from '../src/js/contract.js';
+import { docProblem, actionCode, offeredAnswers, columnOf, COLUMNS, dict, arr, obj } from '../src/js/contract.js';
 import { STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, REPORT, clone, inject } from './helpers.js';
 
 const ALL = /** @type {const} */ ([
@@ -70,15 +70,17 @@ test('optional fields may be null or missing', () => {
   assert.equal(docProblem('pending', d), null);
 });
 
-test('an unknown action reads as read_status; answers follow orq: retry on rerun and pr_stage, hold also on judge_test', () => {
+test("an unknown action reads as read_status; the answers offered are the entry's own answers", () => {
   assert.equal(actionCode('merge'), 'merge');
   assert.equal(actionCode('new_action'), 'read_status');
   assert.equal(actionCode(undefined), 'read_status');
-  for (const a of ['rerun', 'pr_stage']) assert.ok(canAnswer(a, 'retry') && canAnswer(a, 'hold'), a);
-  assert.ok(!canAnswer('judge_test', 'retry') && canAnswer('judge_test', 'hold'));
-  for (const a of ['merge', 'pull', 'fix_base', 'read_status', 'new_action']) assert.ok(!canAnswer(a, 'retry') && !canAnswer(a, 'hold'), a);
-  assert.ok(!canAnswer('rerun', '__proto__'));
-  assert.ok(!canAnswer('rerun', 'toString'));
+  // orq's `answers` is the rule (item 082): read as given, unknown words dropped, none guessed.
+  assert.deepEqual(offeredAnswers({ answers: ['retry', 'hold'] }), ['retry', 'hold']);
+  assert.deepEqual(offeredAnswers({ answers: ['hold'] }), ['hold']);
+  assert.deepEqual(offeredAnswers({ answers: [] }), []);
+  assert.deepEqual(offeredAnswers({ answers: ['retry', '__proto__', 'later_choice', null] }), ['retry']);
+  assert.equal(offeredAnswers({}), null, 'an orq before 082: no answers offered');
+  assert.equal(offeredAnswers(null), null);
 });
 
 test('every entry falls in exactly one board column; an unknown state goes to other', () => {

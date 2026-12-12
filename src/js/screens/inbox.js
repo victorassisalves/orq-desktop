@@ -1,10 +1,12 @@
 // @ts-check
 // Needs you: what waits for a person, from orq pending, with the reason, the next step, the
-// command and the evidence. The answers (orq answer) stay disabled until orq item 082 brings
-// `orq answer --json` and an error document; the app sends nothing today.
+// command and the evidence, and the app's one write: answering an entry with the choices its
+// `answers` lists (orq answer --json, orq item 082). A click asks for confirmation in the app,
+// showing the exact command; the backend checks the answer against the last pending again.
 import { html } from '../html.js';
-import { arr, obj, actionCode, canAnswer, EVIDENCE_KEYS } from '../contract.js';
+import { arr, obj, actionCode, offeredAnswers, EVIDENCE_KEYS } from '../contract.js';
 import { src, inScope, heading, off } from '../ui.js';
+import { outcomeCard } from './errors.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -26,11 +28,7 @@ function card(c, pe) {
   const answered = pe.answer
     ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: i.label('choice', ans.choice), at: i.time(ans.at) })}</div>`
     : '';
-  // Only the answers orq takes for this action (orq answer, item 069); disabled until item 082.
-  const answers = [
-    canAnswer(pe.action, 'retry') ? off(i, 'inbox.answer_retry', 'inbox.answer_tip') : '',
-    canAnswer(pe.action, 'hold') ? off(i, 'inbox.answer_hold', 'inbox.answer_tip') : '',
-  ].filter(Boolean);
+  const answers = answerControls(c, pe);
   return html`<div class="card pend mb8" data-id="${pe.id}" data-action="${action}">
     <div class="row">
       <b class="mono grow">${pe.id}</b
@@ -71,7 +69,76 @@ function card(c, pe) {
           </div>`
         : ''
     }
-    ${answers.length ? html`<div class="row mt6">${answers}</div>` : ''} ${answered}
+    ${answers} ${answered}
+  </div>`;
+}
+
+/** The button label of a choice. @param {string} ch */
+export const answerLabel = (ch) => (ch === 'retry' ? 'inbox.answer_retry' : 'inbox.answer_hold');
+
+/** The exact command an answer runs. @param {string} queue @param {string} id @param {string} choice */
+export const answerCommand = (queue, id, choice) => 'orq answer ' + quote(queue) + ' ' + quote(id) + ' ' + choice + ' --json';
+/** A shell-safe word, for the command shown (the app itself runs no shell). */
+const quote = (/** @type {string} */ s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'");
+
+/**
+ * The entry's answer buttons, from its own `answers`; the confirmation with the exact command;
+ * "answering…" while the call runs; and the last answer's refusal, with a retry where orq says
+ * the answers file could not be used. An orq before 082 lists no `answers`: disabled buttons.
+ * @param {Ctx} c @param {Partial<import('../docs.js').PendingEntry>} pe
+ */
+function answerControls(c, pe) {
+  const { i } = c;
+  const st = c.answer;
+  const id = String(pe.id);
+  const offered = offeredAnswers(pe);
+  if (offered === null)
+    return html`<div class="row mt6">${off(i, 'inbox.answer_retry', 'inbox.answer_old_orq')}${off(i, 'inbox.answer_hold', 'inbox.answer_old_orq')}</div>`;
+  const ask = st && st.ask && st.ask.id === id ? st.ask : null;
+  const anyBusy = !!(st && st.ask && st.ask.phase === 'busy');
+  const label = (/** @type {string} */ ch) => i.t(answerLabel(ch));
+  const button = (/** @type {string} */ ch) =>
+    ask && ask.phase === 'busy' && ask.choice === ch
+      ? html`<button class="btn sm" disabled aria-busy="true" data-answer="${ch}" data-busy>${i.t('answer.busy')}</button>`
+      : anyBusy || (ask && ask.phase === 'confirm')
+        ? html`<button class="btn sm" disabled data-answer="${ch}">${label(ch)}</button>`
+        : html`<button class="btn sm" data-act="answer" data-id="${id}" data-v="${ch}" data-answer="${ch}">${label(ch)}</button>`;
+  const confirm =
+    ask && ask.phase === 'confirm'
+      ? html`<div class="card confirm mt6" data-confirm="${ask.choice}" role="group" aria-label="${i.t('answer.confirm_title')}">
+          <p class="small m0">${i.t('answer.confirm_lead', { choice: label(ask.choice) })}</p>
+          <code class="mono small break" data-answer-command>${answerCommand(st ? st.queue : '', id, ask.choice)}</code>
+          <div class="row mt6">
+            <button class="btn sm primary" data-act="answer-confirm" data-id="${id}" data-v="${ask.choice}">
+              ${i.t('answer.confirm', { choice: label(ask.choice) })}</button
+            ><button class="btn sm" data-act="answer-cancel">${i.t('answer.cancel')}</button>
+          </div>
+        </div>`
+      : '';
+  const last = st && st.last && st.last.id === id ? lastAnswer(c, st.last) : '';
+  return html`${offered.length ? html`<div class="row mt6" data-answers>${offered.map(button)}</div>` : ''}${confirm}${last}`;
+}
+
+/**
+ * The last answer that did not go through: orq's (or the app's) refusal, a note that the app
+ * read pending again (its buttons now show only what the entry takes), and for answers_unusable
+ * (a passing lock clash, say) a retry.
+ * @param {Ctx} c @param {{ id: string, choice: string, out: unknown }} last
+ */
+export function lastAnswer(c, last) {
+  const { i } = c;
+  const out = /** @type {{ refusal?: { code?: unknown } | null }} */ (obj(/** @type {Record<string, unknown>} */ (last.out)));
+  const code = out.refusal && typeof out.refusal.code === 'string' ? out.refusal.code : '';
+  const again =
+    code === 'answers_unusable'
+      ? html`<button class="btn sm" data-act="answer-again" data-id="${last.id}" data-v="${last.choice}">${i.t('answer.again')}</button>`
+      : '';
+  const reread = ['answer_id_unknown', 'answer_choice_not_taken', 'answer_not_offered'].includes(code)
+    ? html`<p class="small mt6" data-reread>${i.t('answer.reread')}</p>`
+    : '';
+  return html`<div class="mt6" data-answer-result="${last.id}">
+    ${outcomeCard(i, answerCommand(c.answer ? c.answer.queue : '', last.id, last.choice), last.out)}${reread}
+    <div class="row mt6">${again}<button class="btn sm" data-act="answer-dismiss">${i.t('answer.dismiss')}</button></div>
   </div>`;
 }
 
@@ -91,8 +158,12 @@ export function render(c) {
   const sec = (/** @type {string} */ key, /** @type {Partial<import('../docs.js').PendingEntry>[]} */ list, /** @type {string} */ emptyKey) =>
     html`<h2>${i.t(key, { n: list.length })}</h2>
       ${list.length ? list.map((e) => card(c, e)) : html`<p class="muted">${i.t(emptyKey)}</p>`}`;
+  // The last answer's refusal for an id pending no longer lists (answer_id_unknown): on top.
+  const st = c.answer;
+  const gone = st && st.last && !mine.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last) : '';
   return html`${heading(i, 'inbox.title', scope, src(i, 'orq pending --json'))}
     <p class="lead">${i.t('inbox.lead')}</p>
+    ${gone}
     <div class="row mb8">
       <span class="badge ${count ? 'crit' : 'good'}" data-count="${count}">${i.t('inbox.count', { n: count })}</span
       ><span class="badge" data-held="${heldN}">${i.t('inbox.held_count', { n: heldN })}</span>

@@ -1,0 +1,57 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "action": "rerun",
+      "answer": {
+        "at": "2026-12-12T04:31:07.768Z",
+        "at_row": "2026-01-05T10:05:00.000Z",
+        "choice": "hold",
+        "id": "p1/901/refused/red-1"
+      },
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "orq",
+          "run",
+          "/fixture/p1",
+          "901",
+          "--worktree",
+          "--queue=/fixture/queues/q.toml"
+        ],
+        "text": "orq run /fixture/p1 901 --worktree --queue=/fixture/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "/fixture/p1/docs/items/item-901-w.md",
+        "journal": "/fixture/p1/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "/fixture/p1.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": true,
+      "id": "p1/901/refused/red-1",
+      "item": "901",
+      "list": "now",
+      "next": "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again",
+      "phase": "red",
+      "pr": null,
+      "project": "p1",
+      "reason": "refused",
+      "refusal": null,
+      "why": "waits for a person: red ended refused; answered hold",
+      "wrong_test": null
+    }
+  ],
+  "file": "/fixture/queues/q.toml",
+  "held": 1,
+  "schema": "orq-pending",
+  "version": 1
+}

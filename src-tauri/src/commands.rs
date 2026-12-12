@@ -1,7 +1,8 @@
 //! The app's command layer, without Tauri, so it can be tested: one orq call at a time, a
-//! report only for a project of the last good `orq status`, and a log line per call.
+//! report only for a project of the last good `orq status`, an answer only to what the last
+//! good `orq pending` offers, and a log line per call.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,8 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::config::{self, FileConfig};
-use crate::orq::{self, Outcome, Sub};
+use crate::orq::{self, Outcome, Refusal, Sub};
 use crate::platform::Launcher;
+use serde_json::Value;
 
 /// What the commands share across calls.
 #[derive(Default)]
@@ -19,6 +21,10 @@ pub struct AppState {
     busy: AtomicBool,
     /// The projects of the last good `orq status`, normalized: `report` runs only on these.
     known_projects: Mutex<HashSet<PathBuf>>,
+    /// The last good `orq pending`: its queue (normalized) and document. An answer must name
+    /// that queue, an id of its entries and a choice that entry's `answers` lists. Cleared by a
+    /// successful answer, so the next one waits for a fresh read.
+    last_pending: Mutex<Option<(PathBuf, Value)>>,
     /// The last context built, with the config file's modification time it was built for.
     ctx: Mutex<Option<(Option<SystemTime>, Arc<Ctx>)>>,
 }
@@ -141,6 +147,11 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
         return Outcome::Busy;
     };
     let out = runner(&launcher, sub, &argv, &ctx.child_path, sub.deadline());
+    if let (Sub::Pending, Outcome::Ok { doc, .. }) = (sub, &out) {
+        if let (Some(q), Ok(mut slot)) = (normalize(&path), state.last_pending.lock()) {
+            *slot = Some((q, doc.clone()));
+        }
+    }
     if let (Sub::Status, Outcome::Ok { doc, .. }) = (sub, &out) {
         let paths = doc["projects"]
             .as_array()
@@ -151,6 +162,110 @@ pub fn handle(state: &AppState, ctx: &Ctx, sub: &str, path: &str, runner: Runner
         if let Ok(mut k) = state.known_projects.lock() {
             k.clear();
             k.extend(paths);
+        }
+    }
+    out
+}
+
+/// The app's own refusal of an answer the last good `orq pending` does not offer. orq is not
+/// run. Its code is the app's (`answer_not_offered`); `by` names the app.
+pub const NOT_OFFERED: &str = "answer_not_offered";
+/// `by` of a refusal the app makes itself.
+pub const APP: &str = "orq-desktop";
+
+fn not_offered(id: &str, choice: &str, why: &str) -> Outcome {
+    let what = format!("{id} does not offer {choice} in the last orq pending");
+    let next = "read orq pending again and answer with a choice its entry lists".to_string();
+    let text = format!("{APP} refused: {what}\nWhy: {why}\nNext: {next}");
+    let args = BTreeMap::from([
+        ("id".to_string(), id.to_string()),
+        ("choice".to_string(), choice.to_string()),
+    ]);
+    Outcome::Refused {
+        refusal: Some(Refusal {
+            what,
+            why: Some(why.to_string()),
+            next: Some(next),
+            code: NOT_OFFERED.into(),
+            by: APP.into(),
+            args,
+        }),
+        text,
+    }
+}
+
+/// Whether the last good `orq pending` of `queue` offers `choice` for `id`: `Err` says why not.
+fn offered(state: &AppState, queue: &Path, id: &str, choice: &str) -> Result<(), String> {
+    let slot = state
+        .last_pending
+        .lock()
+        .map_err(|_| "the last orq pending cannot be read".to_string())?;
+    let Some((q, doc)) = slot.as_ref() else {
+        return Err(
+            "no orq pending has been read since the app started or since the last answer".into(),
+        );
+    };
+    if normalize(queue).as_ref() != Some(q) {
+        return Err(format!(
+            "the last orq pending read {}, not this queue",
+            q.display()
+        ));
+    }
+    let entry = doc["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["id"].as_str() == Some(id))
+        .ok_or_else(|| "the last orq pending lists no entry with this id".to_string())?;
+    let takes = entry["answers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| c.as_str() == Some(choice));
+    if !takes {
+        return Err(format!("its entry's answers do not list {choice}"));
+    }
+    Ok(())
+}
+
+/// The app's one write: `orq answer <queue> <id> <choice> --json`, with the reads' slot,
+/// executor and deadline, and only for what the last good `orq pending` of that queue offers.
+pub fn answer(
+    state: &AppState,
+    ctx: &Ctx,
+    queue: &str,
+    id: &str,
+    choice: &str,
+    runner: Runner,
+) -> Outcome {
+    let launcher = match ctx.launcher() {
+        Ok(l) => l,
+        Err(detail) => return Outcome::NotFound { detail },
+    };
+    let queue = match orq::checked_path(queue, ctx.home.as_deref(), launcher.wants_unix_paths()) {
+        Ok(p) => p,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    let argv = match orq::build_answer_argv(&queue, id, choice) {
+        Ok(a) => a,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    if let Err(why) = offered(state, &queue, id, choice) {
+        return not_offered(id, choice, &why);
+    }
+    let Some(_slot) = Slot::take(&state.busy) else {
+        return Outcome::Busy;
+    };
+    let out = runner(
+        &launcher,
+        Sub::Answer,
+        &argv,
+        &ctx.child_path,
+        Sub::Answer.deadline(),
+    );
+    if matches!(out, Outcome::Ok { .. }) {
+        if let Ok(mut slot) = state.last_pending.lock() {
+            *slot = None;
         }
     }
     out
@@ -300,6 +415,230 @@ mod tests {
             doc: json!({"schema": "orq-status", "version": 1, "projects": projects}),
             ms: 1,
         }
+    }
+
+    fn pending_fixture() -> Value {
+        let p =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/answer/pending-before.json");
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    }
+
+    const ID: &str = "p1/901/refused/red-1";
+
+    /// A state whose last good `orq pending` read `queue` and gave `doc`.
+    fn read_pending(state: &AppState, c: &Ctx, queue: &str, doc: Value) {
+        let out = handle(
+            state,
+            c,
+            "pending",
+            queue,
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Ok {
+                doc: doc.clone(),
+                ms: 1,
+            },
+        );
+        assert!(matches!(out, Outcome::Ok { .. }));
+    }
+
+    fn not_offered_code(o: &Outcome) -> Option<&str> {
+        match o {
+            Outcome::Refused {
+                refusal: Some(r), ..
+            } if r.by == APP => Some(r.code.as_str()),
+            _ => None,
+        }
+    }
+
+    /// End to end with a real orq (item 082 or later): set ORQ_DESKTOP_E2E_ORQ to its path. A
+    /// throwaway queue in a temp folder (scripts/make-answer-queue.sh), never ~/queues; only
+    /// `orq pending`, `orq answer` and `orq status` run. Skipped without the variable.
+    #[cfg(unix)]
+    #[test]
+    fn end_to_end_with_the_real_orq_hold_then_retry() {
+        let Some(bin) = std::env::var_os("ORQ_DESKTOP_E2E_ORQ") else {
+            eprintln!(
+                "end_to_end_with_the_real_orq_hold_then_retry skipped: ORQ_DESKTOP_E2E_ORQ not set"
+            );
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("orq-desktop-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/make-answer-queue.sh");
+        let made = std::process::Command::new("sh")
+            .arg(&script)
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let q = String::from_utf8(made.stdout).unwrap().trim().to_string();
+        let c = Ctx {
+            cfg: FileConfig::default(),
+            cfg_error: None,
+            home: None,
+            child_path: OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"),
+            env_bin: Some(bin.to_string_lossy().into_owned()),
+        };
+        let state = AppState::default();
+        let real = |l: &Launcher, s: Sub, a: &[String], p: &OsStr, d: Duration| {
+            orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
+        };
+        let pending = |state: &AppState| match handle(state, &c, "pending", &q, &real) {
+            Outcome::Ok { doc, .. } => doc,
+            o => panic!("pending: {o:?}"),
+        };
+        let before = pending(&state);
+        assert_eq!(before["entries"][0]["answers"], json!(["retry", "hold"]));
+        // hold: written, then pending shows the same answer object, held.
+        let held = match answer(&state, &c, &q, ID, "hold", &real) {
+            Outcome::Ok { doc, .. } => doc,
+            o => panic!("hold: {o:?}"),
+        };
+        assert_eq!(held["schema"], "orq-answer");
+        let after = pending(&state);
+        assert_eq!(after["entries"][0]["held"], true);
+        assert_eq!(after["entries"][0]["answer"], held["answer"]);
+        // An id orq does not list, through the app's check: orq refuses with its code.
+        let unknown = answer(&state, &c, &q, "p1/999/refused/red-1", "hold", &real);
+        assert_eq!(not_offered_code(&unknown), Some(NOT_OFFERED));
+        // retry: the entry leaves pending, and status names the answer.
+        assert!(matches!(
+            answer(&state, &c, &q, ID, "retry", &real),
+            Outcome::Ok { .. }
+        ));
+        assert_eq!(pending(&state)["count"], 0);
+        let status = match handle(&state, &c, "status", &q, &real) {
+            Outcome::Ok { doc, .. } => doc,
+            o => panic!("status: {o:?}"),
+        };
+        let e = status["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["item"] == "901")
+            .unwrap()
+            .clone();
+        assert_eq!(e["answer"], "retry", "{e}");
+        let answers = std::fs::read_to_string(
+            Path::new(&q)
+                .with_extension("toml.orq")
+                .join("answers.jsonl"),
+        )
+        .unwrap();
+        let rows: Vec<Value> = answers
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(
+            rows.iter()
+                .map(|r| r["choice"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["hold", "retry"]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_answer_runs_orq_only_for_what_the_last_pending_of_that_queue_offers() {
+        let (state, c) = (AppState::default(), ctx());
+        let q = abs("/fixture/queues/q.toml");
+        let calls: RefCell<Vec<(Sub, Vec<String>, Duration)>> = RefCell::new(vec![]);
+        let runner = |_: &Launcher, sub: Sub, argv: &[String], _: &OsStr, d: Duration| {
+            calls.borrow_mut().push((sub, argv.to_vec(), d));
+            Outcome::Ok {
+                doc: json!({"schema": "orq-answer", "version": 1}),
+                ms: 1,
+            }
+        };
+        // Nothing read yet: refused by the app, orq not run.
+        let o = answer(&state, &c, &q, ID, "hold", &runner);
+        assert_eq!(not_offered_code(&o), Some(NOT_OFFERED), "{o:?}");
+        read_pending(&state, &c, &q, pending_fixture());
+        // Another queue, an unknown id, a choice the entry does not list: refused, orq not run.
+        let other = abs("/fixture/queues/other.toml");
+        assert_eq!(
+            not_offered_code(&answer(&state, &c, &other, ID, "hold", &runner)),
+            Some(NOT_OFFERED)
+        );
+        assert_eq!(
+            not_offered_code(&answer(&state, &c, &q, "p1/999/x", "hold", &runner)),
+            Some(NOT_OFFERED)
+        );
+        let mut only_hold = pending_fixture();
+        only_hold["entries"][0]["answers"] = json!(["hold"]);
+        read_pending(&state, &c, &q, only_hold);
+        let o = answer(&state, &c, &q, ID, "retry", &runner);
+        assert_eq!(not_offered_code(&o), Some(NOT_OFFERED));
+        if let Outcome::Refused {
+            refusal: Some(r), ..
+        } = &o
+        {
+            assert_eq!(r.args.get("id").map(String::as_str), Some(ID));
+            assert_eq!(r.args.get("choice").map(String::as_str), Some("retry"));
+        }
+        assert!(
+            calls.borrow().is_empty(),
+            "orq ran for an answer not offered"
+        );
+        // Offered: orq runs once, with the reads' deadline, and the pending is spent.
+        let o = answer(&state, &c, &q, ID, "hold", &runner);
+        assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+        assert_eq!(calls.borrow().len(), 1);
+        let (sub, argv, d) = calls.borrow()[0].clone();
+        assert_eq!(sub, Sub::Answer);
+        assert_eq!(argv, ["answer", q.as_str(), ID, "hold", "--json"]);
+        assert_eq!(d, Sub::Pending.deadline());
+        let again = answer(&state, &c, &q, ID, "hold", &runner);
+        assert_eq!(
+            not_offered_code(&again),
+            Some(NOT_OFFERED),
+            "a second answer waits for a fresh pending"
+        );
+        assert_eq!(calls.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_refused_answer_keeps_the_pending_and_bad_arguments_never_reach_orq() {
+        let (state, c) = (AppState::default(), ctx());
+        let q = abs("/fixture/queues/q.toml");
+        read_pending(&state, &c, &q, pending_fixture());
+        let ran = RefCell::new(0);
+        let refuse = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| {
+            *ran.borrow_mut() += 1;
+            Outcome::Refused {
+                refusal: None,
+                text: "orq refused: x".into(),
+            }
+        };
+        assert!(matches!(
+            answer(&state, &c, &q, ID, "hold", &refuse),
+            Outcome::Refused { .. }
+        ));
+        // orq refused: the pending is kept, so the person can try again after a fresh read.
+        assert!(matches!(
+            answer(&state, &c, &q, ID, "hold", &refuse),
+            Outcome::Refused { refusal: None, .. }
+        ));
+        assert_eq!(*ran.borrow(), 2);
+        for (id, choice) in [
+            ("-x", "hold"),
+            ("", "hold"),
+            ("a\nb", "hold"),
+            (ID, "maybe"),
+            (ID, "--json"),
+        ] {
+            let o = answer(&state, &c, &q, id, choice, &refuse);
+            assert!(
+                matches!(o, Outcome::InvalidRequest { .. }),
+                "{id:?} {choice:?}: {o:?}"
+            );
+        }
+        assert_eq!(*ran.borrow(), 2);
+        // The reads' list never answers.
+        assert_eq!(Sub::parse("answer"), None);
+        assert!(matches!(
+            handle(&state, &c, "answer", &q, &refuse),
+            Outcome::InvalidRequest { .. }
+        ));
     }
 
     #[test]

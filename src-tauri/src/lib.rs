@@ -1,5 +1,7 @@
-//! The app's backend: three commands for the front, `app_info`, `orq_read` and `log_front`. `orq_read` runs
-//! only `orq status|pending|report <path> --json`, one call at a time (see `commands`).
+//! The app's backend: four commands for the front, `app_info`, `orq_read`, `orq_answer` and
+//! `log_front`. `orq_read` runs only `orq status|pending|report <path> --json`; `orq_answer`,
+//! the one write, runs `orq answer <queue> <id> retry|hold --json` for what the last good
+//! `orq pending` offers. One call at a time (see `commands`).
 
 pub mod applog;
 pub mod commands;
@@ -115,6 +117,38 @@ async fn orq_read(
     Ok(out)
 }
 
+/// The app's one write: answers a pending entry with `retry` or `hold` (`orq answer --json`),
+/// only as the last good `orq pending` of that queue offers it (commands::answer).
+#[tauri::command]
+async fn orq_answer(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+    queue: String,
+    id: String,
+    choice: String,
+) -> Result<Outcome, ()> {
+    let state = Arc::clone(&state);
+    let c = ctx(&app, &state);
+    let started = std::time::Instant::now();
+    let (q2, id2, ch2) = (queue.clone(), id.clone(), choice.clone());
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        commands::answer(&state, &c, &q2, &id2, &ch2, &|l, s, a, p, d| {
+            orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
+        })
+    })
+    .await
+    .unwrap_or_else(|err| Outcome::SpawnFailed {
+        detail: err.to_string(),
+    });
+    commands::log_call(
+        "answer",
+        &format!("{queue} {id} {choice}"),
+        &out,
+        started.elapsed().as_millis(),
+    );
+    Ok(out)
+}
+
 /// A screen that failed or an uncaught error in the front, into the app's log.
 #[tauri::command]
 fn log_front(level: String, message: String) {
@@ -132,7 +166,9 @@ pub fn run() {
             applog::line(&format!("started, front {FRONT_HASH}"));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_info, orq_read, log_front])
+        .invoke_handler(tauri::generate_handler![
+            app_info, orq_read, orq_answer, log_front
+        ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
             applog::line(&format!("the app could not start: {e}"));

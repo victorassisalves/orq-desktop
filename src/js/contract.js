@@ -150,6 +150,8 @@ export const SHAPES = /** @type {const} */ ({
         pr: { '?': true, number: 'num?', url: 'str?' },
         decisions: ['?', { label: 'str?', text: 'str?' }],
         answer: ANSWER,
+        // The choices `orq answer` takes for this entry, in orq's order (orq item 082).
+        answers: ['?', 'str'],
       },
     ],
   },
@@ -264,6 +266,8 @@ export const CODES = /** @type {const} */ ({
     'report_item_unknown',
     'answer_in_agent_session',
     'answers_unusable',
+    // The app's own (commands.rs): an answer the last pending did not offer; orq not run.
+    'answer_not_offered',
     'answer_id_unknown',
     'answer_choice_not_taken',
     'usage',
@@ -277,12 +281,19 @@ export const CODES = /** @type {const} */ ({
 export const ACTIONS = /** @type {readonly string[]} */ (CODES.action);
 export const actionCode = (/** @type {unknown} */ c) => (typeof c === 'string' && ACTIONS.includes(c) ? c : 'read_status');
 
-// orq answer <file> <id> retry|hold (orq item 069): which actions take which answer, as in
-// orq-core/src/pending.rs. The app does not send answers yet (orq item 082).
-/** @type {Record<string, string[]>} */
-const ANSWERS = { retry: ['rerun', 'pr_stage'], hold: ['rerun', 'pr_stage', 'judge_test'] };
-export const canAnswer = (/** @type {unknown} */ action, /** @type {string} */ choice) =>
-  Object.prototype.hasOwnProperty.call(ANSWERS, choice) && typeof action === 'string' && ANSWERS[choice].includes(action);
+/**
+ * The choices `orq answer` takes for a pending entry: orq's own `answers` (orq item 082), the
+ * rule's one home, so the app never copies it. Only choices the app knows (CODES.choice), in
+ * orq's order. `null` when the entry has no `answers` (an orq before 082): the app does not
+ * guess, and offers none.
+ * @param {{ answers?: readonly (string | null)[] | null } | null | undefined} entry
+ * @returns {string[] | null}
+ */
+export function offeredAnswers(entry) {
+  if (!entry || !Array.isArray(entry.answers)) return null;
+  const known = /** @type {readonly string[]} */ (CODES.choice);
+  return entry.answers.filter((c) => typeof c === 'string' && known.includes(c)).map(String);
+}
 
 /** Board columns, by orq status's state and reason. An unknown state goes to "other". */
 /** @type {{ id: string, test: (e: Record<string, any>) => boolean }[]} */

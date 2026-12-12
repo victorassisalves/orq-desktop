@@ -23,6 +23,9 @@ pub enum Sub {
     Status,
     Pending,
     Report,
+    /// `orq answer`, the app's one write. Never reached through [`Sub::parse`] (the reads'
+    /// list): only [`build_answer_argv`] builds its call, after the app's own checks.
+    Answer,
 }
 
 impl Sub {
@@ -39,6 +42,7 @@ impl Sub {
             Sub::Status => "status",
             Sub::Pending => "pending",
             Sub::Report => "report",
+            Sub::Answer => "answer",
         }
     }
     /// The `schema` the JSON document must carry.
@@ -47,13 +51,14 @@ impl Sub {
             Sub::Status => "orq-status",
             Sub::Pending => "orq-pending",
             Sub::Report => "orq-report",
+            Sub::Answer => "orq-answer",
         }
     }
     /// Deadline per call. The report reads the whole journal and `shipcraft report`: it is the slowest
     /// (3.6 s on the real journal of 2026-12-11); status and pending take ~0.2 s.
     pub fn deadline(self) -> Duration {
         match self {
-            Sub::Status | Sub::Pending => Duration::from_secs(20),
+            Sub::Status | Sub::Pending | Sub::Answer => Duration::from_secs(20),
             Sub::Report => Duration::from_secs(90),
         }
     }
@@ -251,6 +256,25 @@ pub fn build_argv(sub: Sub, path: &Path) -> Result<Vec<String>, String> {
         return Err(format!("path refused: {s}"));
     }
     Ok(vec![sub.word().into(), s.into(), "--json".into()])
+}
+
+/// The two choices `orq answer` takes.
+pub const CHOICES: [&str; 2] = ["retry", "hold"];
+
+/// `answer <queue> <id> <choice> --json`: the queue as [`build_argv`] checks a path, an id that
+/// is not empty, has no control character and cannot read as a flag, and a choice of
+/// [`CHOICES`]. orq's own checks come after (a listed id, a choice the entry takes).
+pub fn build_answer_argv(queue: &Path, id: &str, choice: &str) -> Result<Vec<String>, String> {
+    let mut argv = build_argv(Sub::Answer, queue)?;
+    if id.is_empty() || id.starts_with('-') || id.chars().any(char::is_control) || id.len() > 512 {
+        return Err(format!("answer id refused: {}", id.escape_debug()));
+    }
+    if !CHOICES.contains(&choice) {
+        return Err(format!("answer choice refused: {}", choice.escape_debug()));
+    }
+    argv.truncate(2);
+    argv.extend([id.to_string(), choice.to_string(), "--json".into()]);
+    Ok(argv)
 }
 
 /// Checks the document: JSON, the expected `schema` and `version` 1. Unknown keys are ignored.
@@ -791,6 +815,60 @@ mod tests {
         assert_eq!(
             got, want,
             "fixtures/outcomes.json is stale: run with ORQ_DESKTOP_WRITE_FIXTURES=1"
+        );
+    }
+
+    /// The documents the real orq (main with item 082) printed for `orq answer --json`:
+    /// fixtures/answer/, from a throwaway queue (scripts/make-answer-queue.sh).
+    #[test]
+    fn real_answer_documents_read_as_ok_refused_and_usage() {
+        let fx = |n: &str| fixture(&format!("answer/{n}.json"));
+        assert!(matches!(
+            classify(Sub::Answer, Some(0), fx("answer-hold").as_bytes(), b"", 1),
+            Outcome::Ok { .. }
+        ));
+        assert!(matches!(
+            classify(Sub::Answer, Some(0), fx("answer-retry").as_bytes(), b"", 1),
+            Outcome::Ok { .. }
+        ));
+        // A pending document is not an answer.
+        assert!(matches!(
+            classify(
+                Sub::Answer,
+                Some(0),
+                fx("pending-before").as_bytes(),
+                b"",
+                1
+            ),
+            Outcome::BadJson { .. }
+        ));
+        for (name, code) in [
+            ("answer-unknown-id", "answer_id_unknown"),
+            ("answer-unusable", "answers_unusable"),
+        ] {
+            match classify(Sub::Answer, Some(1), fx(name).as_bytes(), b"", 1) {
+                Outcome::Refused {
+                    refusal: Some(r), ..
+                } => assert_eq!(r.code, code),
+                o => panic!("{name}: {o:?}"),
+            }
+        }
+        assert!(matches!(
+            classify(Sub::Answer, Some(2), fx("answer-usage").as_bytes(), b"", 1),
+            Outcome::Usage {
+                refusal: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            build_answer_argv(Path::new("/q.toml"), "p1/901/refused/red-1", "retry").unwrap(),
+            [
+                "answer",
+                "/q.toml",
+                "p1/901/refused/red-1",
+                "retry",
+                "--json"
+            ]
         );
     }
 

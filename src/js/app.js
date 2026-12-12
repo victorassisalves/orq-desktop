@@ -80,6 +80,8 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
  */
 
 /** How long the log keeps quiet about a message it already has. */
+// eslint-disable-next-line orq/no-prose -- a key name (KeyboardEvent.key), never shown
+const ESCAPE = 'Escape';
 const LOG_AGAIN_MS = 10 * 60_000;
 /** Messages the log remembers for that; past this many it forgets them all. */
 const LOG_KEYS = 200;
@@ -103,6 +105,9 @@ export function createApp(env) {
     fatalAt: 0,
     fatalCycle: 0,
     cycles: 0,
+    /** The answer being confirmed or sent, and the last one that did not go through (Inbox). */
+    /** @type {import('./ui.js').AnswerState['ask']} */ ask: null,
+    /** @type {import('./ui.js').AnswerState['last']} */ lastAnswer: null,
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -155,6 +160,35 @@ export function createApp(env) {
     }
   }
 
+  /**
+   * The app's one write: `orq answer` through the backend, which checks it against the last
+   * good pending again. Then status and pending are read again whatever the outcome: on success
+   * to show the answer, on a refusal so the buttons show only what the entry takes now.
+   * @param {string} id @param {string} choice
+   */
+  async function sendAnswer(id, choice) {
+    if (UI.ask && UI.ask.phase === 'busy') return;
+    const queue = sched.state.queue;
+    UI.ask = { id, choice, phase: 'busy' };
+    UI.lastAnswer = null;
+    render();
+    /** @type {any} */
+    let out;
+    try {
+      out = env.invoke ? await env.invoke('orq_answer', { queue, id, choice }) : { kind: 'invalid_request', detail: i.t('err.no_backend') };
+    } catch (e) {
+      out = { kind: 'spawn_failed', detail: String(e) };
+    }
+    UI.ask = null;
+    if (out && out.kind === 'ok') toast(i.t('answer.done', { id, choice: i.t(inbox.answerLabel(choice)) }));
+    else {
+      UI.lastAnswer = { id, choice, out };
+      log('warn', 'orq answer ' + id + ' ' + choice + ' did not go through: ' + String(out && out.kind));
+    }
+    render();
+    await sched.refresh();
+  }
+
   function toast(/** @type {string} */ msg) {
     const d = document.createElement('div');
     d.className = 'toast';
@@ -166,7 +200,8 @@ export function createApp(env) {
   /** @returns {Ctx} */
   function ctx() {
     const v = sched.reportView(UI.project);
-    return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info };
+    const answer = { queue: sched.state.queue, ask: UI.ask, last: UI.lastAnswer };
+    return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer };
   }
 
   function renderNav() {
@@ -368,6 +403,8 @@ export function createApp(env) {
   function openQueue(/** @type {string} */ q) {
     env.storage.set('queue', q);
     UI.project = 'all';
+    UI.ask = null;
+    UI.lastAnswer = null;
     const qf = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     if (qf) delete qf.dataset.draft;
     return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
@@ -387,11 +424,32 @@ export function createApp(env) {
       refreshInfo().then(render);
       if (wantsReports()) sched.wantReports(true, true);
       sched.refresh();
+    } else if (b.dataset.act === 'answer') {
+      UI.ask = { id: b.dataset.id || '', choice: v, phase: 'confirm' };
+      UI.lastAnswer = null;
+      render();
+      const yes = /** @type {HTMLElement | null} */ (document.querySelector('[data-act="answer-confirm"]'));
+      if (yes) yes.focus();
+    } else if (b.dataset.act === 'answer-confirm' || b.dataset.act === 'answer-again') {
+      sendAnswer(b.dataset.id || '', v);
+    } else if (b.dataset.act === 'answer-cancel') {
+      UI.ask = null;
+      render();
+    } else if (b.dataset.act === 'answer-dismiss') {
+      UI.lastAnswer = null;
+      render();
     } else if (b.dataset.act === 'copy') {
       (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error(i.t('toast.no_clipboard')))).then(
         () => toast(i.t('toast.copied')),
         (err) => toast(i.t('toast.copy_failed', { why: err.message })),
       );
+    }
+  });
+  document.addEventListener('keydown', (ev) => {
+    // Escape closes an answer's confirmation, never one being sent.
+    if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm') {
+      UI.ask = null;
+      render();
     }
   });
   document.addEventListener('input', (ev) => {

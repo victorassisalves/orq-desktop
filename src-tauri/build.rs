@@ -8,7 +8,12 @@ fn main() {
     let hash = front_hash::hash_dir(std::path::Path::new("../src")).expect("read ../src");
     println!("cargo:rustc-env=FRONT_HASH={hash}");
     // The app's own commands go through Tauri's access control like any plugin command.
-    let manifest = tauri_build::AppManifest::new().commands(&["app_info", "orq_read", "log_front"]);
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "app_info",
+        "orq_read",
+        "orq_answer",
+        "log_front",
+    ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri build step");
 }

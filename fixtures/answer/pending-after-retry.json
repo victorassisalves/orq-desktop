@@ -1,0 +1,8 @@
+{
+  "count": 0,
+  "entries": [],
+  "file": "/fixture/queues/q.toml",
+  "held": 0,
+  "schema": "orq-pending",
+  "version": 1
+}
