@@ -270,6 +270,8 @@ export const CODES = /** @type {const} */ ({
     'answer_not_offered',
     'answer_id_unknown',
     'answer_choice_not_taken',
+    // orq item 078: git, gh or shipcraft ran past its deadline (5 or 60 min); no args.
+    'command_deadline',
     'usage',
   ],
   slotkind: ['runner', 'session'],

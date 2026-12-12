@@ -48,6 +48,7 @@ const ptBR = {
   'refusal_code.answers_unusable': 'O arquivo de respostas não pôde ser usado',
   'refusal_code.answer_id_unknown': 'O orq pending não lista mais {id}',
   'refusal_code.answer_choice_not_taken': '{id} não aceita {choice}',
+  'refusal_code.command_deadline': 'Um comando que o orq chamou passou do prazo',
   'refusal_code.usage': 'Erro de uso do orq (um erro do app)',
   'refusal_hint.queue_file_missing': 'Escolha outra fila no campo do topo, ou crie esta.',
   'refusal_hint.queue_file_unreadable': 'Corrija o que o porquê aponta; ler de novo sozinho não resolve.',
@@ -59,6 +60,8 @@ const ptBR = {
   'refusal_hint.answers_unusable': 'Tente de novo em instantes; se recusar outra vez, veja o texto do orq.',
   'refusal_hint.answer_id_unknown': 'A espera mudou: leia o orq pending de novo e responda outra vez.',
   'refusal_hint.answer_choice_not_taken': 'Leia o orq pending de novo; ele lista as escolhas que a entrada aceita.',
+  'refusal_hint.command_deadline':
+    'O orq parou o git, o gh ou o shipcraft depois de 5 ou 60 minutos. A linha Recusa diz qual comando parou; rode de novo quando ele voltar a responder.',
   'uso.result_n': '{result} {n}',
   'setup.info_failed': 'O app não conseguiu ler a própria configuração:',
   'setup.no_queue': 'Nenhuma fila escolhida.',
@@ -520,6 +523,7 @@ const en = {
   'refusal_code.answers_unusable': 'The answers file could not be used',
   'refusal_code.answer_id_unknown': 'orq pending no longer lists {id}',
   'refusal_code.answer_choice_not_taken': '{id} does not take {choice}',
+  'refusal_code.command_deadline': 'A command orq ran went past its deadline',
   'refusal_code.usage': 'orq usage error (an app bug)',
   'refusal_hint.queue_file_missing': 'Choose another queue in the field at the top, or create this one.',
   'refusal_hint.queue_file_unreadable': 'Fix what the why names; reading again alone does not help.',
@@ -531,6 +535,8 @@ const en = {
   'refusal_hint.answers_unusable': "Try again in a moment; if it is refused again, read orq's text.",
   'refusal_hint.answer_id_unknown': 'The wait changed: read orq pending again and answer again.',
   'refusal_hint.answer_choice_not_taken': 'Read orq pending again; it lists the choices the entry takes.',
+  'refusal_hint.command_deadline':
+    'orq stopped git, gh or shipcraft after 5 or 60 minutes. The Refusal line names the command; run it again once it answers again.',
   'uso.result_n': '{result} {n}',
   'setup.info_failed': 'The app could not read its own configuration:',
   'setup.no_queue': 'No queue chosen.',

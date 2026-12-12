@@ -1,0 +1,17 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "report",
+  "code": "command_deadline",
+  "by": "orq",
+  "what": "git rev-parse failed",
+  "why": "timed out after 300 s",
+  "next": "give orq report the top folder of a git checkout, then run it again",
+  "text": "orq refused: git rev-parse failed\nWhy: timed out after 300 s\nNext: give orq report the top folder of a git checkout, then run it again",
+  "lines": [
+    "orq refused: git rev-parse failed",
+    "Why: timed out after 300 s",
+    "Next: give orq report the top folder of a git checkout, then run it again"
+  ],
+  "args": {}
+}

@@ -233,6 +233,7 @@ test('a refusal from an orq-error document shows its code sentence with the args
     'report-git-failed',
     'status-argument-not-utf8',
     'answer-choice-not-taken',
+    'report-command-deadline',
   ]) {
     const out = fromErrorDoc(name);
     const r = out.refusal;
@@ -248,6 +249,23 @@ test('a refusal from an orq-error document shows its code sentence with the args
   }
   assert.match(str(outcomeCard(PT, 'orq status', fromErrorDoc('status-queue-file-missing'))), /A fila \/nonexistent\/q\.toml não existe/);
   assert.match(str(outcomeCard(PT, 'orq status', fromErrorDoc('status-queue-file-missing'))), /data-hint/);
+});
+
+// orq item 078 (orq 73edd05): git, gh or shipcraft past its deadline refuses with the code
+// `command_deadline` and no args. The fixture is written from item 078's criterion 19 until
+// orq's v1 examples (item 085) carry one.
+test('command_deadline has its own sentence and hint in both languages, with orq own three parts', () => {
+  const out = fromErrorDoc('report-command-deadline');
+  const pt = str(outcomeCard(PT, 'orq report', out));
+  const en = str(outcomeCard(EN, 'orq report', out));
+  assert.match(pt, /data-code="command_deadline"/);
+  assert.match(pt, new RegExp(PT.t('refusal_code.command_deadline')));
+  assert.match(en, new RegExp(EN.t('refusal_code.command_deadline')));
+  assert.doesNotMatch(pt, new RegExp(PT.t('refusal_code.refused')));
+  assert.match(pt, /data-hint/);
+  assert.match(en, /data-hint/);
+  assert.match(pt, /timed out after 300 s/);
+  assert.notEqual(PT.t('refusal_code.command_deadline'), EN.t('refusal_code.command_deadline'));
 });
 
 test('an unknown code reads as refused; a tool refusal passed on says who refused', () => {

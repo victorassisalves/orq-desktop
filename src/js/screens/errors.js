@@ -74,6 +74,7 @@ const REFUSAL_ARGS = {
   answer_id_unknown: ['id'],
   answer_choice_not_taken: ['id', 'choice'],
   answer_not_offered: ['id', 'choice'],
+  command_deadline: [],
   usage: [],
   // The generic code: its title is the generic one (refusalTitle).
   refused: [],
