@@ -3,7 +3,7 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, inScope, heading, itemOf, entryTitle, off, gapList } from '../ui.js';
+import { src, inScope, heading, itemOf, entryTitle, off, gapList, phaseBadge } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -32,21 +32,21 @@ export function render(c) {
           e.state === 'done' ? 'good' : e.state === 'waits_for_person' ? 'crit' : e.state === 'running' ? 'info' : e.reason === 'not_in_now' ? '' : 'warn';
         return html`<div class="ri static" data-entry="${e.project + '/' + e.item}">
           <span class="muted small">${n + 1}</span><span class="mono small nowrap">${e.project} ${e.item}</span
-          ><span class="t small muted">${it.areas || ''}</span><span class="badge ${st}" title="${e.text}">${entryTitle(i, e)}</span>${cardBadge(i, card)}
+          ><span class="t small muted" title="${it.areas || ''}">${it.areas || ''}</span>${
+            (e.state === 'running' && phaseBadge(i, e, it.last_row)) || html`<span class="badge ${st}" title="${e.text}">${entryTitle(i, e)}</span>`
+          }${cardBadge(i, card)}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${i.t('roadmap.none')}</p>`}
     </section>`;
   return html`${heading(i, 'roadmap.title', scope, src(i, 'orq status --json'))}
     <p class="lead">${i.t('roadmap.lead')}</p>
     <div class="lanes">
-      ${LISTS.slice()
-        .reverse()
-        .map((id) =>
-          lane(
-            id,
-            entries.filter((e) => e.list === id),
-          ),
-        )}
+      ${LISTS.slice().map((id) =>
+        lane(
+          id,
+          entries.filter((e) => e.list === id),
+        ),
+      )}
     </div>
     ${others.length ? html`<div class="lanes one mt12">${lane('other', others)}</div>` : ''}
     <div class="row mt12">${off(i, 'roadmap.move', 'roadmap.move_tip')}${off(i, 'roadmap.new_item', 'roadmap.new_item_tip', 'tag.control')}</div>`;

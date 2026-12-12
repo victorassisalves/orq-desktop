@@ -38,16 +38,18 @@ test('unknown keys change no screen', () => {
   }
 });
 
-test('board: one card per entry, in its state column, with counts and the person warning', () => {
+test('board: one card per Now entry, in its state column, with counts and the person warning', () => {
   for (const status of [STATUS, STATUS_LOJA]) {
     const h = R(board, { status });
-    for (const e of status.entries) assert.equal(count(h, 'data-entry="' + escape(e.project + '/' + e.item) + '"'), 1, e.item);
-    for (const col of COLUMNS) {
-      const n = status.entries.filter(col.test).length;
+    // The board is the execution: Now only (Victor, 2026-12-12); Next and Later are on the Roadmap.
+    for (const e of status.entries) assert.equal(count(h, 'data-entry="' + escape(e.project + '/' + e.item) + '"'), e.list === 'now' ? 1 : 0, e.item);
+    for (const col of COLUMNS.filter((c) => c.id !== 'out')) {
+      const n = status.entries.filter((/** @type {any} */ e) => e.list === 'now').filter(col.test).length;
       const flat = h.replace(/>\s+</g, '><');
       assert.ok(flat.includes('data-col="' + col.id + '"><header><span>' + PT.t('col.' + col.id) + '</span><span class="n">' + n + '</span>'), col.id);
     }
     assert.ok(!h.includes('data-col="other"'));
+    assert.ok(!h.includes('data-col="out"'));
   }
   const loja = R(board, { status: STATUS_LOJA });
   assert.ok(loja.includes('data-attention="person"'));

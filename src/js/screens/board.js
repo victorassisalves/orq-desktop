@@ -49,26 +49,37 @@ function stages(c, l) {
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
-  const entries = arr(doc.entries)
+  const all = arr(doc.entries)
     .map(obj)
     .filter((e) => inScope(scope, e.project));
+  // The board is the execution: Now only. Next and Later are planning, on the Roadmap.
+  const entries = all.filter((e) => e.list === 'now');
+  const later = all.filter((e) => e.list === 'next' || e.list === 'later').length;
   const head = heading(i, 'board.title', scope, src(i, 'orq status --json'));
+  const toRoadmap = later
+    ? html`<p class="small muted" data-later="${later}">
+        ${i.t('board.later', { n: later })} <button class="btn link sm" data-act="go" data-v="roadmap">${i.t('board.see_roadmap')}</button>
+      </p>`
+    : '';
   if (!entries.length) {
-    return html`${head}
+    return html`${head}${toRoadmap}
       <div class="card" data-empty="board">
         <b>${scope === 'all' ? i.t('board.empty') : i.t('board.empty_project', { project: scope })}</b>
         <p class="small muted">${i.t('board.empty_hint', { file: doc.file })}</p>
       </div>`;
   }
   const L = obj(doc.limits);
-  const cols = [...COLUMNS.map((x) => x.id), 'other'].filter((id) => id !== 'other' || entries.some((e) => columnOf(e) === 'other'));
-  const inCol = (/** @type {string} */ id) => entries.filter((e) => columnOf(e) === id);
+  // `out` (Next and Later) is not on the board; a Now entry orq would put there shows in `other`.
+  const colOf = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) => (columnOf(e) === 'out' ? 'other' : columnOf(e));
+  const cols = [...COLUMNS.map((x) => x.id).filter((id) => id !== 'out'), 'other'].filter((id) => id !== 'other' || entries.some((e) => colOf(e) === 'other'));
+  const inCol = (/** @type {string} */ id) => entries.filter((e) => colOf(e) === id);
   const person = inCol('waits_for_person');
   const problems = arr(doc.projects)
     .map(obj)
     .filter((p) => p.problem && inScope(scope, p.name));
   return html`${head}
     <p class="lead">${i.t('board.lead')}</p>
+    ${toRoadmap}
     <div class="row mb10">
       ${limitBadge(i, 'limit.wip', L.wip)}${limitBadge(i, 'limit.sessions', L.sessions)}${limitBadge(i, 'limit.runners', L.runners)}<span
         class="small muted mono"

@@ -84,6 +84,8 @@ ul.tight{margin:4px 0;padding-left:18px} ul.tight li{margin:2px 0}
 .btn{background:rgba(120,120,128,.14);border:0;border-radius:var(--r-sm);padding:5px 12px;cursor:pointer;white-space:nowrap;font-weight:500;min-height:28px}
 .btn:hover{background:rgba(120,120,128,.22)} .btn:active{transform:scale(.97)}
 .btn.sm{padding:2px 9px;font-size:12px;min-height:22px;border-radius:6px}
+.btn.link{background:none;box-shadow:none;border:0;color:var(--accent);padding-left:2px;padding-right:2px;cursor:pointer}
+.btn.link:hover{text-decoration:underline}
 .btn.icon{width:30px;padding:0;display:inline-grid;place-items:center;position:relative} .btn.icon svg{width:16px;height:16px}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
 .btn:focus-visible,.navitem:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px}

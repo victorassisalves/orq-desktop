@@ -84,9 +84,14 @@ test('orq-answer: the fields the backend checks are there, with their types', ()
   assert.ok(['retry', 'hold'].includes(ANSWER.answer.choice));
 });
 
-test('the real examples reach the screens: every status entry on the board, every pending entry in the inbox', () => {
+test('the real examples reach the screens: every Now entry on the board, every entry on the roadmap, every pending entry in the inbox', () => {
   const board = str(SCREENS.board.render(ctx({ status: STATUS, pending: PENDING })));
-  for (const e of STATUS.entries) assert.ok(board.includes('data-entry="' + e.project + '/' + e.item + '"'), e.project + '/' + e.item);
+  const roadmap = str(SCREENS.roadmap.render(ctx({ status: STATUS, pending: PENDING })));
+  for (const e of STATUS.entries) {
+    const key = 'data-entry="' + e.project + '/' + e.item + '"';
+    assert.equal(board.includes(key), e.list === 'now', 'board: ' + e.project + '/' + e.item);
+    assert.ok(roadmap.includes(key), 'roadmap: ' + e.project + '/' + e.item);
+  }
   const inbox = str(SCREENS.inbox.render(ctx({ status: STATUS, pending: PENDING })));
   for (const e of PENDING.entries) assert.ok(inbox.includes('data-id="' + e.id + '"'), e.id);
 });
