@@ -1,0 +1,98 @@
+{
+  "count": 2,
+  "entries": [
+    {
+      "action": "rerun",
+      "answer": null,
+      "attempt": 1,
+      "branches": [
+        "item/901-export"
+      ],
+      "command": {
+        "argv": [
+          "/usr/local/bin/orq",
+          "run",
+          "/fixture/loja",
+          "901",
+          "--worktree",
+          "--queue=/fixture/queues/q.toml"
+        ],
+        "text": "/usr/local/bin/orq run /fixture/loja 901 --worktree --queue=/fixture/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "/fixture/loja/docs/items/item-901-export.md",
+        "journal": "/fixture/loja/.git/orq/journal.jsonl",
+        "log": "/fixture/queues/q.toml.orq/logs/loja-901.log",
+        "worktree": "/fixture/loja.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "loja/901/refused/red-1",
+      "item": "901",
+      "list": "now",
+      "next": "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again",
+      "phase": "red",
+      "pr": null,
+      "project": "loja",
+      "reason": "refused",
+      "refusal": [
+        "orq refused: shipcraft red found no failing test",
+        "Why: every test of the RED passes",
+        "Next: write a failing test, then run the command again"
+      ],
+      "why": "waits for a person: red ended refused",
+      "wrong_test": null
+    },
+    {
+      "action": "pr_stage",
+      "answer": null,
+      "attempt": 1,
+      "branches": [
+        "item/902-filtro"
+      ],
+      "command": {
+        "argv": [
+          "/usr/local/bin/orq",
+          "run",
+          "/fixture/loja",
+          "902",
+          "--worktree",
+          "--queue=/fixture/queues/q.toml"
+        ],
+        "text": "/usr/local/bin/orq run /fixture/loja 902 --worktree --queue=/fixture/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "/fixture/loja/docs/items/item-902-filtro.md",
+        "journal": "/fixture/loja/.git/orq/journal.jsonl",
+        "log": "/fixture/queues/q.toml.orq/logs/loja-902.log",
+        "worktree": "/fixture/loja.orq/item-902",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "loja/902/ok_end/green-1",
+      "item": "902",
+      "list": "now",
+      "next": "the PR stage stopped; merge PR #80 yourself once its checks pass (shipcraft merge 80; orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again",
+      "phase": "green",
+      "pr": {
+        "number": 80,
+        "url": "https://github.com/o/loja/pull/80"
+      },
+      "project": "loja",
+      "reason": "ok_end",
+      "refusal": [
+        "orq refused: gh pr view failed 5 times in a row while orq waited",
+        "Why: gh: network unreachable",
+        "Next: PR #80 stays open at https://github.com/o/loja/pull/80; merge it yourself with shipcraft merge 80 once you checked it"
+      ],
+      "why": "waits for a person: green ended ok",
+      "wrong_test": null
+    }
+  ],
+  "file": "/fixture/queues/q.toml",
+  "held": 0,
+  "schema": "orq-pending",
+  "version": 1
+}

@@ -1,0 +1,200 @@
+{
+  "entries": [
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "901",
+      "list": "now",
+      "phase": "red",
+      "project": "loja",
+      "reason": "refused",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: red ended refused"
+    },
+    {
+      "answer": null,
+      "area": null,
+      "holder": null,
+      "item": "902",
+      "list": "now",
+      "phase": "green",
+      "project": "loja",
+      "reason": "ok_end",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: green ended ok"
+    },
+    {
+      "answer": null,
+      "area": "*",
+      "holder": "901",
+      "item": "903",
+      "list": "now",
+      "phase": null,
+      "project": "loja",
+      "reason": "area_held",
+      "start": null,
+      "state": "waits",
+      "text": "waits: shares the whole project with item 901"
+    }
+  ],
+  "file": "/fixture/queues/q.toml",
+  "item_locks_error": null,
+  "limits": {
+    "runners": {
+      "allowed": 1,
+      "used": 0
+    },
+    "sessions": {
+      "allowed": 2,
+      "used": 0
+    },
+    "wip": {
+      "allowed": 2,
+      "used": 2
+    }
+  },
+  "projects": [
+    {
+      "card_gate": false,
+      "in_progress": [
+        "901",
+        "902"
+      ],
+      "items": [
+        {
+          "areas": "*",
+          "branches": [
+            "item/901-export"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "901",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-11T10:05:00.000Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "red",
+            "result": "refused"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": "/fixture/loja.orq/item-901"
+        },
+        {
+          "areas": "*",
+          "branches": [
+            "item/902-filtro"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "902",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-11T11:20:00.000Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "green",
+            "result": "ok"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": "/fixture/loja.orq/item-902"
+        },
+        {
+          "areas": "*",
+          "branches": [],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "held_areas": null,
+          "id": "903",
+          "item_file_error": null,
+          "item_lock": null,
+          "item_lock_error": null,
+          "last_row": null,
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "worktree": null
+        }
+      ],
+      "name": "loja",
+      "path": "/fixture/loja",
+      "problem": null,
+      "stale_base": "not_checked",
+      "stale_base_behind": null,
+      "stale_base_detail": "no origin remote",
+      "wip": {
+        "allowed": 2,
+        "used": 2
+      }
+    }
+  ],
+  "schema": "orq-status",
+  "slots": {
+    "runners": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "/fixture/queues/q.toml.orq/runner-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ],
+    "sessions": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "/fixture/queues/q.toml.orq/session-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      },
+      {
+        "alive": null,
+        "detail": null,
+        "index": 2,
+        "path": "/fixture/queues/q.toml.orq/session-2.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ]
+  },
+  "version": 1
+}
