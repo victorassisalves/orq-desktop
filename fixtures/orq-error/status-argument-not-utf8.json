@@ -1,0 +1,19 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "status",
+  "code": "argument_not_utf8",
+  "by": "orq",
+  "what": "argument q�.toml is not UTF-8",
+  "why": "orq reads its arguments as UTF-8",
+  "next": "give the path in UTF-8",
+  "text": "orq refused: argument q�.toml is not UTF-8\nWhy: orq reads its arguments as UTF-8\nNext: give the path in UTF-8",
+  "lines": [
+    "orq refused: argument q�.toml is not UTF-8",
+    "Why: orq reads its arguments as UTF-8",
+    "Next: give the path in UTF-8"
+  ],
+  "args": {
+    "argument": "q�.toml"
+  }
+}

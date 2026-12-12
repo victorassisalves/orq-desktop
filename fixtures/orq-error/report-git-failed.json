@@ -1,0 +1,17 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "report",
+  "code": "git_failed",
+  "by": "orq",
+  "what": "git rev-parse failed",
+  "why": "cannot resolve the project orq: No such file or directory (os error 2)",
+  "next": "give orq report the top folder of a git checkout, then run it again",
+  "text": "orq refused: git rev-parse failed\nWhy: cannot resolve the project orq: No such file or directory (os error 2)\nNext: give orq report the top folder of a git checkout, then run it again",
+  "lines": [
+    "orq refused: git rev-parse failed",
+    "Why: cannot resolve the project orq: No such file or directory (os error 2)",
+    "Next: give orq report the top folder of a git checkout, then run it again"
+  ],
+  "args": {}
+}

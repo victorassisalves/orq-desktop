@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { str, escape } from '../src/js/html.js';
 import { COLUMNS, docProblem } from '../src/js/contract.js';
 import { outcomeCard } from '../src/js/screens/errors.js';
-import { SCREENS, STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, REPORT, PT, EN, ctx, clone, inject, count, fxText } from './helpers.js';
+import { SCREENS, STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, REPORT, PT, EN, ctx, clone, inject, count, fx, fxText } from './helpers.js';
 
 const { board, roadmap, runners, inbox, gargalos, uso, projetos, agentes } = SCREENS;
 const R = (/** @type {any} */ m, /** @type {any} */ over = {}) => str(m.render(ctx(over)));
@@ -217,4 +217,64 @@ test('an answered entry (orq-status gives the choice by name) shows its label on
   assert.equal(docProblem('status', s), null, 'a real status with an answer is in the contract');
   const h = str(SCREENS.board.render(ctx({ status: s })));
   assert.match(h, /resposta: tentar de novo/i);
+});
+
+/** What the backend sends the front for an orq-error document (orq.rs parse_error_doc). */
+const fromErrorDoc = (/** @type {string} */ name) => {
+  const d = fx('orq-error/' + name + '.json');
+  return { kind: 'refused', stderr: d.text, refusal: { what: d.what, why: d.why || null, next: d.next || null, code: d.code, by: d.by, args: d.args } };
+};
+
+test('a refusal from an orq-error document shows its code sentence with the args, and orq own three parts', () => {
+  for (const name of [
+    'status-queue-file-missing',
+    'pending-queue-file-invalid',
+    'report-item-unknown',
+    'report-git-failed',
+    'status-argument-not-utf8',
+    'answer-choice-not-taken',
+  ]) {
+    const out = fromErrorDoc(name);
+    const r = out.refusal;
+    for (const i of [PT, EN]) {
+      const h = str(outcomeCard(i, 'orq x', out));
+      assert.ok(h.includes('data-code="' + r.code + '"'), name);
+      assert.ok(h.includes(escape(r.what)) && h.includes(escape(r.why)) && h.includes(escape(r.next)), name);
+      for (const [k, v] of Object.entries(r.args))
+        if (k !== 'journal' && k !== 'action' && k !== 'file') assert.ok(h.includes(escape(String(v))), name + ' cites ' + k);
+      if (r.args.file && name.includes('queue')) assert.ok(h.includes(escape(r.args.file)), name + ' cites its file');
+      assert.doesNotMatch(h, /\{[a-z]+\}/, name + ': no placeholder left');
+    }
+  }
+  assert.match(str(outcomeCard(PT, 'orq status', fromErrorDoc('status-queue-file-missing'))), /A fila \/nonexistent\/q\.toml não existe/);
+  assert.match(str(outcomeCard(PT, 'orq status', fromErrorDoc('status-queue-file-missing'))), /data-hint/);
+});
+
+test('an unknown code reads as refused; a tool refusal passed on says who refused', () => {
+  const future = str(outcomeCard(PT, 'orq status', fromErrorDoc('status-future-code')));
+  assert.match(future, /data-code="refused"/);
+  assert.match(future, new RegExp(PT.t('refusal_code.refused')));
+  assert.match(future, /something new/);
+  const tool = str(outcomeCard(EN, 'orq report', fromErrorDoc('report-refused-by-shipcraft')));
+  assert.match(tool, /data-by/);
+  assert.match(tool, /shipcraft refused; orq passed it on/);
+});
+
+test('the three stderr lines of an older orq and the orq-error document show the same refusal', () => {
+  const old = {
+    kind: 'refused',
+    stderr: fxText('refusal-status.stderr.txt'),
+    refusal: {
+      what: 'queue file /nonexistent/q.toml cannot be read',
+      why: '/nonexistent/q.toml does not exist',
+      next: 'give orq the path of a queue file it can read',
+      code: 'refused',
+      by: 'orq',
+      args: {},
+    },
+  };
+  const cell = (/** @type {string} */ h, /** @type {string} */ k) => (h.match(new RegExp('data-' + k + '>([^<]*)<')) || [])[1];
+  const a = str(outcomeCard(PT, 'x', old));
+  const b = str(outcomeCard(PT, 'x', fromErrorDoc('status-queue-file-missing')));
+  for (const k of ['what', 'why', 'next']) assert.equal(cell(a, k), cell(b, k), k);
 });

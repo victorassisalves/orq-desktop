@@ -1,0 +1,22 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "answer",
+  "code": "answer_choice_not_taken",
+  "by": "orq",
+  "what": "p1/903/branch_exists does not take hold",
+  "why": "its action is clean_branch, which takes no answer",
+  "next": "run orq pending and answer with a choice the entry lists",
+  "text": "orq refused: p1/903/branch_exists does not take hold\nWhy: its action is clean_branch, which takes no answer\nNext: run orq pending and answer with a choice the entry lists",
+  "lines": [
+    "orq refused: p1/903/branch_exists does not take hold",
+    "Why: its action is clean_branch, which takes no answer",
+    "Next: run orq pending and answer with a choice the entry lists"
+  ],
+  "args": {
+    "id": "p1/903/branch_exists",
+    "choice": "hold",
+    "action": "clean_branch",
+    "file": "/Users/me/queues/queue.toml"
+  }
+}

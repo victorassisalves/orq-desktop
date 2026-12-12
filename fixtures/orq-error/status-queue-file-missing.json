@@ -1,0 +1,19 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "status",
+  "code": "queue_file_missing",
+  "by": "orq",
+  "what": "queue file /nonexistent/q.toml cannot be read",
+  "why": "/nonexistent/q.toml does not exist",
+  "next": "give orq the path of a queue file it can read",
+  "text": "orq refused: queue file /nonexistent/q.toml cannot be read\nWhy: /nonexistent/q.toml does not exist\nNext: give orq the path of a queue file it can read",
+  "lines": [
+    "orq refused: queue file /nonexistent/q.toml cannot be read",
+    "Why: /nonexistent/q.toml does not exist",
+    "Next: give orq the path of a queue file it can read"
+  ],
+  "args": {
+    "file": "/nonexistent/q.toml"
+  }
+}

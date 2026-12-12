@@ -234,7 +234,7 @@ test('a queue with no project to report on is ready and empty, not "reading" for
   await b.answer(docs(none));
   await b.answer(docs(none));
   await settle();
-  assert.deepEqual(s.reportView('all'), { list: [], waiting: [], state: {} });
+  assert.deepEqual(s.reportView('all'), { list: [], waiting: [], state: {}, noRuns: [] });
   assert.equal(b.waiting.length, 0);
 });
 
@@ -275,4 +275,22 @@ test('a document the contract refuses is reported to onBadDoc', async () => {
   await settle();
   assert.equal(seen.length, 1);
   assert.match(seen[0], /^status \/q\.toml limits is not an object/);
+});
+
+test('a project with no runs yet (journal_missing) reads as an empty report, not a failure', async () => {
+  const b = backend();
+  const s = createScheduler({ read: b.read, now: () => 0 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const f = docs(twoProjects());
+  await b.answer(f);
+  await b.answer(f);
+  await b.answer(f); // a: a report
+  await b.answer(() => ({ kind: 'refused', stderr: '', refusal: { code: 'journal_missing', what: 'no journal', by: 'orq', args: { journal: '/j' } } }));
+  await settle();
+  const v = s.reportView('all');
+  assert.deepEqual(v.state, { a: 'ok', b: 'ok' });
+  assert.deepEqual(v.noRuns, ['b']);
+  assert.deepEqual(s.reportErrors('all'), []);
+  assert.deepEqual(v.list?.find((r) => r.project === 'b')?.doc.items, []);
 });

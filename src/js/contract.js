@@ -234,6 +234,25 @@ export const CODES = /** @type {const} */ ({
   slot: ['free', 'held', 'orphan', 'unjudged'],
   base: ['current', 'behind', 'not_checked', 'unknown'],
   gap: ['unread', 'section', 'problem', 'signal', 'criteria'],
+  // orq-error's codes (orq item 082), `usage` included; any other reads as `refused`.
+  refusal_code: [
+    'refused',
+    'argument_not_utf8',
+    'queue_file_missing',
+    'queue_file_unreadable',
+    'queue_file_invalid',
+    'queue_file_inside_project',
+    'git_missing',
+    'git_failed',
+    'journal_unreadable',
+    'journal_missing',
+    'report_item_unknown',
+    'answer_in_agent_session',
+    'answers_unusable',
+    'answer_id_unknown',
+    'answer_choice_not_taken',
+    'usage',
+  ],
   slotkind: ['runner', 'session'],
   tokens: ['input', 'cache_read', 'cache_write', 'output', 'reasoning'],
   outcome: ['ok', 'refused', 'usage', 'failed', 'timeout', 'not_found', 'spawn_failed', 'bad_json', 'busy', 'invalid_request', 'too_large', 'output_held'],
@@ -267,3 +286,7 @@ export const RESULT_KEYS = CODES.result;
 /** The evidence keys of a pending entry (orq item 053). */
 export const EVIDENCE_KEYS = ['item_file', 'journal', 'log', 'worktree', 'wrong_test_report'];
 export const LISTS = CODES.list;
+
+/** An orq-error code as the app reads it: one it knows, else `refused` (orq item 082). */
+export const refusalCode = (/** @type {unknown} */ c) =>
+  typeof c === 'string' && /** @type {readonly string[]} */ (CODES.refusal_code).includes(c) ? c : 'refused';

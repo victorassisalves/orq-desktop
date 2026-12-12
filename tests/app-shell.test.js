@@ -373,3 +373,17 @@ test('switching the language keeps the focus on the language selector', async ()
   b.app.setLocale('en');
   assert.equal(b.win.document.activeElement, b.$('#lang'));
 });
+
+test('a project with no runs yet shows as such on Usage, not as an error', async () => {
+  const noRuns = {
+    kind: 'refused',
+    stderr: '',
+    refusal: { code: 'journal_missing', what: 'no journal', why: null, next: null, by: 'orq', args: { journal: '/j' } },
+  };
+  const b = boot((cmd, a) => (a.sub === 'report' ? Promise.resolve(noRuns) : happy(cmd, a)));
+  await b.app.start();
+  await b.app.go('uso');
+  await settle();
+  assert.match(b.view(), /data-no-runs/);
+  assert.doesNotMatch(b.view(), /data-kind="refused"|data-loading/);
+});

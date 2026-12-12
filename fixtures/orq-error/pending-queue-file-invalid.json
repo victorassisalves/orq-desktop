@@ -1,0 +1,19 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "pending",
+  "code": "queue_file_invalid",
+  "by": "orq",
+  "what": "queue file /Users/me/queues/queue.toml is not valid",
+  "why": "line 3: limits.sessions must be a number",
+  "next": "fix the queue file, then run orq again",
+  "text": "orq refused: queue file /Users/me/queues/queue.toml is not valid\nWhy: line 3: limits.sessions must be a number\nNext: fix the queue file, then run orq again",
+  "lines": [
+    "orq refused: queue file /Users/me/queues/queue.toml is not valid",
+    "Why: line 3: limits.sessions must be a number",
+    "Next: fix the queue file, then run orq again"
+  ],
+  "args": {
+    "file": "/Users/me/queues/queue.toml"
+  }
+}

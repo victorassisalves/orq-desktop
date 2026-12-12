@@ -1,0 +1,19 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "report",
+  "code": "journal_missing",
+  "by": "orq",
+  "what": "no journal at /Users/me/projects/loja/.git/orq/journal.jsonl",
+  "why": "no orq run has written this project's journal yet",
+  "next": "run orq run on this project first",
+  "text": "orq refused: no journal at /Users/me/projects/loja/.git/orq/journal.jsonl\nWhy: no orq run has written this project's journal yet\nNext: run orq run on this project first",
+  "lines": [
+    "orq refused: no journal at /Users/me/projects/loja/.git/orq/journal.jsonl",
+    "Why: no orq run has written this project's journal yet",
+    "Next: run orq run on this project first"
+  ],
+  "args": {
+    "journal": "/Users/me/projects/loja/.git/orq/journal.jsonl"
+  }
+}

@@ -8,7 +8,7 @@ import { arr, obj, docProblem } from './contract.js';
 
 /**
  * @typedef {{ kind: string, doc?: any, [k: string]: any }} Outcome
- * @typedef {{ doc: import('./docs.js').ReportDoc | null, at: number, err: Outcome | null, tried: number, name: string }} ReportSlot
+ * @typedef {{ doc: import('./docs.js').ReportDoc | null, at: number, err: Outcome | null, tried: number, name: string, noRuns?: boolean }} ReportSlot
  * @typedef {{
  *   queue: string, gen: number, busy: boolean,
  *   status: any, pending: any, at: { status: number, pending: number },
@@ -27,6 +27,12 @@ import { arr, obj, docProblem } from './contract.js';
  *   reportMs?: number,
  * }} deps
  */
+/** orq-error's journal_missing (orq item 082): the project has no run yet. */
+const noRunsYet = (/** @type {Outcome} */ out) => out.kind === 'refused' && !!out.refusal && out.refusal.code === 'journal_missing';
+
+/** An orq-report v1 with no items: what a project with no runs reads as. */
+const emptyReport = () => /** @type {import('./docs.js').ReportDoc} */ ({ schema: 'orq-report', version: 1, items: [], not_measured: [] });
+
 export function createScheduler(deps) {
   const now = deps.now || (() => Date.now());
   const pollMs = deps.pollMs ?? 15000;
@@ -145,7 +151,13 @@ export function createScheduler(deps) {
           slot.doc = out.doc;
           slot.at = now();
         } else if (out.kind === 'busy') slot.tried = prev ? prev.tried : 0;
-        else slot.err = out;
+        else if (noRunsYet(out)) {
+          // orq 082: a project no `orq run` has written a journal for yet is a normal empty
+          // state, not a failure: an empty report, marked so the screens can say so.
+          slot.doc = emptyReport();
+          slot.at = now();
+          slot.noRuns = true;
+        } else slot.err = out;
         s.reports.set(p.path, slot);
         changed();
         if (out.kind === 'busy') break;
@@ -200,12 +212,16 @@ export function createScheduler(deps) {
       const waiting = [];
       /** @type {Record<string, 'reading' | 'queued' | 'ok' | 'failed'>} */
       const state = {};
+      /** Projects with no run yet (orq's journal_missing): their report is empty on purpose. */
+      /** @type {string[]} */
+      const noRuns = [];
       for (const p of mine) {
         const r = s.reports.get(p.path);
         const name = String(p.name);
         if (r && r.doc) {
           list.push({ project: name, path: p.path, doc: r.doc });
           state[name] = 'ok';
+          if (r.noRuns) noRuns.push(name);
         } else if (r && r.err) state[name] = 'failed';
         else {
           state[name] = reading === p.path ? 'reading' : 'queued';
@@ -213,7 +229,7 @@ export function createScheduler(deps) {
         }
       }
       const failed = Object.values(state).filter((x) => x === 'failed').length;
-      return { list: list.length || failed || !waiting.length ? list : null, waiting, state };
+      return { list: list.length || failed || !waiting.length ? list : null, waiting, state, noRuns };
     },
     /** The failed reports in `scope`, with the time of the last good one. */
     reportErrors(scope = 'all') {

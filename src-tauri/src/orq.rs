@@ -5,6 +5,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -58,33 +59,86 @@ impl Sub {
     }
 }
 
-/// orq's refusal in three lines on stderr: `orq refused: …`, `Why: …`, `Next: …`.
+/// orq's refusal: from the `orq-error` v1 document orq prints on stdout under `--json` (orq
+/// item 082), or from the three lines it printed on stderr before (`<by> refused: …`,
+/// `Why: …`, `Next: …`). The app reads both, so neither orq loses the refusal's text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Refusal {
     pub what: String,
     pub why: Option<String>,
     pub next: Option<String>,
+    /// orq-error's `code`; `refused` for the three lines, which carry none. Open: the front
+    /// reads a code it does not know as `refused`.
+    pub code: String,
+    /// Who refused: `orq`, or a tool whose refusal orq passed on (`shipcraft`, `git`).
+    pub by: String,
+    /// orq-error's `args` (strings only; other values are left out). Empty for the three lines.
+    pub args: BTreeMap<String, String>,
 }
 
-/// Reads the refusal by each line's prefix; `None` if there is no `orq refused:` line.
+/// The generic code, and the one a code the app does not know reads as.
+pub const REFUSED: &str = "refused";
+
+/// Reads the refusal by each line's prefix; `None` if there is no `<by> refused:` line.
 pub fn parse_refusal(stderr: &str) -> Option<Refusal> {
-    let mut what = None;
+    let mut head: Option<(String, String)> = None;
     let mut why = None;
     let mut next = None;
     for line in stderr.lines() {
-        if let Some(rest) = line.strip_prefix("orq refused: ") {
-            if what.is_none() {
-                what = Some(rest.trim_end().to_string());
+        if head.is_none() {
+            if let Some((by, rest)) = line.split_once(" refused: ") {
+                if !by.is_empty() && !by.contains(' ') {
+                    head = Some((by.to_string(), rest.trim_end().to_string()));
+                }
             }
-        } else if what.is_some() {
-            if let Some(rest) = line.strip_prefix("Why: ") {
-                why.get_or_insert_with(|| rest.trim_end().to_string());
-            } else if let Some(rest) = line.strip_prefix("Next: ") {
-                next.get_or_insert_with(|| rest.trim_end().to_string());
-            }
+        } else if let Some(rest) = line.strip_prefix("Why: ") {
+            why.get_or_insert_with(|| rest.trim_end().to_string());
+        } else if let Some(rest) = line.strip_prefix("Next: ") {
+            next.get_or_insert_with(|| rest.trim_end().to_string());
         }
     }
-    what.map(|what| Refusal { what, why, next })
+    head.map(|(by, what)| Refusal {
+        what,
+        why,
+        next,
+        code: REFUSED.into(),
+        by,
+        args: BTreeMap::new(),
+    })
+}
+
+/// The `orq-error` v1 document on stdout (orq item 082): the refusal and its `text`, or `None`
+/// when stdout is not one. Keys it does not know are ignored; `why` and `next` that are empty
+/// (usage) read as absent.
+pub fn parse_error_doc(stdout: &[u8]) -> Option<(Refusal, String)> {
+    let v: Value = serde_json::from_slice(stdout).ok()?;
+    if v.get("schema")?.as_str()? != "orq-error" || v.get("version")?.as_u64()? != 1 {
+        return None;
+    }
+    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let opt = |k: &str| s(k).filter(|x| !x.is_empty());
+    let args = v
+        .get("args")
+        .and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, x)| x.as_str().map(|x| (k.clone(), x.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let refusal = Refusal {
+        what: s("what")?,
+        why: opt("why"),
+        next: opt("next"),
+        code: s("code")
+            .filter(|c| !c.is_empty())
+            .unwrap_or_else(|| REFUSED.into()),
+        by: s("by")
+            .filter(|b| !b.is_empty())
+            .unwrap_or_else(|| "orq".into()),
+        args,
+    };
+    Some((refusal, s("text").unwrap_or_default()))
 }
 
 /// The result of a call, as the front receives it (`kind` says which).
@@ -220,11 +274,22 @@ pub fn classify(sub: Sub, exit: Option<i32>, stdout: &[u8], stderr: &[u8], ms: u
             Ok(doc) => Outcome::Ok { doc, ms },
             Err(detail) => Outcome::BadJson { detail },
         },
-        Some(1) => Outcome::Refused {
-            refusal: parse_refusal(&err),
-            stderr: err,
+        // orq 082 and later: the refusal is a document on stdout, stderr empty. Before: three
+        // lines on stderr. Both are read.
+        Some(1) => match parse_error_doc(stdout) {
+            Some((refusal, text)) => Outcome::Refused {
+                refusal: Some(refusal),
+                stderr: text,
+            },
+            None => Outcome::Refused {
+                refusal: parse_refusal(&err),
+                stderr: err,
+            },
         },
-        Some(2) => Outcome::Usage { stderr: err },
+        Some(2) => match parse_error_doc(stdout) {
+            Some((_, text)) => Outcome::Usage { stderr: text },
+            None => Outcome::Usage { stderr: err },
+        },
         other => Outcome::Failed {
             exit: other,
             stderr: err,
@@ -531,6 +596,114 @@ mod tests {
             .next
             .unwrap()
             .starts_with("give orq report the top folder"));
+    }
+
+    fn error_fixture(name: &str) -> String {
+        fixture(&format!("orq-error/{name}.json"))
+    }
+
+    /// orq item 082: under `--json` a refusal is an `orq-error` document on stdout, stderr empty.
+    #[test]
+    fn a_refusal_document_on_stdout_is_read_with_its_code_and_args() {
+        match classify(
+            Sub::Report,
+            Some(1),
+            error_fixture("report-item-unknown").as_bytes(),
+            b"",
+            1,
+        ) {
+            Outcome::Refused {
+                refusal: Some(r),
+                stderr,
+            } => {
+                assert_eq!(r.code, "report_item_unknown");
+                assert_eq!(r.by, "orq");
+                assert!(r.what.starts_with("item 17 has no attempt"));
+                assert_eq!(
+                    r.why.as_deref(),
+                    Some("the journal holds items 901 and 902")
+                );
+                assert_eq!(r.args.get("item").map(String::as_str), Some("17"));
+                assert!(r.args.contains_key("journal"));
+                assert!(
+                    stderr.starts_with("orq refused: item 17"),
+                    "the text: {stderr}"
+                );
+            }
+            o => panic!("{o:?}"),
+        }
+        // A tool's refusal passed on keeps who refused; a code from a later item is kept as
+        // it is (the front reads it as refused), and an unknown key is ignored.
+        let r = match classify(
+            Sub::Report,
+            Some(1),
+            error_fixture("report-refused-by-shipcraft").as_bytes(),
+            b"",
+            1,
+        ) {
+            Outcome::Refused {
+                refusal: Some(r), ..
+            } => r,
+            o => panic!("{o:?}"),
+        };
+        assert_eq!((r.code.as_str(), r.by.as_str()), ("refused", "shipcraft"));
+        let r = match classify(
+            Sub::Status,
+            Some(1),
+            error_fixture("status-future-code").as_bytes(),
+            b"",
+            1,
+        ) {
+            Outcome::Refused {
+                refusal: Some(r), ..
+            } => r,
+            o => panic!("{o:?}"),
+        };
+        assert_eq!(r.code, "code_from_a_later_item");
+        assert_eq!(r.args.len(), 2);
+    }
+
+    #[test]
+    fn the_usage_document_on_stdout_is_a_usage_outcome_with_its_line() {
+        match classify(
+            Sub::Status,
+            Some(2),
+            error_fixture("status-usage").as_bytes(),
+            b"",
+            1,
+        ) {
+            Outcome::Usage { stderr } => {
+                assert_eq!(stderr, "orq: usage: orq status <file> [--json]")
+            }
+            o => panic!("{o:?}"),
+        }
+    }
+
+    /// The orq before 082 and the one after give the same refusal.
+    #[test]
+    fn both_refusal_formats_read_the_same() {
+        let old = parse_refusal(&fixture("refusal-status.stderr.txt")).unwrap();
+        let (new, _) =
+            parse_error_doc(error_fixture("status-queue-file-missing").as_bytes()).unwrap();
+        assert_eq!(
+            (&old.what, &old.why, &old.next),
+            (&new.what, &new.why, &new.next)
+        );
+        assert_eq!(old.code, "refused");
+        assert_eq!(new.code, "queue_file_missing");
+        assert_eq!(
+            new.args.get("file").map(String::as_str),
+            Some("/nonexistent/q.toml")
+        );
+        // A tool's three lines keep who refused.
+        let r = parse_refusal("shipcraft refused: x\nWhy: y\nNext: z\n").unwrap();
+        assert_eq!((r.by.as_str(), r.what.as_str()), ("shipcraft", "x"));
+        // Not an orq-error document: not read as one.
+        assert!(parse_error_doc(b"{\"schema\":\"orq-status\",\"version\":1}").is_none());
+        assert!(
+            parse_error_doc(b"{\"schema\":\"orq-error\",\"version\":2,\"what\":\"x\"}").is_none()
+        );
+        assert!(parse_error_doc(b"not json").is_none());
     }
 
     #[test]
@@ -869,7 +1042,10 @@ mod tests {
                     Some(Refusal {
                         what: "a".into(),
                         why: Some("b".into()),
-                        next: Some("c".into())
+                        next: Some("c".into()),
+                        code: REFUSED.into(),
+                        by: "orq".into(),
+                        args: BTreeMap::new(),
                     })
                 ),
                 o => panic!("{o:?}"),

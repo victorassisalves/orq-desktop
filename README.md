@@ -121,6 +121,8 @@ O que os testes cobrem:
 
 ## Fixtures
 
+Em `fixtures/orq-error/`, documentos `orq-error` v1 escritos à mão a partir da interface congelada do item 082 do orq (o orq que os imprime ainda não está no main): um por código que as leituras usam, os sete `args` (`argument`, `file`, `journal`, `id`, `choice`, `action`, `item`), uma recusa repassada pelo shipcraft, o de uso e um com código e chave de um item futuro. Com eles, o app lê a recusa tanto do orq de hoje (três linhas no stderr) quanto do orq com o 082 (documento no stdout); `journal_missing` vira report vazio com o aviso "ainda sem execuções".
+
 Em `fixtures/`, geradas com o orq 0.39.0 (main 7819bad) em 2026-12-11, só com comandos de leitura. A pasta pessoal foi trocada por `/Users/me`.
 
 - `status-real.json`, `pending-real-empty.json`, `report-real.json`: a fila real (`~/queues/queue.toml`) e o journal real do orq.

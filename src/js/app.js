@@ -314,6 +314,7 @@ export function createApp(env) {
     if (v.report) {
       for (const r of sched.reportErrors(UI.project)) parts.push(['err-report-' + r.project, errBlock('orq report ' + r.project + ' --json', r.err, r.at)]);
       const rv = sched.reportView(UI.project);
+      if (rv.noRuns.length) parts.push(['no-runs', html`<p class="small muted" data-no-runs>${i.t('ui.no_runs', { list: i.list(rv.noRuns) })}</p>`]);
       if (rv.list && rv.waiting.length)
         parts.push(['partial', html`<p class="small muted" data-partial>${i.t('ui.partial', { list: i.list(rv.waiting) })}</p>`]);
     }

@@ -1,0 +1,17 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "report",
+  "code": "refused",
+  "by": "shipcraft",
+  "what": "report cannot read the locks",
+  "why": "the lock folder is missing",
+  "next": "run shipcraft status in the project",
+  "text": "shipcraft refused: report cannot read the locks\nWhy: the lock folder is missing\nNext: run shipcraft status in the project",
+  "lines": [
+    "shipcraft refused: report cannot read the locks",
+    "Why: the lock folder is missing",
+    "Next: run shipcraft status in the project"
+  ],
+  "args": {}
+}

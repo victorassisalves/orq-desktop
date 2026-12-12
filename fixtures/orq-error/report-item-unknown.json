@@ -1,0 +1,20 @@
+{
+  "schema": "orq-error",
+  "version": 1,
+  "command": "report",
+  "code": "report_item_unknown",
+  "by": "orq",
+  "what": "item 17 has no attempt in /Users/me/projects/loja/.git/orq/journal.jsonl",
+  "why": "the journal holds items 901 and 902",
+  "next": "give orq report one of those items",
+  "text": "orq refused: item 17 has no attempt in /Users/me/projects/loja/.git/orq/journal.jsonl\nWhy: the journal holds items 901 and 902\nNext: give orq report one of those items",
+  "lines": [
+    "orq refused: item 17 has no attempt in /Users/me/projects/loja/.git/orq/journal.jsonl",
+    "Why: the journal holds items 901 and 902",
+    "Next: give orq report one of those items"
+  ],
+  "args": {
+    "item": "17",
+    "journal": "/Users/me/projects/loja/.git/orq/journal.jsonl"
+  }
+}
