@@ -59,7 +59,7 @@ O `npm run check:windows` (`scripts/check-windows.cjs`, em Node: o `npm run chec
 | O pacote embute o front atual (`check-bundle`) | sim | sim, no CI | sim, no CI |
 | Teste de ponta a ponta com o orq real | local (`ORQ_DESKTOP_E2E_ORQ`) | não: o CI não tem orq e o teste pula | não: idem |
 
-O CI (`.github/workflows/ci.yml`) roda a cada push e PR no repositório privado `victorassisalves/orq-desktop`, nos três sistemas. A primeira run verde nos três foi a 48965309585, no commit 5618a01 (2026-12-12). A primeira run (48963807484) falhou só no Windows: dois testes das respostas esperavam um tempo fixo, e lá um timer de 1 ms leva cerca de 15 ms; agora eles esperam o estado da tela. Os pacotes do CI não são guardados como artefatos, e nenhum foi aberto fora do macOS: o CI prova que compilam e embutem o front, não que a janela abre no Linux ou no Windows.
+O CI (`.github/workflows/ci.yml`) roda a cada push e PR no repositório público `victorassisalves/orq-desktop`, nos três sistemas. A primeira run verde nos três foi a 48965309585, no commit 5618a01 (2026-12-12; depois da reescrita do histórico, 325660d). A primeira run (48963807484) falhou só no Windows: dois testes das respostas esperavam um tempo fixo, e lá um timer de 1 ms leva cerca de 15 ms; agora eles esperam o estado da tela. Os pacotes do CI não são guardados como artefatos, e nenhum foi aberto fora do macOS: o CI prova que compilam e embutem o front, não que a janela abre no Linux ou no Windows.
 
 ## Configuração
 
@@ -149,13 +149,13 @@ Para gerar de novo: rode os mesmos comandos com `--json` e substitua os arquivos
 
 Sem Shipcraft por ora: testes normais (`npm run check`), commits locais no `main`. Escolha do Victor em 2026-12-11. O porquê: o app ainda é protótipo e não tem CI nem remoto; o TDD com lock, com RED e GREEN em sessões separadas, dobraria o custo de cada tela sem proteger um contrato que já é coberto pelos testes de fixture. O app já manda um comando (`orq answer`, a única escrita), o que pesa a favor de adotar Shipcraft quando ele ganhar remoto e CI.
 
-## Antes de um remoto
+## Histórico do git
 
-O histórico do git ainda tem a pasta pessoal do Victor nas fixtures dos primeiros commits (já trocada por `/Users/me` no código atual). Antes de criar qualquer remoto, reescreva o histórico para tirá-la (por exemplo com `git filter-repo`), com o ok do Victor.
+Em 2026-12-12, com o ok do Victor, o histórico foi reescrito antes de o repositório virar público: a pasta pessoal do Victor, que estava nas fixtures dos primeiros commits, virou `/Users/me` em todos os commits. Os hashes de antes dessa data mudaram.
 
 ## Licença
 
-Sem licença de uso por enquanto (`UNLICENSED`): o código é do Victor e a escolha da licença está pendente com ele.
+MIT (ver `LICENSE`). Escolha do Victor em 2026-12-12.
 
 ## Contrato com o back
 

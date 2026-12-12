@@ -2,7 +2,7 @@
   "name": "orq-desktop",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "description": "orq desktop app (Tauri 2): reads orq-status, orq-pending and orq-report v1, nothing else.",
   "type": "module",
   "engines": {

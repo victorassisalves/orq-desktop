@@ -62,7 +62,7 @@ Regras que os testes e o lint seguram:
 - Um documento fora do contrato nunca chega a uma tela: o agendador o transforma em `bad_json`.
 - "Lendo" nunca aparece como zero: `reports` é `null` enquanto nenhum projeto do escopo tem report nem falha; um report parcial diz quais projetos faltam; uma fila sem projeto está pronta e vazia.
 
-## Decisões em aberto
+## Decisões tomadas
 
-- **Licença:** `UNLICENSED` até o Victor escolher.
-- **Histórico do git:** os primeiros commits têm a pasta pessoal do Victor nas fixtures; limpar antes de qualquer remoto (ver o README).
+- **Licença:** MIT (Victor, 2026-12-12).
+- **Histórico do git:** reescrito em 2026-12-12 para tirar a pasta pessoal do Victor das fixtures, antes de o repositório virar público (ver o README).

@@ -3,7 +3,7 @@ name = "orq-desktop"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
-license = "UNLICENSED"
+license = "MIT"
 description = "orq desktop app: reads the queue and answers pending entries"
 
 [lib]
