@@ -163,6 +163,19 @@ export const titleOf = (/** @type {Record<string, any> | null | undefined} */ it
   return typeof t === 'string' ? t.replace(HIDDEN, '').trim() : '';
 };
 
+/** An item's display id (orq item 119, "SM-099"), ready to draw; '' when orq gave none, null or empty. */
+export const displayIdOf = (/** @type {Record<string, any> | null | undefined} */ it) => {
+  const d = obj(it).display_id;
+  return typeof d === 'string' ? d.replace(HIDDEN, '').trim() : '';
+};
+
+/** The id and title as one plain line, "SM-099 - Title" (orq item 119); '' without a display id. */
+export const idTitle = (/** @type {Record<string, any> | null | undefined} */ it) => {
+  const d = displayIdOf(it);
+  const t = titleOf(it);
+  return d ? (t ? d + ' - ' + t : d) : '';
+};
+
 /** An item's areas (orq writes them joined by commas) as chips that wrap. */
 export const areaChips = (/** @type {unknown} */ areas) =>
   typeof areas === 'string' && areas

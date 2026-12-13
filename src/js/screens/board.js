@@ -2,7 +2,7 @@
 // Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
-import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta, titleOf } from '../ui.js';
+import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta, titleOf, displayIdOf, idTitle } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -30,8 +30,14 @@ function card(c, e) {
     role="button"
     aria-haspopup="dialog"
   >
-    <div class="t"><span class="mono">${e.project} ${e.item}</span></div>
-    ${titleOf(it) ? html`<div class="ttl" title="${titleOf(it)}" data-title>${titleOf(it)}</div>` : ''}
+    ${
+      idTitle(it)
+        ? html`<div class="t idt" title="${idTitle(it)}">
+            <span class="mono" data-display-id>${displayIdOf(it)}</span>${titleOf(it) ? html` - <span data-title>${titleOf(it)}</span>` : ''}
+          </div>`
+        : html`<div class="t"><span class="mono">${e.project} ${e.item}</span></div>
+            ${titleOf(it) ? html`<div class="ttl" title="${titleOf(it)}" data-title>${titleOf(it)}</div>` : ''}`
+    }
     <div class="m">${cardBadge(i, e, it.last_row, it.step)}</div>
     ${phaseMeta(i, e, it.last_row, it.step)} ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
   </div>`;

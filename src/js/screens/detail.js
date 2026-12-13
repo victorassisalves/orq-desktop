@@ -4,7 +4,7 @@
 // closes on Esc or its button (app.js keeps which one is open: Ctx.detail).
 import { html } from '../html.js';
 import { arr, obj, CODES } from '../contract.js';
-import { itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf } from '../ui.js';
+import { itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf, displayIdOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 /** @typedef {import('../ui.js').I18n} I18n */
@@ -61,11 +61,27 @@ export function detailPanel(c) {
         : none;
   return html`<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" data-detail="${detailKey(e)}" data-key="detail-drawer">
     <div class="row">
-      <h2 id="drawer-title" class="grow mono">${e.project} ${e.item}</h2>
+      ${
+        displayIdOf(it)
+          ? html`<h2 id="drawer-title" class="grow">
+              <span class="mono" data-display-id>${displayIdOf(it)}</span>${titleOf(it) ? html` - <span data-title>${titleOf(it)}</span>` : ''}
+            </h2>`
+          : html`<h2 id="drawer-title" class="grow mono">${e.project} ${e.item}</h2>`
+      }
       <button class="btn sm" data-act="detail-close" aria-label="${i.t('detail.close')}">${i.t('detail.close')}</button>
     </div>
     <dl class="dlist">
-      ${row('title', 'detail.title', titleOf(it) || none)} ${row('state', 'detail.state', entryTitle(i, e))}
+      ${row('title', 'detail.title', titleOf(it) || none)}
+      ${
+        displayIdOf(it)
+          ? row(
+              'display_id',
+              'detail.display_id',
+              html`<span class="mono">${displayIdOf(it)}</span> <span class="muted small">${i.t('detail.orq_id', { id: e.project + ' ' + e.item })}</span>`,
+            )
+          : ''
+      }
+      ${row('state', 'detail.state', entryTitle(i, e))}
       ${typeof it.step === 'string' && /** @type {readonly string[]} */ (CODES.step).includes(it.step) ? row('step', 'detail.step', i.label('step', it.step)) : ''}
       ${row('list', 'detail.list', i.label('list', e.list))}
       ${e.answer ? row('answer', 'detail.answer', i.t('board.answer', { choice: i.label('choice', e.answer) })) : ''}

@@ -3,7 +3,7 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf } from '../ui.js';
+import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -32,9 +32,11 @@ export function render(c) {
           role="button"
           aria-haspopup="dialog"
         >
-          <span class="muted small">${n + 1}</span
-          ><span class="mono small nowrap">${e.project} ${e.item}</span
-          >${titleOf(it) ? html`<span class="ttl grow" title="${titleOf(it)}" data-title>${titleOf(it)}</span>` : html`<span class="grow"></span>`}${
+          <span class="muted small">${n + 1}</span>${
+            displayIdOf(it)
+              ? html`<span class="mono small nowrap" data-display-id>${displayIdOf(it)}</span>`
+              : html`<span class="mono small nowrap">${e.project} ${e.item}</span>`
+          }${titleOf(it) ? html`<span class="ttl grow" title="${titleOf(it)}" data-title>${titleOf(it)}</span>` : html`<span class="grow"></span>`}${
             e.reason && e.reason !== 'not_in_now' ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
           }${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
         </div>`;

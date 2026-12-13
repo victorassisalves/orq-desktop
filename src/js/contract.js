@@ -89,6 +89,8 @@ const STATUS_ITEM = /** @type {const} */ ({
   // orq item 098: the item file's title and the step its --queue run is in; both may be absent.
   title: 'str?',
   step: 'str?',
+  // orq item 119: "<key>-<id>", a label only (the identity stays project + id); may be absent.
+  display_id: 'str?',
 });
 const COUNTS = /** @type {const} */ ({ '?': true, ok: 'num?', refused: 'num?', failed: 'num?', wrong_test: 'num?', interrupted: 'num?' });
 const TOKEN_FIELDS = /** @type {const} */ ({ input: 'num?', cache_read: 'num?', cache_write: 'num?', output: 'num?', reasoning: 'num?' });
@@ -127,6 +129,8 @@ export const SHAPES = /** @type {const} */ ({
         stale_base_behind: 'num?',
         stale_base_detail: 'str?',
         card_gate: 'bool?',
+        // orq item 119: the project's key (the queue file's, else its name in capitals); may be absent.
+        key: 'str?',
         items: ['?', STATUS_ITEM],
       },
     ],
