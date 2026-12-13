@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { str, escape } from '../src/js/html.js';
-import { COLUMNS, docProblem } from '../src/js/contract.js';
+import { COLUMNS, docProblem, SELF_NAMES, isSelf } from '../src/js/contract.js';
 import { outcomeCard } from '../src/js/screens/errors.js';
 import { SCREENS, STATUS, STATUS_LOJA, PENDING, PENDING_EMPTY, REPORT, PT, EN, ctx, clone, inject, count, fx, fxText } from './helpers.js';
 
@@ -284,6 +284,24 @@ test('an unknown code reads as refused; a tool refusal passed on says who refuse
   const tool = str(outcomeCard(EN, 'orq report', fromErrorDoc('report-refused-by-shipcraft')));
   assert.match(tool, /data-by/);
   assert.match(tool, /shipcraft refused; orq passed it on/);
+});
+
+test('orq item 123: the back end refusing as shipmaster is the back end itself, never "passed on"', () => {
+  for (const by of ['shipmaster', 'orq']) {
+    const out = {
+      kind: 'refused',
+      text: by + ' refused: x\nWhy: y\nNext: ' + by + ' status q.toml',
+      refusal: { code: 'refused', by, what: 'x', why: 'y', next: by + ' status q.toml', args: {} },
+    };
+    for (const i of [PT, EN]) {
+      const h = str(outcomeCard(i, 'orq status', /** @type {any} */ (out)));
+      assert.doesNotMatch(h, /data-by/, by);
+      assert.doesNotMatch(h, /repassada pelo orq|passed it on/, by);
+      assert.match(h, new RegExp(by + ' status q\\.toml'), 'the Next line as printed');
+    }
+  }
+  assert.deepEqual([...SELF_NAMES], ['shipmaster', 'orq']);
+  assert.ok(isSelf('shipmaster') && isSelf('orq') && !isSelf('shipcraft') && !isSelf('orq-desktop') && !isSelf(undefined));
 });
 
 test('the three stderr lines of an older orq and the orq-error document show the same refusal', () => {

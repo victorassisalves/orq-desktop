@@ -61,6 +61,8 @@ fn ctx(app: &tauri::AppHandle, state: &AppState) -> Arc<Ctx> {
             home,
             child_path,
             env_bin: std::env::var("ORQ_BIN").ok(),
+            ship_bin: std::env::var("SHIPMASTER_BIN").ok(),
+            wsl_bin: std::sync::Mutex::new(None),
             session: std::env::var_os("ORQ_SESSION"),
         }
     })
@@ -72,6 +74,9 @@ struct AppInfo {
     wsl: bool,
     orq: Option<String>,
     orq_error: Option<String>,
+    /// Which back end was found, by its file's name: "shipmaster" or "orq"; null when the file
+    /// has another name, when none was found, or under WSL before the first read looked it up.
+    bin: Option<&'static str>,
     config_file: Option<String>,
     config_error: Option<String>,
     front: &'static str,
@@ -106,10 +111,12 @@ fn notice_action(action_id: &str, flag: &std::sync::atomic::AtomicBool) -> bool 
 #[tauri::command]
 fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> AppInfo {
     let c = ctx(&app, &state);
-    let launcher = c.launcher();
+    // The main thread: never the WSL lookup here, only what a read already found.
+    let launcher = c.launcher_known();
     AppInfo {
         queue: config::default_queue(&c.cfg),
         wsl: c.cfg.wsl,
+        bin: launcher.as_ref().ok().and_then(|l| l.bin_name()),
         orq: launcher.as_ref().ok().map(|l| l.describe()),
         orq_error: launcher.err(),
         config_file: app

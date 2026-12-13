@@ -1,5 +1,8 @@
 //! Where orq is, which queue to open, and the PATH the child gets.
 //!
+//! The back end is named shipmaster from its item 123 on (ADR-016), with no `orq` alias, so
+//! the app looks for both, shipmaster first (see [`resolve_launcher`]).
+//!
 //! A macOS `.app` opened from Finder inherits only `/usr/bin:/bin:/usr/sbin:/sbin`, and orq runs
 //! git, gh and shipcraft. So the child's PATH is built here: the config's `path_extra`, the
 //! inherited PATH, `/etc/paths` and `/etc/paths.d` on Unix, and the usual folders.
@@ -42,7 +45,10 @@ pub fn wsl_path(cfg: &FileConfig) -> String {
 /// `config.json` in the app's config folder. Every key is optional; unknown keys are ignored.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct FileConfig {
-    /// Path of the orq binary (inside WSL when `wsl` is set).
+    /// Path of the shipmaster binary (inside WSL when `wsl` is set). Read before `orq`.
+    pub shipmaster: Option<String>,
+    /// Path of the orq binary (inside WSL when `wsl` is set): the key before the rename,
+    /// still read. A shipmaster path here works too.
     pub orq: Option<String>,
     /// The default queue file.
     pub queue: Option<String>,
@@ -133,13 +139,73 @@ pub fn read_etc_paths() -> Vec<String> {
         .collect()
 }
 
-/// Finds how to start orq: with `wsl`, `wsl.exe` on the PATH and orq inside WSL; otherwise
-/// `config.json`'s `orq`, then `ORQ_BIN`, then the first folder of the child's PATH holding it.
+/// The script the WSL lookup runs inside the distribution, under the same `env PATH=` as the
+/// calls: the only shell the app ever starts, and a constant (nothing of the person's is in it).
+pub const WSL_LOOKUP: &str = "command -v shipmaster || command -v orq";
+/// Seconds the WSL lookup may take; the first `wsl.exe` of a session can boot the distribution.
+pub const WSL_LOOKUP_SECS: u64 = 20;
+
+/// `wsl.exe`'s arguments for the lookup: `env`, the Linux `timeout` and `sh -c` [`WSL_LOOKUP`].
+pub fn wsl_lookup_args(path: &str) -> Vec<String> {
+    let secs = WSL_LOOKUP_SECS
+        .saturating_sub(platform::WSL_MARGIN_SECS)
+        .max(1);
+    [
+        "-e",
+        "env",
+        &format!("PATH={path}"),
+        "timeout",
+        "-k",
+        "2",
+        &secs.to_string(),
+        "sh",
+        "-c",
+        WSL_LOOKUP,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// What the WSL lookup printed, checked as a path in config.json is: one line, a Linux path
+/// from `/`, no NUL. Anything else (nothing found prints nothing) is an error.
+pub fn parse_wsl_lookup(stdout: &[u8], path: &str) -> Result<String, String> {
+    let s = String::from_utf8_lossy(stdout);
+    let lines: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    match lines.as_slice() {
+        [one] if one.starts_with('/') && !one.contains('\0') => Ok((*one).to_string()),
+        [] => Err(format!(
+            "neither shipmaster nor orq is on the PATH inside WSL ({path}); set \"shipmaster\" in config.json to its Linux path"
+        )),
+        _ => Err(format!(
+            "the lookup inside WSL printed {:?}, not one Linux path",
+            s.chars().take(200).collect::<String>()
+        )),
+    }
+}
+
+/// The WSL lookup as a parameter: `wsl.exe` and the calls' Linux PATH in, the path found out.
+pub type WslLookup<'a> = dyn FnMut(&Path, &str) -> Result<String, String> + 'a;
+
+/// `SHIPMASTER_BIN` and `ORQ_BIN`, the environment's overrides, read once per context.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EnvBins {
+    pub shipmaster: Option<String>,
+    pub orq: Option<String>,
+}
+
+/// Finds how to start the back end. With `wsl`: `wsl.exe` (System32's, else the PATH's) and,
+/// inside WSL, config.json's `shipmaster`, then `orq` (a Linux path from `/`, or the bare
+/// name), else what `wsl_lookup` finds ([`WSL_LOOKUP`]). Otherwise, in this order: config.json's
+/// `shipmaster`, its `orq`, `SHIPMASTER_BIN`, `ORQ_BIN`, then `shipmaster` on the child's PATH,
+/// then `orq` on it. The first one set decides: a set one that is not an executable file is an
+/// error, never a reason to try the next (a typo must not run another binary).
 pub fn resolve_launcher(
     cfg: &FileConfig,
-    env_bin: Option<&str>,
+    env: &EnvBins,
     child_path: &std::ffi::OsStr,
     home: Option<&Path>,
+    wsl_lookup: &mut WslLookup,
 ) -> Result<Launcher, String> {
     let on_path = |name: &str| {
         platform::split_path(child_path)
@@ -157,21 +223,33 @@ pub fn resolve_launcher(
         let wsl = shipped
             .or_else(|| on_path("wsl.exe"))
             .ok_or("wsl is set in config.json, but wsl.exe is not in System32 nor on the PATH")?;
-        let orq = cfg.orq.clone().unwrap_or_else(|| "orq".into());
-        if !(orq == "orq" || (orq.starts_with('/') && !orq.contains('\0'))) {
-            return Err(format!(
-                "config.json (orq): under WSL give orq's Linux path from / (or just orq), not {orq}"
-            ));
-        }
-        return Ok(Launcher::Wsl {
-            wsl,
-            orq,
-            path: wsl_path(cfg),
-        });
+        let path = wsl_path(cfg);
+        let given = [
+            ("shipmaster", cfg.shipmaster.as_deref()),
+            ("orq", cfg.orq.as_deref()),
+        ]
+        .into_iter()
+        .find_map(|(key, v)| v.map(|v| (key, v.to_string())));
+        let orq = match given {
+            Some((key, b)) => {
+                if !(platform::BIN_NAMES.contains(&b.as_str())
+                    || (b.starts_with('/') && !b.contains('\0')))
+                {
+                    return Err(format!(
+                        "config.json ({key}): under WSL give the Linux path from / (or just shipmaster or orq), not {b}"
+                    ));
+                }
+                b
+            }
+            None => wsl_lookup(&wsl, &path)?,
+        };
+        return Ok(Launcher::Wsl { wsl, orq, path });
     }
     for (src, raw) in [
+        ("config.json (shipmaster)", cfg.shipmaster.as_deref()),
         ("config.json (orq)", cfg.orq.as_deref()),
-        ("ORQ_BIN", env_bin),
+        ("SHIPMASTER_BIN", env.shipmaster.as_deref()),
+        ("ORQ_BIN", env.orq.as_deref()),
     ] {
         if let Some(raw) = raw {
             let p = checked_path(raw, home, false).map_err(|e| format!("{src}: {e}"))?;
@@ -185,7 +263,8 @@ pub fn resolve_launcher(
             };
         }
     }
-    on_path(platform::ORQ_EXE)
+    on_path(platform::SHIPMASTER_EXE)
+        .or_else(|| on_path(platform::ORQ_EXE))
         .map(Launcher::Native)
         .ok_or_else(not_found_message)
 }
@@ -196,7 +275,8 @@ fn not_found_message() -> String {
     // On Windows the front adds, in the person's language, that orq runs through WSL for now
     // (setup.no_orq_wsl_hint, shown when app_info's platform is windows).
     format!(
-        "{} is not on the PATH; set \"orq\" in config.json or ORQ_BIN",
+        "neither {} nor {} is on the PATH; set \"shipmaster\" in config.json or SHIPMASTER_BIN",
+        platform::SHIPMASTER_EXE,
         platform::ORQ_EXE
     )
 }
@@ -243,39 +323,164 @@ mod tests {
         assert!(!c.wsl);
     }
 
+    /// A lookup that must not run (no WSL in these cases).
+    #[cfg(unix)]
+    fn no_lookup(_: &Path, _: &str) -> Result<String, String> {
+        panic!("the WSL lookup ran")
+    }
+
+    #[cfg(unix)]
+    fn exe(d: &Path, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(d).unwrap();
+        let p = d.join(name);
+        std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
     #[cfg(unix)]
     #[test]
-    fn resolve_prefers_config_then_env_then_path() {
-        use std::os::unix::fs::PermissionsExt;
+    fn resolve_order_shipmaster_key_orq_key_shipmaster_bin_orq_bin_then_path() {
         let d = std::env::temp_dir().join(format!("orq-desktop-resolve-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let bin = d.join("orq");
-        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = OsString::from(format!("/missing:{}", d.display()));
+        let ship = exe(&d.join("a"), "shipmaster");
+        let orq = exe(&d.join("b"), "orq");
+        let s = |p: &PathBuf| Some(p.to_string_lossy().into_owned());
         let none = FileConfig::default();
-        assert_eq!(
-            resolve_launcher(&none, None, &path, None).unwrap(),
-            Launcher::Native(bin.clone())
+        let no_env = EnvBins::default();
+        let r = |cfg: &FileConfig, env: &EnvBins, path: &str| {
+            resolve_launcher(cfg, env, std::ffi::OsStr::new(path), None, &mut no_lookup)
+        };
+        // PATH: shipmaster anywhere on it beats orq earlier on it.
+        let both = format!(
+            "/missing:{}:{}",
+            d.join("b").display(),
+            d.join("a").display()
         );
-        assert!(resolve_launcher(&none, None, std::ffi::OsStr::new("/missing"), None).is_err());
-        assert!(resolve_launcher(&none, Some("/missing/orq"), &path, None).is_err());
-        let cfg = FileConfig {
-            orq: Some(bin.to_string_lossy().into()),
+        assert_eq!(
+            r(&none, &no_env, &both).unwrap(),
+            Launcher::Native(ship.clone())
+        );
+        let only_orq = format!("/missing:{}", d.join("b").display());
+        assert_eq!(
+            r(&none, &no_env, &only_orq).unwrap(),
+            Launcher::Native(orq.clone())
+        );
+        let e = r(&none, &no_env, "/missing").unwrap_err();
+        assert!(e.contains("shipmaster") && e.contains("orq"), "{e}");
+        // ORQ_BIN, then SHIPMASTER_BIN over it, both over the PATH.
+        let env_orq = EnvBins {
+            orq: s(&orq),
             ..Default::default()
         };
         assert_eq!(
-            resolve_launcher(&cfg, Some("/x"), std::ffi::OsStr::new(""), None).unwrap(),
-            Launcher::Native(bin)
+            r(&none, &env_orq, &both).unwrap(),
+            Launcher::Native(orq.clone())
         );
-        let wsl = FileConfig {
-            wsl: true,
+        let env_both = EnvBins {
+            shipmaster: s(&ship),
+            orq: s(&orq),
+        };
+        assert_eq!(
+            r(&none, &env_both, "").unwrap(),
+            Launcher::Native(ship.clone())
+        );
+        // config.json's orq over both variables, its shipmaster over its orq.
+        let cfg_orq = FileConfig {
+            orq: s(&orq),
             ..Default::default()
         };
-        assert!(resolve_launcher(&wsl, None, &path, None)
+        assert_eq!(
+            r(&cfg_orq, &env_both, "").unwrap(),
+            Launcher::Native(orq.clone())
+        );
+        let cfg_both = FileConfig {
+            shipmaster: s(&ship),
+            orq: s(&orq),
+            ..Default::default()
+        };
+        assert_eq!(
+            r(&cfg_both, &env_both, "").unwrap(),
+            Launcher::Native(ship.clone())
+        );
+        // A set one that is not executable is an error, never a step to the next.
+        let typo = EnvBins {
+            shipmaster: Some("/missing/shipmaster".into()),
+            orq: s(&orq),
+        };
+        let e = r(&none, &typo, &both).unwrap_err();
+        assert!(e.starts_with("SHIPMASTER_BIN"), "{e}");
+        let bad_key = FileConfig {
+            shipmaster: Some("/missing/x".into()),
+            ..Default::default()
+        };
+        assert!(r(&bad_key, &env_both, &both)
             .unwrap_err()
-            .contains("wsl.exe"));
+            .starts_with("config.json (shipmaster)"));
+        assert!(r(
+            &FileConfig {
+                wsl: true,
+                ..Default::default()
+            },
+            &no_env,
+            &both
+        )
+        .unwrap_err()
+        .contains("wsl.exe"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_old_config_without_shipmaster_still_reads() {
+        let c: FileConfig = serde_json::from_str(r#"{"orq":"/x/orq"}"#).unwrap();
+        assert_eq!((c.shipmaster, c.orq.as_deref()), (None, Some("/x/orq")));
+    }
+
+    #[test]
+    fn the_wsl_lookup_runs_one_constant_script_under_the_calls_path() {
+        let a = wsl_lookup_args("/home/me/bin:/usr/bin");
+        assert_eq!(
+            a,
+            [
+                "-e",
+                "env",
+                "PATH=/home/me/bin:/usr/bin",
+                "timeout",
+                "-k",
+                "2",
+                "16",
+                "sh",
+                "-c",
+                "command -v shipmaster || command -v orq"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_wsl_lookup_output_must_be_one_linux_path() {
+        let p = "/usr/bin";
+        assert_eq!(
+            parse_wsl_lookup(b"/home/me/.cargo/bin/shipmaster\n", p).unwrap(),
+            "/home/me/.cargo/bin/shipmaster"
+        );
+        assert_eq!(
+            parse_wsl_lookup(b"/usr/local/bin/orq\r\n", p).unwrap(),
+            "/usr/local/bin/orq"
+        );
+        let none = parse_wsl_lookup(b"", p).unwrap_err();
+        assert!(
+            none.contains("neither shipmaster nor orq") && none.contains(p),
+            "{none}"
+        );
+        for bad in [
+            &b"shipmaster\n"[..],
+            b"/a\n/b\n",
+            b"/a\0b\n",
+            b"alias orq='x'\n",
+        ] {
+            assert!(parse_wsl_lookup(bad, p).is_err(), "{bad:?}");
+        }
     }
 
     /// A Windows home, on every OS: nothing here may lean on a Unix home.
@@ -331,7 +536,14 @@ mod tests {
             ..Default::default()
         };
         let path = d.as_os_str();
-        let l = resolve_launcher(&cfg, None, path, Some(&windows_home())).unwrap();
+        let l = resolve_launcher(
+            &cfg,
+            &EnvBins::default(),
+            path,
+            Some(&windows_home()),
+            &mut no_lookup,
+        )
+        .unwrap();
         assert_eq!(
             l.prefix(std::time::Duration::from_secs(90)),
             [
@@ -346,7 +558,45 @@ mod tests {
             ]
         );
         cfg.orq = Some("~/.cargo/bin/orq".into());
-        assert!(resolve_launcher(&cfg, None, path, Some(&windows_home())).is_err());
+        let r = |cfg: &FileConfig,
+                 lookup: &mut dyn FnMut(&Path, &str) -> Result<String, String>| {
+            resolve_launcher(
+                cfg,
+                &EnvBins::default(),
+                path,
+                Some(&windows_home()),
+                lookup,
+            )
+        };
+        assert!(r(&cfg, &mut no_lookup).is_err());
+        // A bare shipmaster is taken as given; config's shipmaster beats its orq.
+        cfg.shipmaster = Some("shipmaster".into());
+        let l = r(&cfg, &mut no_lookup).unwrap();
+        assert_eq!(
+            l.prefix(std::time::Duration::from_secs(90))[7],
+            "shipmaster"
+        );
+        assert_eq!(l.bin_name(), Some("shipmaster"));
+        // Nothing given: the lookup decides, under the calls' PATH, and an error stays an error.
+        let mut asked = Vec::new();
+        let none = FileConfig {
+            wsl: true,
+            ..Default::default()
+        };
+        let l = r(&none, &mut |_, p| {
+            asked.push(p.to_string());
+            Ok("/home/me/.cargo/bin/orq".into())
+        })
+        .unwrap();
+        assert_eq!(
+            l.prefix(std::time::Duration::from_secs(90))[7],
+            "/home/me/.cargo/bin/orq"
+        );
+        assert_eq!(asked, [WSL_PATH]);
+        assert_eq!(
+            r(&none, &mut |_, _| Err("nope".into())).unwrap_err(),
+            "nope"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

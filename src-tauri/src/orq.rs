@@ -12,6 +12,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::config;
 use crate::platform::{self, Launcher};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -595,6 +596,46 @@ pub fn command(
     cmd
 }
 
+/// Under WSL with no path given: asks the distribution which back end its PATH has
+/// ([`config::WSL_LOOKUP`]), in its own group, within [`config::WSL_LOOKUP_SECS`]. Run only from
+/// a read's thread, never from `app_info` (the main thread): the first `wsl.exe` can take seconds.
+pub fn wsl_lookup(wsl: &Path, path: &str) -> Result<String, String> {
+    let mut cmd = Command::new(wsl);
+    cmd.args(config::wsl_lookup_args(path))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env("WSL_UTF8", "1");
+    let mut group =
+        platform::Group::spawn(&mut cmd).map_err(|e| format!("{}: {e}", wsl.display()))?;
+    let end = Instant::now() + Duration::from_secs(config::WSL_LOOKUP_SECS);
+    loop {
+        match group.exited() {
+            Ok(true) => break,
+            Ok(false) if Instant::now() >= end => {
+                group.stop();
+                let _ = group.reap();
+                return Err(format!(
+                    "the lookup of shipmaster or orq inside WSL took over {} s",
+                    config::WSL_LOOKUP_SECS
+                ));
+            }
+            Ok(false) => thread::sleep(POLL),
+            Err(e) => {
+                group.stop();
+                let _ = group.reap();
+                return Err(format!("waiting for the lookup inside WSL failed: {e}"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(mut s) = group.child().stdout.take() {
+        let _ = s.by_ref().take(4096).read_to_end(&mut out);
+    }
+    let _ = group.reap();
+    config::parse_wsl_lookup(&out, path)
+}
+
 /// Runs orq, reading stdout and stderr at once (the report is over 300 KB: without this the
 /// child blocks on a full pipe), with a cap on each.
 ///
@@ -1164,6 +1205,45 @@ mod tests {
             parse_error_doc(b"{\"schema\":\"orq-error\",\"version\":2,\"what\":\"x\"}").is_none()
         );
         assert!(parse_error_doc(b"not json").is_none());
+    }
+
+    /// orq item 123: the binary prints its own name. Its three lines and its usage read as
+    /// orq's did; the refusal keeps who said it.
+    #[test]
+    fn shipmaster_lines_read_as_orq_lines_did() {
+        let r = parse_refusal("shipmaster refused: item 17 is not in the journal\nWhy: y\nNext: shipmaster status q.toml\n").unwrap();
+        assert_eq!(r.by, "shipmaster");
+        assert_eq!(r.what, "item 17 is not in the journal");
+        assert_eq!(r.next.as_deref(), Some("shipmaster status q.toml"));
+        match classify(
+            Sub::Status,
+            Some(1),
+            b"",
+            b"shipmaster refused: x\nWhy: y\nNext: z\n",
+            1,
+        ) {
+            Outcome::Refused {
+                refusal: Some(r),
+                text,
+            } => {
+                assert_eq!(r.by, "shipmaster");
+                assert!(text.starts_with("shipmaster refused: x"), "{text}");
+            }
+            o => panic!("{o:?}"),
+        }
+        match classify(
+            Sub::Watch,
+            Some(2),
+            b"",
+            b"shipmaster: usage: shipmaster run|status|...",
+            1,
+        ) {
+            Outcome::Usage {
+                refusal: None,
+                text,
+            } => assert!(text.starts_with("shipmaster: usage:"), "{text}"),
+            o => panic!("{o:?}"),
+        }
     }
 
     #[test]

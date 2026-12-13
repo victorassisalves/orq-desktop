@@ -64,19 +64,67 @@ pub struct Ctx {
     pub cfg_error: Option<String>,
     pub home: Option<PathBuf>,
     pub child_path: OsString,
+    /// `ORQ_BIN`.
     pub env_bin: Option<String>,
+    /// `SHIPMASTER_BIN`, read before `ORQ_BIN`.
+    pub ship_bin: Option<String>,
+    /// What the WSL lookup found and when (see [`Ctx::launcher`]).
+    pub wsl_bin: Mutex<Option<(Instant, Result<String, String>)>>,
     /// The app's own `ORQ_SESSION` (even empty): set when the app runs inside an agent
     /// session, where `orq answer` refuses and so does the app.
     pub session: Option<OsString>,
 }
 
+/// How long a failed WSL lookup is kept before the next read tries again (a found path is
+/// kept for the context's life: until config.json changes).
+pub const WSL_LOOKUP_RETRY: Duration = Duration::from_secs(30);
+
 impl Ctx {
+    fn env(&self) -> config::EnvBins {
+        config::EnvBins {
+            shipmaster: self.ship_bin.clone(),
+            orq: self.env_bin.clone(),
+        }
+    }
+    /// How to start the back end, for a read or the answer (their own thread). Under WSL with
+    /// no path in config.json this may run the lookup inside WSL, once, and keep what it found.
     pub fn launcher(&self) -> Result<Launcher, String> {
+        self.launcher_with(&mut |wsl, path| orq::wsl_lookup(wsl, path))
+    }
+    /// [`Ctx::launcher`] with the lookup given, so tests never start `wsl.exe`.
+    pub fn launcher_with(&self, lookup: &mut config::WslLookup) -> Result<Launcher, String> {
+        self.resolve(Some(lookup))
+    }
+    /// For `app_info`, on the main thread: never runs the WSL lookup and never records
+    /// anything, only says what the last one found (or that none ran yet).
+    pub fn launcher_known(&self) -> Result<Launcher, String> {
+        self.resolve(None)
+    }
+    fn resolve(&self, mut lookup: Option<&mut config::WslLookup>) -> Result<Launcher, String> {
+        let mut cached = |wsl: &Path, path: &str| {
+            let mut slot = self.wsl_bin.lock().unwrap_or_else(PoisonError::into_inner);
+            match (&*slot, &mut lookup) {
+                (Some((_, Ok(b))), _) => return Ok(b.clone()),
+                (Some((at, Err(e))), _) if at.elapsed() < WSL_LOOKUP_RETRY => return Err(e.clone()),
+                (Some((_, Err(e))), None) => return Err(e.clone()),
+                (None, None) => {
+                    return Err("not looked up inside WSL yet: the first read does it".into())
+                }
+                _ => {}
+            }
+            let Some(run) = lookup.as_mut() else {
+                unreachable!("handled above")
+            };
+            let found = run(wsl, path);
+            *slot = Some((Instant::now(), found.clone()));
+            found
+        };
         config::resolve_launcher(
             &self.cfg,
-            self.env_bin.as_deref(),
+            &self.env(),
             &self.child_path,
             self.home.as_deref(),
+            &mut cached,
         )
     }
 }
@@ -729,8 +777,59 @@ mod tests {
             home: Some(PathBuf::from(abs("/home/v"))),
             child_path: OsString::new(),
             env_bin: Some(std::env::current_exe().unwrap().display().to_string()),
+            ship_bin: None,
+            wsl_bin: Mutex::new(None),
             session: None,
         }
+    }
+
+    /// Under WSL with no path given: the lookup runs once and what it found is kept; a failure
+    /// is kept for [`WSL_LOOKUP_RETRY`]; app_info's [`Ctx::launcher_known`] never runs it.
+    #[cfg(unix)]
+    #[test]
+    fn the_wsl_lookup_runs_once_and_app_info_never_runs_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("orq-desktop-wsl-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let wsl = d.join("wsl.exe");
+        std::fs::write(&wsl, "").unwrap();
+        std::fs::set_permissions(&wsl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let c = Ctx {
+            cfg: FileConfig {
+                wsl: true,
+                ..Default::default()
+            },
+            child_path: d.clone().into_os_string(),
+            ..ctx()
+        };
+        let known = c.launcher_known().unwrap_err();
+        assert!(known.contains("not looked up"), "{known}");
+        let runs = std::cell::Cell::new(0);
+        let mut fail = |_: &Path, _: &str| {
+            runs.set(runs.get() + 1);
+            Err("neither".to_string())
+        };
+        assert_eq!(c.launcher_with(&mut fail).unwrap_err(), "neither");
+        assert_eq!(c.launcher_with(&mut fail).unwrap_err(), "neither", "kept");
+        assert_eq!(runs.get(), 1);
+        // Past the retry time, the next read looks again.
+        *c.wsl_bin.lock().unwrap() = Some((Instant::now() - WSL_LOOKUP_RETRY, Err("old".into())));
+        let mut found = |_: &Path, _: &str| {
+            runs.set(runs.get() + 1);
+            Ok("/home/me/.cargo/bin/shipmaster".to_string())
+        };
+        assert_eq!(
+            c.launcher_with(&mut found).unwrap().bin_name(),
+            Some("shipmaster")
+        );
+        assert_eq!(
+            c.launcher_with(&mut fail).unwrap().bin_name(),
+            Some("shipmaster"),
+            "kept"
+        );
+        assert_eq!(runs.get(), 2);
+        assert_eq!(c.launcher_known().unwrap().bin_name(), Some("shipmaster"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     fn status_with(paths: &[&str]) -> Outcome {
@@ -831,6 +930,8 @@ mod tests {
             home: None,
             child_path: OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"),
             env_bin: Some(bin.to_string_lossy().into_owned()),
+            ship_bin: None,
+            wsl_bin: Mutex::new(None),
             session: None,
         };
         let state = AppState::default();

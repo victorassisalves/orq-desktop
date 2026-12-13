@@ -9,6 +9,14 @@ use std::time::Duration;
 
 /// The name of the orq binary on this system.
 pub const ORQ_EXE: &str = if cfg!(windows) { "orq.exe" } else { "orq" };
+/// The back end's name from its item 123 on (ADR-016): looked up before `orq`.
+pub const SHIPMASTER_EXE: &str = if cfg!(windows) {
+    "shipmaster.exe"
+} else {
+    "shipmaster"
+};
+/// The two names the back end has had, newest first. `bin_name` reports one of these or nothing.
+pub const BIN_NAMES: [&str; 2] = ["shipmaster", "orq"];
 
 /// Joins folders into a system PATH (`:` on Unix, `;` on Windows). Folders containing the separator are
 /// refused by `join_paths`; those are left out.
@@ -344,6 +352,16 @@ impl Launcher {
             Launcher::Wsl { wsl, orq, .. } => format!("{} -e {orq}", wsl.display()),
         }
     }
+    /// Which back end this runs, `shipmaster` or `orq`, by the file's own name (without
+    /// `.exe`); `None` for a file named otherwise. Never by which setting found it: the old
+    /// `"orq"` key or `ORQ_BIN` may name a shipmaster.
+    pub fn bin_name(&self) -> Option<&'static str> {
+        let stem = match self {
+            Launcher::Native(p) => p.file_stem().and_then(|s| s.to_str()),
+            Launcher::Wsl { orq, .. } => orq.rsplit('/').next(),
+        }?;
+        BIN_NAMES.into_iter().find(|n| *n == stem)
+    }
 }
 
 #[cfg(test)]
@@ -411,5 +429,26 @@ mod tests {
         );
         assert!(l.wants_unix_paths());
         assert!(!Launcher::Native(PathBuf::from("/x/orq")).wants_unix_paths());
+    }
+
+    #[test]
+    fn bin_name_is_the_file_name_when_it_is_one_of_the_two() {
+        let n = |p: &str| Launcher::Native(PathBuf::from(p)).bin_name();
+        assert_eq!(n("/usr/local/bin/shipmaster"), Some("shipmaster"));
+        assert_eq!(n("/Users/v/.cargo/bin/orq"), Some("orq"));
+        assert_eq!(n("C:/tools/shipmaster.exe"), Some("shipmaster"));
+        assert_eq!(n("/opt/my-orq"), None, "another name: not guessed");
+        assert_eq!(n("/x/orq-desktop-tests"), None);
+        let w = |b: &str| {
+            Launcher::Wsl {
+                wsl: PathBuf::from("wsl.exe"),
+                orq: b.into(),
+                path: "/usr/bin".into(),
+            }
+            .bin_name()
+        };
+        assert_eq!(w("/home/me/.cargo/bin/shipmaster"), Some("shipmaster"));
+        assert_eq!(w("orq"), Some("orq"));
+        assert_eq!(w("/usr/bin/other"), None);
     }
 }

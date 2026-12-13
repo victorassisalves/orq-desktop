@@ -373,6 +373,15 @@ export const RESULT_KEYS = CODES.result;
 export const EVIDENCE_KEYS = ['item_file', 'journal', 'log', 'worktree', 'wrong_test_report'];
 export const LISTS = CODES.list;
 
+/**
+ * Who the back end itself is, as a refusal's `by` says it: `orq` before its item 123 (ADR-016),
+ * `shipmaster` from it on, with no alias. A refusal by either is the back end's own, not one it
+ * passed on from a tool (git, gh, shipcraft).
+ */
+export const SELF_NAMES = /** @type {const} */ (['shipmaster', 'orq']);
+/** Whether `by` names the back end itself (either name). */
+export const isSelf = (/** @type {unknown} */ by) => SELF_NAMES.some((n) => n === by);
+
 /** An orq-error code as the app reads it: one it knows, else `refused` (orq item 082). */
 export const refusalCode = (/** @type {unknown} */ c) =>
   typeof c === 'string' && /** @type {readonly string[]} */ (CODES.refusal_code).includes(c) ? c : 'refused';

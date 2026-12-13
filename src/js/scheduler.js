@@ -4,7 +4,7 @@
 // dropped and the new queue is read at once. `status` and `pending` go first; reports run one
 // project at a time, each published when it arrives, and a due queue read cuts in between them.
 // Reports are cached per project path with the time of their last success.
-import { arr, obj, docProblem } from './contract.js';
+import { arr, obj, docProblem, isSelf } from './contract.js';
 
 /**
  * The backend's answer (types/shapes.d.ts, tied to orq.rs by fixtures/outcomes.json). The
@@ -29,7 +29,7 @@ const noRunsYet = (/** @type {Outcome} */ out) =>
   out.kind === 'refused' &&
   !!out.refusal &&
   (out.refusal.code === 'journal_missing' ||
-    (out.refusal.by === 'orq' && typeof out.refusal.what === 'string' && out.refusal.what.startsWith(NO_JOURNAL_BEFORE_082)));
+    (isSelf(out.refusal.by) && typeof out.refusal.what === 'string' && out.refusal.what.startsWith(NO_JOURNAL_BEFORE_082)));
 
 /** An orq-report v1 with no items: what a project with no runs reads as. */
 const emptyReport = () => /** @type {import('./docs.js').ReportDoc} */ ({ schema: 'orq-report', version: 1, items: [], not_measured: [] });

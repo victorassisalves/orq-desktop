@@ -321,6 +321,32 @@ test("today's orq (before 082) refusing a missing journal also reads as no runs;
   assert.deepEqual(s.reportView('all').noRuns, ['a'], 'a failed read keeps the empty report and its note');
 });
 
+test('the same refusal printed by shipmaster (orq item 123) also reads as no runs', async () => {
+  const b = backend();
+  let t = 0;
+  const s = createScheduler({ read: b.read, now: () => t, reportMs: 10 });
+  s.setQueue('/q.toml');
+  s.wantReports(true);
+  const one = clone(STATUS);
+  one.projects = [{ ...clone(STATUS.projects[0]), name: 'a', path: '/a' }];
+  const f = docs(one);
+  await b.answer(f);
+  await b.answer(f);
+  const before082 = {
+    kind: 'refused',
+    text: '',
+    refusal: { code: 'refused', by: 'shipmaster', what: 'no attempt journal at /a/.git/orq/journal.jsonl', why: 'w', next: 'n', args: {} },
+  };
+  await b.answer(() => before082);
+  await settle();
+  assert.deepEqual(s.reportView('all').noRuns, ['a']);
+  t = 100;
+  const done = s.wantReports(true, true);
+  await b.answer(() => ({ kind: 'timeout', after_ms: 1 }));
+  await done;
+  assert.deepEqual(s.reportView('all').noRuns, ['a'], 'a failed read keeps the empty report and its note');
+});
+
 test('a refresh asked after the last check of the loop (from its final onChange) is not lost', async () => {
   const b = backend();
   let asked = false;

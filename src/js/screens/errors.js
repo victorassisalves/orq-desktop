@@ -4,7 +4,7 @@
 // orq-error document (orq item 082: a code and its args) or from its three lines on stderr
 // (no code: read as `refused`); both show the same what, why and next.
 import { html } from '../html.js';
-import { arr, obj, refusalCode } from '../contract.js';
+import { arr, obj, refusalCode, isSelf } from '../contract.js';
 
 /** orq's whole text (lines past the three parts included), folded. @param {import('../i18n.js').I18n} i @param {string} text */
 const whole = (i, text, /** @type {string} */ what) =>
@@ -151,7 +151,7 @@ function refusalBody(i, r, text, what) {
   if (!r) return text ? html`<pre class="small pre" lang="en">${text}</pre>` : '';
   const code = refusalCode(r.code);
   const hint = i.has('refusal_hint.' + code) ? html`<p class="small mt6" data-hint>${i.t('refusal_hint.' + code)}</p>` : '';
-  const by = r.by && r.by !== 'orq' && r.by !== APP ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
+  const by = r.by && !isSelf(r.by) && r.by !== APP ? html`<p class="small muted mt4" data-by>${i.t('refusal.by', { by: r.by })}</p>` : '';
   // The app's own refusal: its reason in the person's language, not the English parts.
   if (r.by === APP) {
     const reason = r.args && typeof r.args.reason === 'string' && i.has('answer_reason.' + r.args.reason) ? r.args.reason : '';
