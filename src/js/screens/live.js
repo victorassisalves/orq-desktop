@@ -5,7 +5,7 @@
 // changes in the polite live region (`liveSay`).
 import { html } from '../html.js';
 import { src } from '../ui.js';
-import { sessions, sessState, isGap, toolEnd, WATCH_SHOW, WATCH_TABS } from '../watch.js';
+import { sessions, sessState, isGap, toolEnd, gapRows, WATCH_SHOW, WATCH_TABS } from '../watch.js';
 
 /** @typedef {import('../i18n.js').I18n} I18n */
 /** @typedef {import('../watch.js').WatchState} WatchState */
@@ -189,7 +189,7 @@ export function liveSection(i, w) {
         </div>`;
   }
   /** @type {import('../watch.js').Held[]} */
-  let rows = sel ? sel.events : w.held;
+  let rows = sel ? sel.events : gapRows(w.held);
   const hidden = sel ? 0 : Math.max(0, rows.length - WATCH_SHOW);
   if (hidden) rows = rows.slice(hidden);
   const open = !sel ? sess.filter((s) => ['dead', 'confirming'].includes(sessState(w, s))) : [];

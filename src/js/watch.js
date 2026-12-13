@@ -7,10 +7,14 @@
 //
 // The contract leaves some points open; the prototype's README ("2026-12-13, 'Ao vivo'")
 // settled them, and so does this:
-// - events carry no session id: they group by role and that role's latest session_start;
+// - item 117's amended contract adds `session` (the events file's <n>) to each event: events
+//   that carry it group by it. Without it (the first draft of the contract), they group by role
+//   and that role's latest session_start;
 // - a later start closes an open session: one of the same role; a RED, GREEN or fix start the
 //   other main ones (a run runs one at a time); a GREEN or fix start the draft (a RED start
-//   does not: the RED and the draft start together);
+//   does not: the RED and the draft start together). With `session`, a closed session that
+//   writes again was alive after all, and opens again;
+// - several dropped_before rows stay apart (MERGE_GAPS), until the contract says otherwise;
 // - a gap (dropped_before) may hide a session's end: such a session becomes "end dropped",
 //   never "stopped";
 // - live false with an open session reads "confirming" first; only a second read in a row
@@ -31,10 +35,13 @@ export const WATCH_TABS = 3;
 export const DEAD_READS = 2;
 
 const MAIN = ['red', 'green', 'fix'];
+/** Whether gap rows that follow one another are drawn as one (item 117 has not decided yet). */
+export const MERGE_GAPS = false;
 
 /**
  * An event as orq-watch v1 carries it (keys the app does not read are kept, not used).
- * @typedef {{ seq: number, at?: string | null, role?: string | null, agent?: string | null, model?: string | null,
+ * `session`: the events file's <n> (item 117's amended contract), when present.
+ * @typedef {{ seq: number, session?: number | string | null, at?: string | null, role?: string | null, agent?: string | null, model?: string | null,
  *   kind: string, summary?: string | null, truncated?: boolean | null, text?: string | null, result?: string | null }} WatchEvent
  * A row of what the panel holds: an event, or a gap (`gap`: the first kept seq; `after`: the cursor it came after).
  * @typedef {WatchEvent | { gap: number, after: number }} Held
@@ -154,6 +161,38 @@ export async function pollWatch(w, read) {
   }
 }
 
+/** A session that starts at `e`. @param {WatchEvent} e @param {string} role @returns {Session} */
+const newSession = (e, role) => ({
+  id: String(e.seq),
+  role,
+  agent: String(e.agent ?? ''),
+  model: typeof e.model === 'string' ? e.model : null,
+  start: e.kind === 'session_start' ? e : null,
+  end: null,
+  events: [],
+  superseded: false,
+  by: '',
+  lost: false,
+  afterGap: false,
+});
+
+/**
+ * The rows as drawn: with MERGE_GAPS (or `merge`), gap rows that follow one another become one,
+ * from the first one's cursor to the last one's first kept seq.
+ * @param {Held[]} held @returns {Held[]}
+ */
+export function gapRows(held, merge = MERGE_GAPS) {
+  if (!merge) return held;
+  /** @type {Held[]} */
+  const out = [];
+  for (const h of held) {
+    const last = out[out.length - 1];
+    if (isGap(h) && last && isGap(last)) out[out.length - 1] = { gap: h.gap, after: last.after };
+    else out.push(h);
+  }
+  return out;
+}
+
 /**
  * The events grouped into sessions (see the head of this file), in order of their first event.
  * @param {Held[]} held @param {boolean} live @returns {Session[]}
@@ -163,6 +202,8 @@ export function sessions(held, live) {
   const out = [];
   /** @type {Record<string, Session>} */
   const cur = Object.create(null);
+  /** By `session`, for events that carry it. @type {Record<string, Session>} */
+  const bySid = Object.create(null);
   const isOpen = (/** @type {Session} */ s) => !s.end && !s.superseded && !s.lost;
   const close = (/** @type {Session} */ s, /** @type {string} */ by) => {
     if (s.afterGap) s.lost = true;
@@ -179,6 +220,29 @@ export function sessions(held, live) {
     }
     const e = h;
     const role = String(e.role ?? '');
+    const sid = e.session != null && e.session !== '' ? String(e.session) : null;
+    if (sid !== null) {
+      let s = bySid[sid];
+      if (e.kind === 'session_start' && !s) {
+        const ends = (/** @type {Session} */ o) =>
+          o.role === role || (MAIN.includes(role) && MAIN.includes(o.role)) || (o.role === 'draft' && (role === 'green' || role === 'fix'));
+        for (const o of out) if (isOpen(o) && ends(o)) close(o, role);
+      }
+      if (!s) {
+        s = newSession(e, role);
+        out.push(s);
+        bySid[sid] = s;
+      } else if (!s.end) {
+        // It wrote again: alive after all, and past any gap.
+        s.superseded = false;
+        s.lost = false;
+        s.afterGap = false;
+      }
+      if (e.kind === 'session_start' && !s.start) s.start = e;
+      s.events.push(e);
+      if (e.kind === 'session_end') s.end = e;
+      continue;
+    }
     if (e.kind === 'session_start') {
       const ends = (/** @type {Session} */ o) =>
         o.role === role || (MAIN.includes(role) && MAIN.includes(o.role)) || (o.role === 'draft' && (role === 'green' || role === 'fix'));
@@ -186,19 +250,7 @@ export function sessions(held, live) {
     }
     let s = cur[role];
     if (e.kind === 'session_start' || !s || !isOpen(s)) {
-      s = {
-        id: String(e.seq),
-        role,
-        agent: String(e.agent ?? ''),
-        model: typeof e.model === 'string' ? e.model : null,
-        start: e.kind === 'session_start' ? e : null,
-        end: null,
-        events: [],
-        superseded: false,
-        by: '',
-        lost: false,
-        afterGap: false,
-      };
+      s = newSession(e, role);
       out.push(s);
       cur[role] = s;
     } else if (s.afterGap) s.afterGap = false; // the session went on after the gap

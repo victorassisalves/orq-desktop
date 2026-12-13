@@ -168,6 +168,8 @@ export const SHAPES = /** @type {const} */ ({
     events: [
       {
         seq: 'num',
+        // The events file's <n> (item 117's amended contract); absent in the first draft.
+        session: 'any?',
         at: 'str?',
         role: 'str?',
         agent: 'str?',

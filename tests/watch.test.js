@@ -10,7 +10,7 @@ import { Window } from 'happy-dom';
 import { str } from '../src/js/html.js';
 import { docProblem } from '../src/js/contract.js';
 import { makeI18n } from '../src/js/i18n.js';
-import { createWatch, pollWatch, sessions, sessState, markSeen, toolEnd, WATCH_LIMIT, WATCH_TABS } from '../src/js/watch.js';
+import { createWatch, pollWatch, sessions, sessState, markSeen, toolEnd, gapRows, WATCH_LIMIT, WATCH_TABS } from '../src/js/watch.js';
 import { liveSection, liveSay } from '../src/js/screens/live.js';
 import { clone, fx, fxText, inject, STATUS, PENDING, REPORT } from './helpers.js';
 
@@ -205,6 +205,44 @@ test('sessions group by role and its latest start; a later start closes them as 
   assert.deepEqual(S([start(1), ev(2), { gap: 9, after: 2 }, start(9, 'green')]), ['red:lost', 'green:open']);
   assert.deepEqual(S([start(1), ev(2), { gap: 9, after: 2 }, ev(9)]), ['red:open'], 'the session went on after the gap');
   assert.deepEqual(S([start(1), ev(2), { gap: 9, after: 2 }], false), ['red:lost']);
+});
+
+test("with the amended contract's session field, events group by it; without it, by role and latest start", () => {
+  const S = (/** @type {any[]} */ held, live = true) =>
+    sessions(held, live).map(
+      (x) => x.id + ':' + x.events.map((e) => e.seq).join(',') + (x.end ? ':end' : x.superseded ? ':closed' : x.lost ? ':lost' : ':open'),
+    );
+  const s1 = { session: 1 },
+    s2 = { session: 2 },
+    s3 = { session: 3 };
+  // Two RED sessions in a row with no start kept for the second: the session field tells them apart.
+  assert.deepEqual(
+    S(
+      [start(1, 'red', s1), ev(2, 'message', 'a', s1), end(3), ev(4, 'message', 'b', s2), ev(5, 'message', 'c', s2)].map((e, k) =>
+        k === 2 ? { ...e, ...s1 } : e,
+      ),
+    ),
+    ['1:1,2,3:end', '4:4,5:open'],
+  );
+  // RED and draft interleaved, each in its own session.
+  assert.deepEqual(
+    S([start(1, 'red', s1), start(2, 'draft', s2), ev(3, 'message', 'x', s1), ev(4, 'tool', 't', { role: 'draft', ...s2 }), { ...end(5), ...s1 }]),
+    ['1:1,3,5:end', '2:2,4:open'],
+  );
+  // A GREEN start closes the open RED; a RED that writes again was alive after all.
+  assert.deepEqual(S([start(1, 'red', s1), start(2, 'green', s2)]), ['1:1:closed', '2:2:open']);
+  assert.deepEqual(S([start(1, 'red', s1), start(2, 'green', s3), ev(3, 'message', 'late', s1)]), ['1:1,3:open', '2:2:open']);
+  // A gap may hide the end: lost on live false, never stopped; an event after the gap reopens it.
+  assert.deepEqual(S([start(1, 'red', s1), { gap: 5, after: 1 }], false), ['1:1:lost']);
+  assert.deepEqual(S([start(1, 'red', s1), { gap: 5, after: 1 }, ev(5, 'message', 'm', s1)], false), ['1:1,5:open']);
+  // The contract takes the field, and a missing one is fine.
+  assert.equal(docProblem('watch', page([start(1, 'red', s1), ev(2)])), null);
+});
+
+test('gap rows stay apart for now, and can be merged in one switch', async () => {
+  const held = /** @type {any[]} */ ([{ gap: 4, after: 0 }, { gap: 9, after: 6 }, ev(9), { gap: 12, after: 10 }]);
+  assert.equal(gapRows(held), held, 'kept apart by default');
+  assert.deepEqual(gapRows(held, true), [{ gap: 9, after: 0 }, ev(9), { gap: 12, after: 10 }]);
 });
 
 test('dead session: live false and no session_end reads "confirming" once, "stopped" only on a second read in a row', async () => {
