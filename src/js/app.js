@@ -9,6 +9,8 @@ import { arr, obj, offeredAnswers, CODES, docProblem } from './contract.js';
 import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
+import { FILTER_VIEWS, emptyFilter } from './filters.js';
+import { chips as filterChips } from './screens/fbar.js';
 import { createWatch, pollWatch, markSeen, hasRunning, WATCH_POLL_MS } from './watch.js';
 import { liveSay } from './screens/live.js';
 import { itemOf, displayIdOf } from './ui.js';
@@ -142,6 +144,10 @@ export function createApp(env) {
     /** @type {Set<string>} */ liveHints: new Set(),
     /** The installed orq has no `watch`: no card gets "ao vivo", and the hints are not read. */
     noWatch: false,
+    /** The filter bar's state (Quadro, Roadmap, Precisa de você): in memory only, kept across screens. */
+    f: emptyFilter(),
+    /** The filter menu open now ('areas' or 'reasons'), if any. */
+    /** @type {string | null} */ fOpen: null,
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -438,6 +444,9 @@ export function createApp(env) {
       detail: UI.detail,
       watch: UI.watch,
       liveHints: UI.liveHints,
+      view: UI.view,
+      filter: UI.f,
+      fOpen: UI.fOpen,
     };
   }
 
@@ -530,6 +539,52 @@ export function createApp(env) {
     $('noticestate').textContent = !noticesOn() ? '' : UI.noticeConfig === 'failed' ? i.t('notice.not_active') : i.t('notice.system_decides');
   }
 
+  /**
+   * The filter bar, on Quadro, Roadmap and Precisa de você. The search field is built once (per
+   * language), so typing never loses the caret; the chips are patched on each redraw.
+   */
+  function renderFbar() {
+    const fb = document.getElementById('fbar');
+    if (!fb) return; // a page without the bar
+    const show = FILTER_VIEWS.includes(UI.view) && !!sched.state.queue;
+    fb.hidden = !show;
+    if (!show) return;
+    if (!document.getElementById('fq')) {
+      fb.innerHTML = str(
+        html`<span class="fsearch"
+            ><input id="fq" data-key="fq" type="text" autocomplete="off" spellcheck="false" title="${i.t('filter.search_tip')}" /><button
+              class="fqx"
+              id="fqx"
+              data-act="f-qclear"
+              aria-label="${i.t('filter.clear_q')}"
+              hidden
+            >
+              ×
+            </button></span
+          ><span id="fchips" class="row gap6"></span>`,
+      );
+    }
+    const fq = /** @type {HTMLInputElement} */ ($('fq'));
+    if (document.activeElement !== fq && fq.value !== UI.f.q) fq.value = UI.f.q;
+    const ph = UI.view === 'inbox' ? i.t('filter.search_inbox') : i.t('filter.search');
+    fq.placeholder = ph;
+    fq.setAttribute('aria-label', ph);
+    $('fqx').hidden = !fq.value;
+    patch($('fchips'), str(filterChips(ctx())));
+  }
+  /** A filter changed: the bar and the screen. */
+  function filtered() {
+    $('view').scrollTop = 0;
+    render();
+  }
+  function clearFilters() {
+    UI.f = emptyFilter();
+    UI.fOpen = null;
+    const fq = /** @type {HTMLInputElement | null} */ (document.getElementById('fq'));
+    if (fq) fq.value = '';
+    filtered();
+  }
+
   function setupProblem() {
     const info = UI.info || {};
     return html`${
@@ -614,6 +669,7 @@ export function createApp(env) {
       const inDialog = !!(closed && document.activeElement && document.activeElement.closest('[role="dialog"]'));
       renderNav();
       renderTop();
+      renderFbar();
       patch($('view'), viewMarkup());
       followEnd();
       if (closed && (inDialog || document.activeElement === document.body)) focusAfterAnswer(closed);
@@ -628,6 +684,7 @@ export function createApp(env) {
   function go(/** @type {string} */ view) {
     UI.view = SCREENS[view] ? view : 'board';
     UI.detail = null;
+    UI.fOpen = null;
     stopWatch();
     $('view').scrollTop = 0;
     render();
@@ -640,6 +697,8 @@ export function createApp(env) {
     const draft = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     const keep = draft && draft.dataset.draft === 'yes' ? draft.value : null;
     $('top').innerHTML = '';
+    const fbar = document.getElementById('fbar');
+    if (fbar) fbar.innerHTML = '';
     render();
     if (keep != null) {
       const qf = /** @type {HTMLInputElement} */ ($('qf'));
@@ -662,6 +721,10 @@ export function createApp(env) {
     stopWatch(); // its cursor and events belong to the old queue
     UI.liveHints.clear();
     UI.noWatch = false;
+    UI.f = emptyFilter(); // another queue's areas and reasons mean nothing here
+    UI.fOpen = null;
+    const fq = /** @type {HTMLInputElement | null} */ (document.getElementById('fq'));
+    if (fq) fq.value = '';
     const qf = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     if (qf) delete qf.dataset.draft;
     return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
@@ -843,10 +906,34 @@ export function createApp(env) {
   );
 
   document.addEventListener('click', (ev) => {
-    const b = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest('[data-act]'));
+    const target = /** @type {HTMLElement} */ (ev.target);
+    // A click outside an open filter menu closes it.
+    if (UI.fOpen && !target.closest('.fdd')) {
+      UI.fOpen = null;
+      render();
+    }
+    const b = /** @type {HTMLElement | null} */ (target.closest('[data-act]'));
     if (!b || /** @type {HTMLButtonElement} */ (b).disabled) return;
     const v = b.dataset.v || '';
-    if (b.dataset.act === 'go') go(v);
+    if (b.dataset.act === 'f-me') {
+      UI.f.me = !UI.f.me;
+      filtered();
+    } else if (b.dataset.act === 'f-card') {
+      UI.f.cardOpen = !UI.f.cardOpen;
+      filtered();
+    } else if (b.dataset.act === 'f-open') {
+      UI.fOpen = UI.fOpen === v ? null : v;
+      render();
+    } else if (b.dataset.act === 'f-reset' && (v === 'areas' || v === 'reasons')) {
+      UI.f[v] = [];
+      filtered();
+    } else if (b.dataset.act === 'f-clear') clearFilters();
+    else if (b.dataset.act === 'f-qclear') {
+      UI.f.q = '';
+      /** @type {HTMLInputElement} */ ($('fq')).value = '';
+      filtered();
+      $('fq').focus();
+    } else if (b.dataset.act === 'go') go(v);
     else if (b.dataset.act === 'detail') openDetail(v);
     else if (b.dataset.act === 'detail-live') openDetail(v, true);
     else if (b.dataset.act === 'detail-close') closeDetail();
@@ -903,6 +990,31 @@ export function createApp(env) {
     // Escape closes an answer's confirmation, never one being sent.
     // Only from inside the dialog (or with the focus nowhere): Escape in the queue field is the field's.
     const act = document.activeElement;
+    const typing = !!(act && act.closest('input, select, textarea, [contenteditable]'));
+    // The search: Escape clears it, and with it empty lets the focus go. It never closes a panel.
+    if (ev.key === ESCAPE && act && act.id === 'fq') {
+      const fq = /** @type {HTMLInputElement} */ (act);
+      if (fq.value) {
+        fq.value = '';
+        UI.f.q = '';
+        filtered();
+      } else fq.blur();
+      return;
+    }
+    if (ev.key === ESCAPE && UI.fOpen) {
+      const key = UI.fOpen;
+      UI.fOpen = null;
+      render();
+      const btn = /** @type {HTMLElement | null} */ (document.querySelector('[data-key="f-open-' + key + '"]'));
+      if (btn) btn.focus();
+      return;
+    }
+    // "/" jumps to the search, from anywhere but a field.
+    if (ev.key === '/' && !typing && !ev.metaKey && !ev.ctrlKey && FILTER_VIEWS.includes(UI.view) && document.getElementById('fq') && !$('fbar').hidden) {
+      ev.preventDefault();
+      $('fq').focus();
+      return;
+    }
     if (ev.key === ESCAPE && UI.ask && UI.ask.phase === 'confirm' && (!act || act === document.body || act.closest('[role="dialog"]'))) closeConfirm();
     // A card's panel: Escape closes it, unless the focus is in a field (the queue field's own Escape).
     else if (ev.key === ESCAPE && UI.detail && !(act && act.closest('input, select, textarea'))) closeDetail();
@@ -915,6 +1027,10 @@ export function createApp(env) {
   document.addEventListener('input', (ev) => {
     const el = /** @type {HTMLInputElement} */ (ev.target);
     if (el.id === 'qf') el.dataset.draft = el.value.trim() && el.value !== sched.state.queue ? 'yes' : '';
+    else if (el.id === 'fq') {
+      UI.f.q = el.value;
+      filtered();
+    }
   });
   document.addEventListener('submit', (ev) => {
     const f = /** @type {HTMLElement} */ (ev.target);
@@ -926,6 +1042,12 @@ export function createApp(env) {
   document.addEventListener('change', (ev) => {
     const el = /** @type {HTMLElement} */ (ev.target);
     if (el.id === 'lang') setLocale(/** @type {HTMLSelectElement} */ (el).value);
+    else if (el.dataset.fkey === 'areas' || el.dataset.fkey === 'reasons') {
+      const k = el.dataset.fkey;
+      const v = /** @type {HTMLInputElement} */ (el).value;
+      UI.f[k] = /** @type {HTMLInputElement} */ (el).checked ? [...UI.f[k].filter((x) => x !== v), v] : UI.f[k].filter((x) => x !== v);
+      filtered();
+    }
   });
 
   /**

@@ -86,7 +86,7 @@ export function render(c) {
     .filter((r) => obj(obj(r.doc).shipcraft).measured === false)
     .map((r) => html`<p class="small muted">${i.t('uso.no_shipcraft', { project: r.project, why: obj(obj(r.doc).shipcraft).reason })}</p>`);
   return html`${head}
-    <p class="lead">${i.t('uso.lead')}${reps.length > 1 ? i.t('uso.lead_many', { n: reps.length }) : ''}</p>
+    <p class="lead">${i.t('uso.lead')}${reps.length > 1 ? html` ${i.t('uso.lead_many', { n: reps.length })}` : ''}</p>
     ${noShipcraft}
     <div class="grid g3">
       <div class="card tile" data-tile="cost">

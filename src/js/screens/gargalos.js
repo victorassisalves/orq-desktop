@@ -98,7 +98,8 @@ export function render(c) {
                   data-group="${k}"
                   title="${i.list(groups[k].map((/** @type {{ project: string, item?: string | null }} */ x) => x.project + ' ' + x.item))}"
                 >
-                  <span class="small">${e.state === 'waits_for_person' ? i.t('garg.you') : ''}${i.label('reason', e.reason)}</span
+                  <span class="small"
+                    >${e.state === 'waits_for_person' ? i.t('garg.you_reason', { reason: i.label('reason', e.reason) }) : i.label('reason', e.reason)}</span
                   >${bar((100 * groups[k].length) / max, k === top)}<span class="val">${i.num(groups[k].length)}</span>
                 </div>`;
               })

@@ -7,6 +7,8 @@ import { html } from '../html.js';
 import { arr, obj, actionCode, offeredAnswers, EVIDENCE_KEYS } from '../contract.js';
 import { src, inScope, heading, off } from '../ui.js';
 import { outcomeCard } from './errors.js';
+import { pendingPasses } from '../filters.js';
+import { activeIn, emptyState } from './fbar.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -172,30 +174,46 @@ export function lastAnswer(c, last, file) {
 /** @param {Ctx} c */
 export function render(c) {
   const { i, pending: doc, scope } = c;
-  const mine = arr(doc.entries)
+  const all = arr(doc.entries)
     .map(obj)
     .filter((e) => inScope(scope, e.project));
+  // Only the search applies here.
+  const fa = activeIn(c);
+  const mine = fa && c.filter ? all.filter((e) => pendingPasses(/** @type {import('../filters.js').Filter} */ (c.filter), c.status, e)) : all;
   const merges = mine.filter((e) => actionCode(e.action) === 'merge');
   const held = mine.filter((e) => e.held === true && !merges.includes(e));
   const items = mine.filter((e) => e.item != null && !merges.includes(e) && !held.includes(e));
   const projs = mine.filter((e) => e.item == null && !merges.includes(e) && !held.includes(e));
-  // With a project chosen, the numbers are the project's; under "all", orq's own.
-  const count = scope === 'all' && typeof doc.count === 'number' ? doc.count : mine.length;
-  const heldN = scope === 'all' && typeof doc.held === 'number' ? doc.held : held.length;
+  // With a project chosen or the search on, the numbers are the list's; under "all", orq's own.
+  const count = scope === 'all' && !fa && typeof doc.count === 'number' ? doc.count : mine.length;
+  const heldN = scope === 'all' && !fa && typeof doc.held === 'number' ? doc.held : held.length;
+  // A section the search emptied says so, never "nothing waits" (something does).
+  const before = (/** @type {Partial<import('../docs.js').PendingEntry>[]} */ list) =>
+    all.filter((e) => {
+      const merge = actionCode(e.action) === 'merge';
+      const isHeld = e.held === true && !merge;
+      if (list === merges) return merge;
+      if (list === items) return !merge && !isHeld && e.item != null;
+      return !merge && !isHeld && e.item == null;
+    }).length;
   const sec = (/** @type {string} */ key, /** @type {Partial<import('../docs.js').PendingEntry>[]} */ list, /** @type {string} */ emptyKey) =>
     html`<h2>${i.t(key, { n: list.length })}</h2>
-      ${list.length ? list.map((e) => card(c, e)) : html`<p class="muted">${i.t(emptyKey)}</p>`}`;
+      ${
+        list.length
+          ? list.map((e) => card(c, e))
+          : html`<p class="muted" ${fa && before(list) ? 'data-filtered' : ''}>${fa && before(list) ? i.t('filter.section_none') : i.t(emptyKey)}</p>`
+      }`;
   // The last answer's refusal for an id pending no longer lists (answer_id_unknown): on top.
   const st = c.answer;
-  const gone = st && st.last && !mine.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
+  const gone = st && st.last && !all.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
   return html`${heading(i, 'inbox.title', scope, src(i, 'orq pending --json'))}
     <p class="lead">${i.t('inbox.lead')}</p>
     ${gone}
     <div class="row mb8">
-      <span class="badge ${count ? 'crit' : 'good'}" data-count="${count}">${i.t('inbox.count', { n: count })}</span
+      <span class="badge ${count ? 'crit' : fa && all.length ? '' : 'good'}" data-count="${count}">${i.t('inbox.count', { n: count })}</span
       ><span class="badge" data-held="${heldN}">${i.t('inbox.held_count', { n: heldN })}</span>
     </div>
-    ${sec('inbox.merges', merges, 'inbox.no_merges')}${sec('inbox.items', items, 'inbox.no_items')}
+    ${fa && all.length && !mine.length ? emptyState(c) : ''} ${sec('inbox.merges', merges, 'inbox.no_merges')}${sec('inbox.items', items, 'inbox.no_items')}
     ${
       held.length
         ? html`<details class="card" data-key="held" open>

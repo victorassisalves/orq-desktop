@@ -5,6 +5,8 @@ import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
 import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
+import { passes } from '../filters.js';
+import { scopeOf, activeIn, emptyState } from './fbar.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -15,11 +17,22 @@ export function render(c) {
     .map(obj)
     .filter((e) => inScope(scope, e.project));
   const others = entries.filter((e) => !(/** @type {readonly unknown[]} */ (LISTS).includes(e.list)));
-  const lane = (/** @type {string} */ id, /** @type {Partial<import('../docs.js').StatusEntry>[]} */ l) =>
-    html`<section class="lane" data-lane="${id}">
-      <div class="row"><b class="grow">${i.t('lane.' + id)}</b><span class="muted small">${i.t('roadmap.n_items', { n: l.length })}</span></div>
+  // The filters narrow every list; each list says how many of its own they left.
+  const fs = scopeOf(c);
+  const fa = activeIn(c);
+  const shownAll = fa ? entries.filter((e) => passes(fs, e)).length : entries.length;
+  const lane = (/** @type {string} */ id, /** @type {Partial<import('../docs.js').StatusEntry>[]} */ all) => {
+    const l = fa ? all.filter((e) => passes(fs, e)) : all;
+    return html`<section class="lane" data-lane="${id}">
+      <div class="row">
+        <b class="grow">${i.t('lane.' + id)}</b
+        ><span class="muted small"
+          >${fa ? i.t('filter.of', { shown: i.num(l.length), total: i.t('roadmap.n_items', { n: all.length }) }) : i.t('roadmap.n_items', { n: all.length })}</span
+        >
+      </div>
       <div class="muted small">${i.t('lane.' + id + '.hint')}</div>
-      ${l.map((e, n) => {
+      ${l.map((e) => {
+        const n = all.indexOf(e); // the queue file's position, filters or not
         const it = itemOf(doc, e.project, e.item);
         const k = detailKey(e);
         return html`<div
@@ -40,10 +53,12 @@ export function render(c) {
             e.reason && e.reason !== 'not_in_now' ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
           }${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
         </div>`;
-      })}${l.length ? '' : html`<p class="muted small mt8">${i.t('roadmap.none')}</p>`}
+      })}${l.length ? '' : html`<p class="muted small mt8">${fa && all.length ? i.t('filter.lane_none') : i.t('roadmap.none')}</p>`}
     </section>`;
+  };
   return html`${heading(i, 'roadmap.title', scope, src(i, 'orq status --json'))}
     <p class="lead">${i.t('roadmap.lead')}</p>
+    ${fa && entries.length && !shownAll ? emptyState(c) : ''}
     <div class="lanes">
       ${LISTS.slice().map((id) =>
         lane(

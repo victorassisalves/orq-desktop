@@ -4,6 +4,8 @@ import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
 import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta, titleOf, displayIdOf, idTitle } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
+import { passes } from '../filters.js';
+import { scopeOf, activeIn, countOf, emptyState } from './fbar.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -104,8 +106,13 @@ export function render(c) {
   // `out` (Next and Later) is not on the board; a Now entry orq would put there shows in `other`.
   const colOf = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) => (columnOf(e) === 'out' ? 'other' : columnOf(e));
   const cols = [...COLUMNS.map((x) => x.id).filter((id) => id !== 'out'), 'other'].filter((id) => id !== 'other' || entries.some((e) => colOf(e) === 'other'));
-  const inCol = (/** @type {string} */ id) => entries.filter((e) => colOf(e) === id);
-  const person = inCol('waits_for_person');
+  // The filters narrow the cards; the "waits for you" banner always counts them all.
+  const fs = scopeOf(c);
+  const fa = activeIn(c);
+  const shown = fa ? entries.filter((e) => passes(fs, e)) : entries;
+  const inCol = (/** @type {string} */ id, l = shown) => l.filter((e) => colOf(e) === id);
+  const person = inCol('waits_for_person', entries);
+  const hidden = fa ? person.filter((e) => !passes(fs, e)).length : 0;
   const problems = arr(doc.projects)
     .map(obj)
     .filter((p) => p.problem && inScope(scope, p.name));
@@ -124,23 +131,32 @@ export function render(c) {
       person.length
         ? html`<div class="attention" data-attention="person">
             <b>${i.t('board.waiting_you', { n: person.length })}</b> <span class="muted small">${i.t('board.waiting_you_hint')}</span>
-            <button class="btn sm" data-act="go" data-v="inbox">${i.t('board.open_inbox')}</button>
+            <button class="btn sm" data-act="go" data-v="inbox">${i.t('board.open_inbox')}</button>${
+              hidden
+                ? html` <span class="small" data-hidden-by-filters="${hidden}">· ${i.t('filter.hidden', { n: hidden })}</span>
+                    <button class="btn link sm" data-act="f-clear" data-key="f-clear-banner">${i.t('filter.show')}</button>`
+                : ''
+            }
           </div>`
         : ''
     }
-    <div class="boardwrap" data-key="board-columns">
-      <div class="board cols-${cols.length}">
-        ${cols.map((id) => {
-          const l = inCol(id);
-          return html`<section class="col" data-col="${id}">
-            <header><span>${i.t('col.' + id)}</span><span class="n">${i.num(l.length)}</span></header>
-            <div class="cards">
-              ${!l.length ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>` : id === 'running' ? stages(c, l) : l.map((e) => card(c, e))}
+    ${
+      fa && !shown.length
+        ? emptyState(c)
+        : html`<div class="boardwrap" data-key="board-columns">
+            <div class="board cols-${cols.length}">
+              ${cols.map((id) => {
+                const l = inCol(id);
+                return html`<section class="col" data-col="${id}">
+                  <header><span>${i.t('col.' + id)}</span><span class="n">${countOf(c, l.length, inCol(id, entries).length)}</span></header>
+                  <div class="cards">
+                    ${!l.length ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>` : id === 'running' ? stages(c, l) : l.map((e) => card(c, e))}
+                  </div>
+                </section>`;
+              })}
             </div>
-          </section>`;
-        })}
-      </div>
-    </div>
+          </div>`
+    }
     <h2>${i.t('board.projects')}</h2>
     <table class="small" data-key="board-table-1">
       <thead>

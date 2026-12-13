@@ -255,3 +255,22 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
 .livehint{display:inline-flex;align-items:center;gap:4px;margin-left:6px;font-size:10.5px;font-weight:600;color:var(--good);border:.5px solid var(--good);border-radius:6px;padding:0 6px;cursor:pointer;line-height:1.6}
 .livehint i{width:6px;height:6px;border-radius:50%;background:var(--fill-good);display:inline-block}
 @media (max-width:520px){.wev{grid-template-columns:38px minmax(0,1fr)}.wev time{display:none}}
+
+/* Filter bar (Quadro, Roadmap, Precisa de você), as the prototype validated it */
+#fbar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 20px;border-bottom:.5px solid var(--line);background:var(--bar)}
+#fbar[hidden]{display:none}
+.fsearch{position:relative;display:inline-flex}
+.fsearch input{width:260px;max-width:100%;padding-right:24px}
+.fqx{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--text3);cursor:pointer;font-size:15px;line-height:1}
+.fqx[hidden]{display:none}
+.fchip.on,.fbtn.on{background:var(--accent);color:var(--on-accent)}
+.fdd{position:relative;display:inline-flex;align-items:center}
+.fx{padding:0 6px}
+.fmenu{position:absolute;top:calc(100% + 4px);left:0;z-index:35;min-width:220px;max-height:320px;overflow:auto;background:var(--surface);border-radius:var(--r-sm);box-shadow:var(--shadow-lg),0 0 0 .5px var(--line);padding:6px}
+.fopt{display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px}
+.fopt:hover{background:rgba(120,120,128,.12)}
+.fopt .n{color:var(--text3);font-variant-numeric:tabular-nums}
+.fopt input[type=checkbox]{appearance:auto;-webkit-appearance:checkbox;width:auto;height:auto;background:none;border-radius:0}
+.fopt input[type=checkbox]::after{display:none}
+.flater{display:inline-flex;gap:6px;align-items:center;padding-left:8px;border-left:.5px solid var(--line)}
+.fempty{border-left:3px solid var(--accent);margin-bottom:16px}

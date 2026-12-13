@@ -76,7 +76,9 @@ export function render(c) {
         return html`<div class="card tile" data-last-phase="${p}">
           <div class="l">${i.label('phase', p)}</div>
           <div class="v v18">${l.agent || '?'}</div>
-          <div class="d mono">${l.model || i.t('uso.default_model')}${l.effort ? i.t('agents.effort', { e: i.label('effort', l.effort) }) : ''}</div>
+          <div class="d mono">
+            ${l.model || i.t('uso.default_model')}${l.effort ? i.t('ui.dot_sep') + i.t('agents.effort', { e: i.label('effort', l.effort) }) : ''}
+          </div>
           <div class="d">${l.project} ${l.item}${i.t('ui.dot_sep')}${i.time(l.started)}</div>
         </div>`;
       })}
