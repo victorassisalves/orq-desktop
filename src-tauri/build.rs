@@ -12,6 +12,7 @@ fn main() {
         "app_info",
         "orq_read",
         "orq_answer",
+        "orq_watch",
         "log_front",
         "notices_config",
     ]);

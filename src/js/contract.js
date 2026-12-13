@@ -1,10 +1,10 @@
 // @ts-check
-// Reading orq's v1 documents (orq-status, orq-pending, orq-report). Contract rules: v1 documents
+// Reading orq's v1 documents (orq-status, orq-pending, orq-report, orq-watch). Contract rules: v1 documents
 // only gain keys; the app ignores unknown keys; an unknown code (state, reason, action) shows as
 // the code itself. Before a screen reads a document, `docProblem` checks the envelope and the
 // types of the fields the screens use: a wrong type is a bad document, never an empty screen.
 
-export const SCHEMAS = { status: 'orq-status', pending: 'orq-pending', report: 'orq-report' };
+export const SCHEMAS = { status: 'orq-status', pending: 'orq-pending', report: 'orq-report', watch: 'orq-watch' };
 
 /**
  * The array, or an empty one. A typed array keeps its item type; anything else gives `unknown[]`.
@@ -162,6 +162,28 @@ export const SHAPES = /** @type {const} */ ({
       },
     ],
   },
+  // orq item 117: `orq watch --json`, one page of an item's agent events (item 116's lines).
+  // `kind`, `role` and `result` are open sets; `model` may be null; `text` and `result` only when present.
+  watch: {
+    events: [
+      {
+        seq: 'num',
+        at: 'str?',
+        role: 'str?',
+        agent: 'str?',
+        model: 'str?',
+        kind: 'str',
+        summary: 'str?',
+        truncated: 'bool?',
+        text: 'str?',
+        result: 'str?',
+      },
+    ],
+    next: 'str',
+    more: 'bool',
+    live: 'bool',
+    dropped_before: 'num?',
+  },
   report: {
     not_measured: ['?', 'str'],
     items: [
@@ -204,7 +226,7 @@ export const SHAPES = /** @type {const} */ ({
 
 /**
  * Null when the document can be read, or why not (a technical text, in English).
- * @param {'status' | 'pending' | 'report'} kind @param {unknown} doc
+ * @param {'status' | 'pending' | 'report' | 'watch'} kind @param {unknown} doc
  */
 export function docProblem(kind, doc) {
   if (!isObj(doc)) return 'the document is not a JSON object';
@@ -281,9 +303,17 @@ export const CODES = /** @type {const} */ ({
     'answer_choice_not_taken',
     // orq item 078: git, gh or shipcraft ran past its deadline (5 or 60 min); no args.
     'command_deadline',
+    // orq item 117: `orq watch` names a project its queue file does not name (args file, project).
+    'watch_project_unknown',
+    // orq item 117: an item's events folder is a link, not a folder, or cannot be listed (args file, project, item).
+    'events_unreadable',
     'usage',
   ],
   slotkind: ['runner', 'session'],
+  // orq item 117's event kinds, roles and session ends (open sets: an unknown one shows as orq wrote it).
+  watch_kind: ['session_start', 'message', 'tool', 'result', 'session_end'],
+  watch_role: ['red', 'green', 'fix', 'review', 'draft'],
+  watch_end: ['ok', 'failed', 'refused', 'interrupted'],
   tokens: ['input', 'cache_read', 'cache_write', 'output', 'reasoning'],
   outcome: [
     'ok',

@@ -21,6 +21,12 @@ pub struct AppState {
     busy: AtomicBool,
     /// The projects of the last good `orq status`, normalized: `report` runs only on these.
     known_projects: Mutex<HashSet<PathBuf>>,
+    /// The project names of the last good `orq status`: `watch` runs only on these.
+    known_names: Mutex<HashSet<String>>,
+    /// `orq watch`'s own slot (orq item 117): one at a time, apart from `busy`. A watch only
+    /// reads an item's events files (no git), and the open panel asks every 1.5 s: sharing the
+    /// one slot would keep `orq status` waiting for its next refresh.
+    watch_busy: AtomicBool,
     /// The last good `orq pending`: its queue (normalized) and document. An answer must name
     /// that queue, an id of its entries and a choice that entry's `answers` lists. Cleared by a
     /// successful answer, so the next one waits for a fresh read.
@@ -243,8 +249,72 @@ pub fn handle_from(
             k.clear();
             k.extend(paths);
         }
+        let names = doc["projects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["name"].as_str())
+            .map(str::to_string);
+        if let Ok(mut k) = state.known_names.lock() {
+            k.clear();
+            k.extend(names);
+        }
     }
     out
+}
+
+/// One page of an item's live agent events: `orq watch <queue> <project> <id> --json
+/// --after=<cursor> --limit=<n>` (orq item 117), a read. The project must be one the last good
+/// `orq status` named; the arguments are checked as [`orq::build_watch_argv`] says. It takes
+/// its own slot ([`AppState`]'s `watch_busy`), so it never holds up `orq status`, and leaves
+/// the notices and the answer's snapshot alone. An orq without `watch` (before item 117)
+/// answers with its usage line, exit 2: a `usage` outcome the front reads as "not there yet".
+#[allow(clippy::too_many_arguments)]
+pub fn watch(
+    state: &AppState,
+    ctx: &Ctx,
+    queue: &str,
+    project: &str,
+    item: &str,
+    after: &str,
+    limit: u32,
+    runner: Runner,
+) -> Outcome {
+    let launcher = match ctx.launcher() {
+        Ok(l) => l,
+        Err(detail) => return Outcome::NotFound { detail },
+    };
+    let queue = match orq::checked_path(queue, ctx.home.as_deref(), launcher.wants_unix_paths()) {
+        Ok(p) => p,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    let argv = match orq::build_watch_argv(&queue, project, item, after, limit) {
+        Ok(a) => a,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    let known = state
+        .known_names
+        .lock()
+        .map(|k| k.contains(project))
+        .unwrap_or(false);
+    if !known {
+        return Outcome::InvalidRequest {
+            detail: format!(
+                "{} is not a project of the last orq status; watch runs only on the queue's projects",
+                project.escape_debug()
+            ),
+        };
+    }
+    let Some(_slot) = Slot::take(&state.watch_busy) else {
+        return Outcome::Busy;
+    };
+    runner(
+        &launcher,
+        Sub::Watch,
+        &argv,
+        &ctx.child_path,
+        Sub::Watch.deadline(),
+    )
 }
 
 /// The app's own refusal of an answer: orq is not run. `answer_not_offered` when the last good
@@ -1427,6 +1497,106 @@ mod tests {
         let id = ans["answer"]["id"].as_str().unwrap().to_string();
         let choice = ans["answer"]["choice"].as_str().unwrap().to_string();
         assert_eq!(check_ack(&ans, &file, &id, &choice), Ok(()));
+    }
+
+    /// A good `orq status` naming the projects `names`, read through the page's path.
+    fn read_status(state: &AppState, c: &Ctx, queue: &str, names: &[&str]) {
+        let projects: Vec<Value> = names
+            .iter()
+            .map(|n| json!({"name": n, "path": format!("/fixture/{n}")}))
+            .collect();
+        let doc =
+            json!({"schema": "orq-status", "version": 1, "entries": [], "projects": projects});
+        let out = handle(
+            state,
+            c,
+            "status",
+            queue,
+            &|_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Ok {
+                doc: doc.clone(),
+                ms: 1,
+            },
+        );
+        assert!(matches!(out, Outcome::Ok { .. }), "{out:?}");
+    }
+
+    #[test]
+    fn watch_runs_only_on_a_project_of_the_last_status_with_checked_arguments() {
+        let (state, c) = (AppState::default(), ctx());
+        let q = abs("/fixture/queues/q.toml");
+        let calls: RefCell<Vec<(Sub, Vec<String>, Duration)>> = RefCell::new(vec![]);
+        let runner = |_: &Launcher, sub: Sub, argv: &[String], _: &OsStr, d: Duration| {
+            calls.borrow_mut().push((sub, argv.to_vec(), d));
+            Outcome::Ok {
+                doc: json!({"schema": "orq-watch", "version": 1}),
+                ms: 1,
+            }
+        };
+        // No status read yet: the project is unknown, orq is not run.
+        let o = watch(&state, &c, &q, "orq", "117", "0", 25, &runner);
+        assert!(matches!(o, Outcome::InvalidRequest { .. }), "{o:?}");
+        read_status(&state, &c, &q, &["orq"]);
+        let o = watch(&state, &c, &q, "other", "117", "0", 25, &runner);
+        assert!(matches!(o, Outcome::InvalidRequest { .. }), "{o:?}");
+        for (item, after, limit) in [
+            ("../117", "0", 25),
+            ("Item", "0", 25),
+            ("_x", "0", 25),
+            ("117", "", 25),
+            ("117", "-1", 25),
+            ("117", "1 2", 25),
+            ("117", "0", 0),
+            ("117", "0", 1001),
+        ] {
+            let o = watch(&state, &c, &q, "orq", item, after, limit, &runner);
+            assert!(
+                matches!(o, Outcome::InvalidRequest { .. }),
+                "{item} {after} {limit}: {o:?}"
+            );
+        }
+        assert!(calls.borrow().is_empty(), "orq ran for a refused watch");
+        let o = watch(&state, &c, &q, "orq", "117", "42", 25, &runner);
+        assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+        let (sub, argv, d) = calls.borrow()[0].clone();
+        assert_eq!(sub, Sub::Watch);
+        assert_eq!(
+            argv,
+            [
+                "watch",
+                q.as_str(),
+                "orq",
+                "117",
+                "--json",
+                "--after=42",
+                "--limit=25"
+            ]
+        );
+        assert_eq!(d, Sub::Watch.deadline());
+    }
+
+    #[test]
+    fn watch_has_its_own_slot_and_never_holds_up_a_status_read() {
+        let (state, c) = (AppState::default(), ctx());
+        let q = abs("/fixture/queues/q.toml");
+        read_status(&state, &c, &q, &["orq"]);
+        // While the read slot is taken, a watch still runs.
+        let _read = Slot::take(&state.busy).unwrap();
+        let ok = |_: &Launcher, _: Sub, _: &[String], _: &OsStr, _: Duration| Outcome::Ok {
+            doc: json!({}),
+            ms: 1,
+        };
+        assert!(matches!(
+            watch(&state, &c, &q, "orq", "117", "0", 25, &ok),
+            Outcome::Ok { .. }
+        ));
+        drop(_read);
+        // While a watch runs, a second watch is busy and a status read is not.
+        let _w = Slot::take(&state.watch_busy).unwrap();
+        assert!(matches!(
+            watch(&state, &c, &q, "orq", "117", "0", 25, &ok),
+            Outcome::Busy
+        ));
+        read_status(&state, &c, &q, &["orq"]);
     }
 
     #[test]

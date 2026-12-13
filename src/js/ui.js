@@ -27,6 +27,7 @@ import { arr, obj } from './contract.js';
  *   reports: { project: string, path: string, doc: import('./docs.js').ReportDoc }[] | null,
  *   answer?: AnswerState,
  *   detail?: string | null,
+ *   watch?: import('./watch.js').WatchState | null,
  *   info: any,
  * }} Ctx
  */

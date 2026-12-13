@@ -28,6 +28,10 @@ pub enum Sub {
     /// `orq answer`, the app's one write. Never reached through [`Sub::parse`] (the reads'
     /// list): only [`build_answer_argv`] builds its call, after the app's own checks.
     Answer,
+    /// `orq watch` (orq item 117), a read: an item's live agent events, a page at a time. Its
+    /// call takes a project, an id and a cursor, so only [`build_watch_argv`] builds it, and
+    /// [`Sub::parse`] does not list it.
+    Watch,
 }
 
 impl Sub {
@@ -45,6 +49,7 @@ impl Sub {
             Sub::Pending => "pending",
             Sub::Report => "report",
             Sub::Answer => "answer",
+            Sub::Watch => "watch",
         }
     }
     /// The `schema` the JSON document must carry.
@@ -54,13 +59,14 @@ impl Sub {
             Sub::Pending => "orq-pending",
             Sub::Report => "orq-report",
             Sub::Answer => "orq-answer",
+            Sub::Watch => "orq-watch",
         }
     }
     /// Deadline per call. The report reads the whole journal and `shipcraft report`: it is the slowest
     /// (3.6 s on the real journal of 2026-12-11); status and pending take ~0.2 s.
     pub fn deadline(self) -> Duration {
         match self {
-            Sub::Status | Sub::Pending | Sub::Answer => Duration::from_secs(20),
+            Sub::Status | Sub::Pending | Sub::Answer | Sub::Watch => Duration::from_secs(20),
             Sub::Report => Duration::from_secs(90),
         }
     }
@@ -310,6 +316,68 @@ pub fn build_answer_argv(queue: &Path, id: &str, choice: &str) -> Result<Vec<Str
     }
     argv.truncate(2);
     argv.extend([id.to_string(), choice.to_string(), "--json".into()]);
+    Ok(argv)
+}
+
+/// Most events one `orq watch` page asks for (orq item 117's `WATCH_LIMIT_MAX`).
+pub const WATCH_LIMIT_MAX: u32 = 1000;
+/// Longest cursor the app passes back: orq's `next` is opaque (item 117 L8), today a `u64` in
+/// decimal; this leaves room for another form.
+const MAX_CURSOR: usize = 64;
+
+/// orq's item id (orq-cli `is_item_id`): 1 to 40 of `a`-`z`, `0`-`9` and `_`, not starting
+/// with `_`.
+pub fn is_item_id(id: &str) -> bool {
+    (1..=40).contains(&id.len())
+        && !id.starts_with('_')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// `watch <queue> <project> <id> --json --after=<cursor> --limit=<n>` (orq item 117): the
+/// queue as [`build_argv`] checks a path; a project name that is not empty, has no control
+/// character and cannot read as a flag (the caller also checks it is one the last good
+/// `orq status` named); an item id as orq checks it; a cursor of 1 to 64 letters, digits, `.`,
+/// `_`, `:` or `-` that does not start with `-` (orq's `next`, passed back as given); a limit
+/// of 1 to [`WATCH_LIMIT_MAX`].
+pub fn build_watch_argv(
+    queue: &Path,
+    project: &str,
+    item: &str,
+    after: &str,
+    limit: u32,
+) -> Result<Vec<String>, String> {
+    let mut argv = build_argv(Sub::Watch, queue)?;
+    if project.is_empty()
+        || project.starts_with('-')
+        || project.chars().any(char::is_control)
+        || project.len() > 512
+    {
+        return Err(format!("watch project refused: {}", project.escape_debug()));
+    }
+    if !is_item_id(item) {
+        return Err(format!("watch item refused: {}", item.escape_debug()));
+    }
+    let cursor_ok = (1..=MAX_CURSOR).contains(&after.len())
+        && !after.starts_with('-')
+        && after
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'));
+    if !cursor_ok {
+        return Err(format!("watch cursor refused: {}", after.escape_debug()));
+    }
+    if !(1..=WATCH_LIMIT_MAX).contains(&limit) {
+        return Err(format!("watch limit refused: {limit}"));
+    }
+    argv.truncate(2);
+    argv.extend([
+        project.to_string(),
+        item.to_string(),
+        "--json".into(),
+        format!("--after={after}"),
+        format!("--limit={limit}"),
+    ]);
     Ok(argv)
 }
 
@@ -708,6 +776,78 @@ mod tests {
         ] {
             assert_eq!(Sub::parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn watch_is_not_a_read_by_name_and_reads_orq_watch_v1() {
+        assert_eq!(Sub::parse("watch"), None);
+        assert_eq!(Sub::Watch.schema(), "orq-watch");
+        // orq item 117's five states, as the app's fixtures hold them.
+        for state in ["live", "finished", "dead", "no-run", "paged"] {
+            let doc = fixture(&format!("orq-watch/orq-watch-{state}.json"));
+            assert!(
+                matches!(
+                    classify(Sub::Watch, Some(0), doc.as_bytes(), b"", 1),
+                    Outcome::Ok { .. }
+                ),
+                "{state}"
+            );
+            assert!(
+                matches!(
+                    classify(Sub::Status, Some(0), doc.as_bytes(), b"", 1),
+                    Outcome::BadJson { .. }
+                ),
+                "{state}"
+            );
+        }
+        // orq 0.44.0 has no `watch`: its usage line, exit 2, even under --json.
+        let usage = fixture("orq-watch/usage-0.44.0.stderr.txt");
+        assert!(matches!(
+            classify(Sub::Watch, Some(2), b"", usage.as_bytes(), 1),
+            Outcome::Usage { refusal: None, .. }
+        ));
+    }
+
+    #[test]
+    fn watch_argv_passes_the_cursor_back_as_given_and_refuses_what_orq_would() {
+        let a = build_watch_argv(Path::new("/q.toml"), "orq", "117", "0", 25).unwrap();
+        assert_eq!(
+            a,
+            [
+                "watch",
+                "/q.toml",
+                "orq",
+                "117",
+                "--json",
+                "--after=0",
+                "--limit=25"
+            ]
+        );
+        let a = build_watch_argv(Path::new("/q.toml"), "my proj", "a_1", "v2:18.x", 1000).unwrap();
+        assert_eq!(a[2], "my proj");
+        assert_eq!(a[5], "--after=v2:18.x");
+        for (project, item, after, limit) in [
+            ("", "117", "0", 25),
+            ("-x", "117", "0", 25),
+            ("a\nb", "117", "0", 25),
+            ("orq", "", "0", 25),
+            ("orq", "_1", "0", 25),
+            ("orq", "A1", "0", 25),
+            ("orq", "1/2", "0", 25),
+            ("orq", &"1".repeat(41), "0", 25),
+            ("orq", "117", "", 25),
+            ("orq", "117", "-5", 25),
+            ("orq", "117", "a b", 25),
+            ("orq", "117", &"9".repeat(65), 25),
+            ("orq", "117", "0", 0),
+            ("orq", "117", "0", 1001),
+        ] {
+            assert!(
+                build_watch_argv(Path::new("/q.toml"), project, item, after, limit).is_err(),
+                "{project:?} {item:?} {after:?} {limit}"
+            );
+        }
+        assert!(build_watch_argv(Path::new("q.toml"), "orq", "117", "0", 25).is_err());
     }
 
     #[test]

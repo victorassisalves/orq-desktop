@@ -1,0 +1,51 @@
+{
+  "dropped_before": null,
+  "events": [
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:01.000Z",
+      "kind": "session_start",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "seq": 1,
+      "summary": "red session started: claude claude-opus-5-5",
+      "truncated": false
+    },
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:02.000Z",
+      "kind": "message",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "seq": 2,
+      "summary": "I will read the RED brief and item 901.",
+      "text": "I will read the RED brief and item 901.",
+      "truncated": false
+    },
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:03.000Z",
+      "kind": "tool",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "seq": 3,
+      "summary": "Bash: cargo test -p orq-core --test gate_echo",
+      "truncated": false
+    },
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:04.000Z",
+      "kind": "tool",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "seq": 4,
+      "summary": "Bash: cargo test -p orq-core --test gate_echo: failed",
+      "truncated": false
+    }
+  ],
+  "live": true,
+  "more": false,
+  "next": "4",
+  "schema": "orq-watch",
+  "version": 1
+}

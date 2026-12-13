@@ -1,0 +1,41 @@
+{
+  "dropped_before": null,
+  "events": [
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:01.000Z",
+      "kind": "session_start",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "seq": 1,
+      "summary": "red session started: claude claude-opus-5-5",
+      "truncated": false
+    },
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:02.000Z",
+      "kind": "message",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "seq": 2,
+      "summary": "I will read the RED brief and item 901.",
+      "text": "I will read the RED brief and item 901.",
+      "truncated": false
+    },
+    {
+      "agent": "claude",
+      "at": "2026-12-13T10:00:03.000Z",
+      "kind": "session_start",
+      "model": null,
+      "role": "draft",
+      "seq": 3,
+      "summary": "draft session started: claude",
+      "truncated": false
+    }
+  ],
+  "live": false,
+  "more": true,
+  "next": "3",
+  "schema": "orq-watch",
+  "version": 1
+}

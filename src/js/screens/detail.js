@@ -5,6 +5,7 @@
 import { html } from '../html.js';
 import { arr, obj, CODES } from '../contract.js';
 import { itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf, displayIdOf } from '../ui.js';
+import { liveSection } from './live.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 /** @typedef {import('../ui.js').I18n} I18n */
@@ -59,6 +60,10 @@ export function detailPanel(c) {
         ? html`<span class="warn-text">${i.t('board.card_gaps', { gaps: gapList(i, card.gaps) })}</span
             >${card.text ? html`<div class="mono small" lang="en">${card.text}</div>` : ''}`
         : none;
+  // "Ao vivo" (orq watch, orq item 117): right under the title while the item runs, after the fields otherwise.
+  const w = c.watch && c.watch.key === detailKey(e) ? c.watch : null;
+  const live = liveSection(i, w);
+  const liveTop = e.state === 'running';
   return html`<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" data-detail="${detailKey(e)}" data-key="detail-drawer">
     <div class="row">
       ${
@@ -68,8 +73,9 @@ export function detailPanel(c) {
             </h2>`
           : html`<h2 id="drawer-title" class="grow mono">${e.project} ${e.item}</h2>`
       }
-      <button class="btn sm" data-act="detail-close" aria-label="${i.t('detail.close')}">${i.t('detail.close')}</button>
+      <button class="btn sm" data-act="detail-close" data-key="detail-close" aria-label="${i.t('detail.close')}">${i.t('detail.close')}</button>
     </div>
+    ${liveTop ? live : ''}
     <dl class="dlist">
       ${row('title', 'detail.title', titleOf(it) || none)}
       ${
@@ -94,5 +100,6 @@ export function detailPanel(c) {
       ${row('card', 'detail.card', html`${cardText}${it.item_file_error ? html`<div class="warn-text small">${i.t('board.item_file', { why: it.item_file_error })}</div>` : ''}`)}
       ${row('text', 'board.orq_text', html`<span class="mono small" lang="en">${e.text}</span>`)}
     </dl>
+    ${liveTop ? '' : live}
   </aside>`;
 }

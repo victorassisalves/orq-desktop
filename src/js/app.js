@@ -9,6 +9,9 @@ import { arr, obj, offeredAnswers, CODES } from './contract.js';
 import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
+import { createWatch, pollWatch, markSeen, WATCH_POLL_MS } from './watch.js';
+import { liveSay } from './screens/live.js';
+import { itemOf, displayIdOf } from './ui.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
 import * as roadmap from './screens/roadmap.js';
@@ -78,6 +81,7 @@ const ico = (/** @type {string} */ k) => raw('<svg class="ico" viewBox="0 0 24 2
  *   answerBusyMs?: number,
  *   answerBusyBudgetMs?: number,
  *   unusableWaitMs?: number,
+ *   watchPollMs?: number,
  *   now?: () => number,
  * }} Env
  */
@@ -132,6 +136,8 @@ export function createApp(env) {
     /** @type {{ queue: string, pending: unknown } | null} */ answerLock: null,
     /** The board or roadmap card whose side panel is open ("project/item"), or none. */
     /** @type {string | null} */ detail: null,
+    /** "Ao vivo" of the open panel's item (orq watch, orq item 117), or none. */
+    /** @type {import('./watch.js').WatchState | null} */ watch: null,
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -140,6 +146,8 @@ export function createApp(env) {
   const answerBusyMs = env.answerBusyMs ?? 300;
   const answerBusyTries = Math.max(1, Math.ceil((env.answerBusyBudgetMs ?? ANSWER_BUSY_BUDGET_MS) / answerBusyMs));
   const unusableWaitMs = env.unusableWaitMs ?? 1500;
+  /** How often the open panel reads orq watch; 0 or less: only when asked (tests call watchTick). */
+  const watchPollMs = env.watchPollMs ?? WATCH_POLL_MS;
   /** Catalog keys that are missing go to the log (through `log`, declared below, called later). */
   const i18nOpts = { onMissing: (/** @type {string} */ text) => log('warn', text) };
   let i = makeI18n(pickLocale(env.storage.get('locale'), env.languages), i18nOpts);
@@ -415,7 +423,17 @@ export function createApp(env) {
       locked: answersLocked(),
       session: !!(UI.info && UI.info.in_agent_session),
     };
-    return { i, scope: UI.project, status: sched.state.status, pending: sched.state.pending, reports: v.list, info: UI.info, answer, detail: UI.detail };
+    return {
+      i,
+      scope: UI.project,
+      status: sched.state.status,
+      pending: sched.state.pending,
+      reports: v.list,
+      info: UI.info,
+      answer,
+      detail: UI.detail,
+      watch: UI.watch,
+    };
   }
 
   function renderNav() {
@@ -592,6 +610,7 @@ export function createApp(env) {
       renderNav();
       renderTop();
       patch($('view'), viewMarkup());
+      followEnd();
       if (closed && (inDialog || document.activeElement === document.body)) focusAfterAnswer(closed);
     } catch (e) {
       log('error', 'render: ' + errText(e));
@@ -604,6 +623,7 @@ export function createApp(env) {
   function go(/** @type {string} */ view) {
     UI.view = SCREENS[view] ? view : 'board';
     UI.detail = null;
+    stopWatch();
     $('view').scrollTop = 0;
     render();
     return sched.wantReports(wantsReports());
@@ -633,15 +653,28 @@ export function createApp(env) {
     UI.lastAnswer = null;
     UI.answerLock = null;
     UI.answerSeq++; // an answer still running belongs to the old queue: its result is dropped
+    UI.detail = null;
+    stopWatch(); // its cursor and events belong to the old queue
     const qf = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     if (qf) delete qf.dataset.draft;
     return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
   }
 
-  /** Opens a card's side panel, with the focus on its close button. */
-  function openDetail(/** @type {string} */ key) {
+  /**
+   * Opens a card's side panel, with the focus on its close button; `live` (the card's "ao
+   * vivo"): on its "Ao vivo" section instead. Its item's orq watch starts reading.
+   */
+  function openDetail(/** @type {string} */ key, live = false) {
     UI.detail = key;
+    startWatch(key);
     render();
+    watchTick(); // after the redraw: it reads only while the section is on screen
+    const sec = live ? /** @type {HTMLElement | null} */ (document.getElementById('watch-sec')) : null;
+    if (sec) {
+      sec.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' });
+      sec.focus({ preventScroll: true });
+      return;
+    }
     const close = /** @type {HTMLElement | null} */ (document.querySelector('.drawer [data-act="detail-close"]'));
     if (close) close.focus();
   }
@@ -649,10 +682,99 @@ export function createApp(env) {
   function closeDetail() {
     const key = UI.detail;
     UI.detail = null;
+    stopWatch();
     render();
     const card = key && /** @type {HTMLElement | null} */ (document.querySelector('[data-act="detail"][data-v="' + cssEsc(key) + '"]'));
     if (card) card.focus();
   }
+
+  // ---- "Ao vivo" (orq watch, orq item 117): read while a card's panel is open.
+  const reduceMotion = () => !!(globalThis.matchMedia && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let watchTimer = null;
+  /** The read in flight, so two never overlap. */
+  let watchReading = false;
+  /** Splits a panel key: the item id is the part after the last "/" (an id has no "/"). */
+  const splitKey = (/** @type {string} */ key) => {
+    const n = key.lastIndexOf('/');
+    return { project: key.slice(0, n), item: key.slice(n + 1) };
+  };
+  function startWatch(/** @type {string} */ key) {
+    if (UI.watch && UI.watch.key === key) return;
+    stopWatch();
+    const { project, item } = splitKey(key);
+    UI.watch = createWatch(project, item);
+  }
+  function stopWatch() {
+    if (watchTimer) clearTimeout(watchTimer);
+    watchTimer = null;
+    UI.watch = null;
+    say('');
+  }
+  /** One read of the open panel's item, then the next one in watchPollMs (until it closes, or orq has no watch). */
+  async function watchTick() {
+    if (watchTimer) clearTimeout(watchTimer);
+    watchTimer = null;
+    const w = UI.watch;
+    if (!w || watchReading) return;
+    const queue = sched.state.queue;
+    // Read only while the section is on screen (a project filter or a new status can hide the panel).
+    if (!document.hidden && queue && env.invoke && document.getElementById('watch-sec')) {
+      const inv = env.invoke;
+      watchReading = true;
+      try {
+        await pollWatch(w, (after, limit) => inv('orq_watch', { queue, project: w.project, item: w.item, after, limit }));
+      } finally {
+        watchReading = false;
+      }
+      // Closed, or another item opened meanwhile: that one's first read waited for this one.
+      if (UI.watch !== w) {
+        if (UI.watch) watchTick();
+        return;
+      }
+      markSeen(w);
+      render();
+      say(liveSay(i, w, displayIdOf(itemOf(sched.state.status, w.project, w.item)) || w.project + ' ' + w.item));
+    }
+    if (UI.watch === w && w.phase !== 'unsupported' && watchPollMs > 0) {
+      watchTimer = setTimeout(watchTick, watchPollMs);
+      // Under Node (the tests) a panel left open must not keep the process alive; a page's timer has no unref.
+      const t = /** @type {any} */ (watchTimer);
+      if (t && typeof t.unref === 'function') t.unref();
+    }
+  }
+  /** The polite live region: written only when what it says changes (never each event). */
+  let said = '';
+  function say(/** @type {string} */ text) {
+    if (text === said) return;
+    said = text;
+    const el = document.getElementById('wlive');
+    if (el) el.textContent = text;
+  }
+  /** After each redraw: the list follows its end while the person is at the end. */
+  function followEnd() {
+    const el = document.getElementById('wlog');
+    if (el && UI.watch && UI.watch.follow) el.scrollTop = el.scrollHeight;
+  }
+  /** The person scrolled the list: away from the end it stops following, back at the end it follows again. */
+  document.addEventListener(
+    'scroll',
+    (ev) => {
+      const el = /** @type {HTMLElement} */ (ev.target);
+      const w = UI.watch;
+      if (!w || !el || el.id !== 'wlog') return;
+      const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      if (atEnd === w.follow) return;
+      w.follow = atEnd;
+      markSeen(w);
+      const b = document.getElementById('wend');
+      if (b) {
+        b.hidden = atEnd;
+        b.textContent = w.unseen ? i.t('live.to_end_n', { n: w.unseen }) : i.t('live.to_end');
+      }
+    },
+    true,
+  );
 
   document.addEventListener('click', (ev) => {
     const b = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest('[data-act]'));
@@ -660,8 +782,21 @@ export function createApp(env) {
     const v = b.dataset.v || '';
     if (b.dataset.act === 'go') go(v);
     else if (b.dataset.act === 'detail') openDetail(v);
+    else if (b.dataset.act === 'detail-live') openDetail(v, true);
     else if (b.dataset.act === 'detail-close') closeDetail();
-    else if (b.dataset.act === 'project') {
+    else if (b.dataset.act === 'watch-sess' && UI.watch) {
+      UI.watch.sess = v;
+      UI.watch.follow = true;
+      UI.watch.seenSeq = null;
+      markSeen(UI.watch);
+      render();
+    } else if (b.dataset.act === 'watch-end' && UI.watch) {
+      UI.watch.follow = true;
+      markSeen(UI.watch);
+      render();
+      const log = document.getElementById('wlog');
+      if (log) log.focus();
+    } else if (b.dataset.act === 'project') {
       UI.project = v;
       $('view').scrollTop = 0;
       render();
@@ -788,6 +923,8 @@ export function createApp(env) {
     render,
     sched,
     ui: UI,
+    /** One orq watch read of the open panel now (the timer calls it every watchPollMs). */
+    watchTick,
     /** What the confirmation's Confirm button does (tests call it twice in one tick). */
     answer: sendAnswer,
     /** A notice was clicked (the backend runs this in the page): "Needs you", at once. */

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copies orq's five v1 JSON examples (orq item 085, crates/orq-cli/tests/fixtures/json-v1/)
-# into fixtures/orq-v1/, and records in fixtures/orq-v1/SOURCE the commit they came from.
+# into fixtures/orq-v1/, and records in fixtures/orq-v1/SOURCE the commit they came from; and,
+# once orq has them, item 117's five orq-watch golden files into fixtures/orq-watch/.
 # Reads with `git show`: the orq checkout is never changed.
 #
 #   scripts/sync-orq-fixtures.sh [orq checkout] [ref]
@@ -27,3 +28,20 @@ done
   echo "path $src"
 } > "$out/SOURCE"
 echo "fixtures/orq-v1: the five v1 examples from orq $(git -C "$orq" rev-parse --short "$commit")"
+# orq item 117's five orq-watch golden files, once orq has them. Until then fixtures/orq-watch/
+# holds copies hand-written from the item's doc, and stays as it is.
+watch="$here/fixtures/orq-watch"
+if git -C "$orq" cat-file -e "$commit:$src/orq-watch-live.json" 2>/dev/null; then
+  for state in live finished dead no-run paged; do
+    git -C "$orq" show "$commit:$src/orq-watch-$state.json" > "$watch/orq-watch-$state.json.tmp"
+    mv "$watch/orq-watch-$state.json.tmp" "$watch/orq-watch-$state.json"
+  done
+  {
+    echo "commit $commit"
+    echo "subject $(git -C "$orq" log -1 --format=%s "$commit")"
+    echo "path $src"
+  } > "$watch/SOURCE"
+  echo "fixtures/orq-watch: the five orq-watch golden files from orq $(git -C "$orq" rev-parse --short "$commit")"
+else
+  echo "fixtures/orq-watch: orq $(git -C "$orq" rev-parse --short "$commit") has no orq-watch golden files yet; kept as they are"
+fi

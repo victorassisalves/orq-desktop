@@ -11,6 +11,20 @@ const stateCls = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) =>
   e.state === 'waits_for_person' ? 'bad' : e.state === 'done' ? 'ok' : e.state === 'running' ? 'run' : 'wait';
 
 /**
+ * A running card's "ao vivo": opens its panel on the "Ao vivo" section (orq watch, orq item
+ * 117). Hidden from screen readers: the card itself opens the same panel, where the section
+ * sits right under the title while the item runs.
+ * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e
+ */
+function liveHint(c, e) {
+  if (e.state !== 'running') return '';
+  const { i } = c;
+  return html`<span class="livehint" aria-hidden="true" data-act="detail-live" data-v="${detailKey(e)}" title="${i.t('live.hint_tip')}"
+    ><i></i>${i.t('live.hint')}</span
+  >`;
+}
+
+/**
  * A short card: the id, the phase or state badge, and the reason it waits; the rest opens in
  * the side panel (detail.js) on a click or Enter.
  * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e
@@ -38,7 +52,7 @@ function card(c, e) {
         : html`<div class="t"><span class="mono">${e.project} ${e.item}</span></div>
             ${titleOf(it) ? html`<div class="ttl" title="${titleOf(it)}" data-title>${titleOf(it)}</div>` : ''}`
     }
-    <div class="m">${cardBadge(i, e, it.last_row, it.step)}</div>
+    <div class="m">${cardBadge(i, e, it.last_row, it.step)}${liveHint(c, e)}</div>
     ${phaseMeta(i, e, it.last_row, it.step)} ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
   </div>`;
 }
