@@ -257,6 +257,21 @@ test("a session's state comes from sessions[] only, never from the events held; 
   assert.equal(hasRunning(W['no-run']), false);
 });
 
+test("orq's paged golden: sessions[] says ended for an end the page does not hold; the state shows at once, its result once the end is read", async () => {
+  const w = createWatch('orq', '117');
+  const after = page([ev(4, 'message', 'draft note', { role: 'draft', session: 2, model: null }), end(5, 'red', 1, 'ok')], W.paged.sessions, { live: false });
+  const b = backend([W.paged, after]);
+  let n = 0;
+  await pollWatch(w, async (c, l) => (n++ === 0 ? b.read(c, l) : { kind: 'busy' }));
+  assert.deepEqual(shown(w), ['1:ended', '2:confirming']);
+  assert.equal(w.polls, 1, 'the page read before the busy one counts');
+  w.sess = '1';
+  assert.ok(draw(w).includes('data-sess-state="ended" title="O session_end dela foi lido.">terminou</span>'), draw(w));
+  await pollWatch(w, b.read);
+  assert.equal(sessionsOf(w)[0].result, 'ok');
+  assert.ok(draw(w).includes('>ok</span>') && draw(w).includes('data-ok-note'));
+});
+
 test('a session that leaves sessions[] keeps its last state, running turning unknown, marked "saiu da lista do orq"; never ended without a result', async () => {
   const w = await polled([[page([start(1), ev(2), start(3, 'green', 2)], [S(1, 'red', 'ended'), S(2, 'green', 'running')], { live: true })]]);
   await pollWatch(w, backend([page([], [], { next: '3' })]).read);

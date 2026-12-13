@@ -1,2 +1,3 @@
-hand-written from orq docs/items/item-117-orq-watch.md at 79953f1 (the amended contract: Frozen interface and criteria 1 to 5)
-item 117 is not on orq's main yet: scripts/sync-orq-fixtures.sh replaces these with orq's golden files once they exist
+commit 114dd995deccf259242aa13c67abcb82ae231142
+subject feat: item 117, orq watch shows an item's live agent events (#159)
+path crates/orq-cli/tests/fixtures/json-v1

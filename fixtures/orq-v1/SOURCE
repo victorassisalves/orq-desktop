@@ -1,3 +1,3 @@
-commit 9d2be8fd62a91f101e4f442fd7bf0b80949ec48e
-subject feat: item 119, Each project gets a short key shown before its item numbers (#153)
+commit 114dd995deccf259242aa13c67abcb82ae231142
+subject feat: item 117, orq watch shows an item's live agent events (#159)
 path crates/orq-cli/tests/fixtures/json-v1

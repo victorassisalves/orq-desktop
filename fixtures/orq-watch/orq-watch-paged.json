@@ -46,7 +46,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "session": 1,
-      "state": "unknown"
+      "state": "ended"
     },
     {
       "agent": "claude",

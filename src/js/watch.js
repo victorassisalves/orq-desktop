@@ -127,7 +127,8 @@ function restart(/** @type {WatchState} */ w) {
  * orq gave it. `read(after, limit)` is the backend's orq_watch.
  * - An orq without `watch` answers with its bare usage line (exit 2, no orq-error document):
  *   `unsupported`, and no more reads. A usage document from an orq that has `watch` is a failed read.
- * - `busy` (another watch in flight) changes nothing; any other failure keeps what is held.
+ * - `busy` (another watch in flight) on the first page changes nothing; on a later page, the pages
+ *   already read count, with no stale mark. Any other failure keeps what is held.
  * - The per-session count of reads with live false is taken only on a read that reached the end
  *   of what is kept: while catching up, an end may still be ahead.
  * @param {WatchState} w @param {(after: string, limit: number) => Promise<any>} read
@@ -151,7 +152,12 @@ export async function pollWatch(w, read) {
       w.err = out;
       return;
     }
-    if (out.kind === 'busy') return;
+    if (out.kind === 'busy') {
+      // Another watch holds the backend's slot: keep the pages already read, and go on next time.
+      if (!n) return;
+      failed = true;
+      break;
+    }
     if (out.kind === 'ok') {
       const p = docProblem('watch', out.doc);
       if (p) out = { kind: 'bad_json', detail: p };
