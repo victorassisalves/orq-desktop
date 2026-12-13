@@ -243,7 +243,7 @@ export function docProblem(kind, doc) {
 
 /**
  * orq's codes per group, as the screens label them with i18n's `label(group, code)`: taken from
- * orq's own writers (orq-core status.rs, pending.rs, journal.rs, stale_base.rs, card.rs) and
+ * orq's own writers (shipmaster-core status.rs, pending.rs, journal.rs, stale_base.rs, card.rs) and
  * the app's outcome kinds. tests/i18n.test.js checks both catalogs label every one.
  */
 export const CODES = /** @type {const} */ ({
@@ -279,7 +279,7 @@ export const CODES = /** @type {const} */ ({
   step: ['red', 'draft', 'green', 'fix', 'pr', 'merge_wait'],
   result: ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'],
   choice: ['retry', 'hold'],
-  // Not a closed list of orq's: orq passes the role's effort through as written (orq-core
+  // Not a closed list of orq's: orq passes the role's effort through as written (shipmaster-core
   // lib.rs). These are the levels the agents take (Claude Code's --effort, Codex's
   // model_reasoning_effort), so each has a label; any other shows as written.
   effort: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],

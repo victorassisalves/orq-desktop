@@ -21,7 +21,7 @@ import { arr, obj, docProblem } from './contract.js';
 
 /**
  * The project has no run yet: orq-error's journal_missing (orq item 082), or, from an orq
- * before 082, orq's own refusal whose first line starts with this (orq-cli tests/report.rs,
+ * before 082, orq's own refusal whose first line starts with this (shipmaster-cli tests/report.rs,
  * missing_journal_refuses_without_creating_it).
  */
 const NO_JOURNAL_BEFORE_082 = 'no attempt journal at ';

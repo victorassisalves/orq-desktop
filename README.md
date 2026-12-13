@@ -26,7 +26,7 @@ Como as peças se encaixam: [ARCHITECTURE.md](ARCHITECTURE.md).
 ## Pré-requisitos
 
 - Rust 1.99 ou mais novo (`rust-version` no `Cargo.toml`) e Node 24 (`.nvmrc`, `engines`).
-- O binário `orq` (0.39.0 ou mais novo). No repositório do orq: `cargo install --path crates/orq-cli --locked`.
+- O binário `orq` (0.39.0 ou mais novo). No repositório do orq: `cargo install --path crates/shipmaster-cli --locked` (até a 3152a17 do orq, `crates/orq-cli`).
 - **macOS:** Xcode Command Line Tools.
 - **Linux (Debian/Ubuntu):** as bibliotecas do WebView do Tauri 2:
 

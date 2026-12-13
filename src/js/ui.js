@@ -228,7 +228,7 @@ export function median(/** @type {unknown[]} */ xs) {
 }
 
 /**
- * The median outside wait across projects, by orq's own rule (orq-core outside_waits.rs,
+ * The median outside wait across projects, by orq's own rule (shipmaster-core outside_waits.rs,
  * outside_median): only items with a merge, no open wait and no merge wait Shipcraft could not
  * date are counted; an even count takes the two middle values' mean, rounded down to a whole ms.
  * @param {{ open?: number | null, waited_ms?: number | null, merge_waits_unknown?: number | null, outside_actions?: { merges?: number | null } | null }[]} items

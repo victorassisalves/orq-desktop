@@ -1,5 +1,6 @@
 #!/bin/sh
-# Copies orq's five v1 JSON examples (orq item 085, crates/orq-cli/tests/fixtures/json-v1/)
+# Copies orq's five v1 JSON examples (orq item 085, crates/shipmaster-cli/tests/fixtures/json-v1/,
+# crates/orq-cli/ before the crates were renamed at orq 3152a17)
 # into fixtures/orq-v1/, and records in fixtures/orq-v1/SOURCE the commit they came from; and,
 # once orq has them, item 117's five orq-watch golden files into fixtures/orq-watch/.
 # Reads with `git show`: the orq checkout is never changed.
@@ -14,9 +15,11 @@ set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 orq=${1:-"$here/../shipcraft-orchestrator"}
 ref=${2:-origin/main}
-src=crates/orq-cli/tests/fixtures/json-v1
 out="$here/fixtures/orq-v1"
 commit=$(git -C "$orq" rev-parse --verify "$ref^{commit}")
+# The crates are named shipmaster-* since orq 3152a17 (ADR-016, step R3); an older ref has orq-cli.
+src=crates/shipmaster-cli/tests/fixtures/json-v1
+git -C "$orq" cat-file -e "$commit:$src" 2>/dev/null || src=crates/orq-cli/tests/fixtures/json-v1
 mkdir -p "$out"
 for schema in orq-status orq-pending orq-report orq-error orq-answer; do
   git -C "$orq" show "$commit:$src/$schema.json" > "$out/$schema.json.tmp"

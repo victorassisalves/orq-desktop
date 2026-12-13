@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds a throwaway queue whose one item (p1 901) waits for a person: a refused red attempt.
 # Usage: make-answer-queue.sh <new dir>; prints the queue file. For the end-to-end answer test
-# (src-tauri/src/commands.rs, ORQ_DESKTOP_E2E_ORQ) and fixtures/answer/. Mirrors orq's crates/orq-cli/tests/answer.rs fixture.
+# (src-tauri/src/commands.rs, ORQ_DESKTOP_E2E_ORQ) and fixtures/answer/. Mirrors orq's crates/shipmaster-cli/tests/answer.rs fixture.
 set -eu
 R=$1
 mkdir -p "$R/queues"

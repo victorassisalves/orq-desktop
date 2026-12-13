@@ -325,7 +325,7 @@ pub const WATCH_LIMIT_MAX: u32 = 1000;
 /// decimal; this leaves room for another form.
 const MAX_CURSOR: usize = 64;
 
-/// orq's item id (orq-cli `is_item_id`): 1 to 40 of `a`-`z`, `0`-`9` and `_`, not starting
+/// orq's item id (shipmaster-cli `is_item_id`): 1 to 40 of `a`-`z`, `0`-`9` and `_`, not starting
 /// with `_`.
 pub fn is_item_id(id: &str) -> bool {
     (1..=40).contains(&id.len())
