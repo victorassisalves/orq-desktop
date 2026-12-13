@@ -115,6 +115,15 @@ const TOAST_MS = 3200;
 /** Text from an error for the log and the banner: the stack when there is one. */
 const errText = (/** @type {unknown} */ e) => (e instanceof Error ? e.stack || e.message : String(e));
 
+/** The Flotilla mark (the brand's logo-22.svg, the optical 22 px drawing): two follower hulls and the lead. Drawn at 22 px, never scaled. */
+const MARK = raw(
+  '<svg viewBox="0 0 22 22" width="22" height="22" focusable="false" data-mark="flotilla">' +
+    '<path class="follow" d="M9.5 5.25Q6.25 1.75 3 1.75L5.5 5.25L3 8.75Q6.25 8.75 9.5 5.25Z"/>' +
+    '<path class="follow" d="M9.5 16.75Q6.25 13.25 3 13.25L5.5 16.75L3 20.25Q6.25 20.25 9.5 16.75Z"/>' +
+    '<path class="lead" d="M19.5 11Q15 6.25 10.5 6.25L13.25 11L10.5 15.75Q15 15.75 19.5 11Z"/>' +
+    '</svg>',
+);
+
 /** @param {Env} env */
 export function createApp(env) {
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -476,7 +485,7 @@ export function createApp(env) {
     const front = UI.info && UI.info.front ? i.t('nav.front', { hash: String(UI.info.front).slice(0, 7) }) : '';
     const markup = str(
       html`<div class="brand">
-          <span class="logo" aria-hidden="true">${i.t('nav.app')}</span
+          <span class="logo" aria-hidden="true">${MARK}</span
           ><span>${i.t('nav.app')}<small title="${i.t('nav.front_tip')}">${i.t('nav.mode')}${front}</small></span>
         </div>
         <div class="navgroup">${i.t('nav.projects')}</div>

@@ -1,4 +1,4 @@
-# Arquitetura do orq desktop
+# Arquitetura do Shipmaster desktop (orq-desktop)
 
 O app lê e responde pendências: três documentos JSON do orq entram, oito telas saem, e a única escrita é `orq answer` (retry ou hold numa entrada do pending), que grava no arquivo de respostas da fila. Nada mais nele escreve na fila, no projeto ou no journal.
 

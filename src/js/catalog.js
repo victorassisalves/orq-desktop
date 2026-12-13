@@ -313,7 +313,7 @@ const ptBR = {
   'th.waits': 'Esperas',
   'th.worktree': 'Worktree',
 
-  'nav.app': 'orq',
+  'nav.app': 'Shipmaster',
   'nav.front': ' · front {hash}',
   'nav.front_tip': 'Versão do front embutida no app',
   'nav.projects': 'Projetos',
@@ -958,7 +958,7 @@ const en = {
   'th.waits': 'Waits',
   'th.worktree': 'Worktree',
 
-  'nav.app': 'orq',
+  'nav.app': 'Shipmaster',
   'nav.front': ' · front {hash}',
   'nav.front_tip': 'Front version built into the app',
   'nav.projects': 'Projects',

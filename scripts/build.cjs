@@ -1,5 +1,5 @@
 // Builds the app with this system's bundles, then checks the front it embeds:
-// macOS -> orq.app; Linux -> .deb and AppImage; Windows -> NSIS installer.
+// macOS -> Shipmaster.app (productName in tauri.conf.json); Linux -> .deb and AppImage; Windows -> NSIS installer.
 'use strict';
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');

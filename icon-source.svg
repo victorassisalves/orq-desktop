@@ -1,5 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs><linearGradient id="g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#3d9bff"/><stop offset="1" stop-color="#0058d6"/></linearGradient></defs>
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#g)"/>
-  <text x="512" y="610" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="300" fill="#fff">orq</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Shipmaster">
+  <title>Shipmaster</title>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#2f7cf6"/><stop offset="1" stop-color="#0e2c7a"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="drop" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".28"/></filter>
+  </defs>
+  <!-- grade de ícone do macOS: corpo 824 px, margem 100 px, raio 185 -->
+  <g filter="url(#drop)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sea)"/></g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+  <!-- esteiras discretas, só no tamanho grande -->
+  <g stroke="#fff" stroke-opacity=".16" stroke-width="14" stroke-linecap="round" fill="none"><path d="M196 321H252M196 702H252M380 512H452"/></g>
+  <g transform="translate(153.6 153.6) scale(11.2)" fill="#ffffff">
+  <path style="fill:#ffffff" d="M27.25 15Q18.5 6.4 9.75 6.4L14.75 15L9.75 23.6Q18.5 23.6 27.25 15Z"/>
+  <path style="fill:#ffffff" d="M27.25 49Q18.5 40.4 9.75 40.4L14.75 49L9.75 57.6Q18.5 57.6 27.25 49Z"/>
+  <path style="fill:#ffffff" d="M54.25 32Q42 20 29.75 20L36.75 32L29.75 44Q42 44 54.25 32Z"/>
+  </g>
 </svg>

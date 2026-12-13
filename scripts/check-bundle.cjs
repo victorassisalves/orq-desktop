@@ -1,5 +1,5 @@
 // Checks that the built app embeds the current front of src/: looks in the release binary for
-// the hash build.rs wrote. On macOS it also checks the binary inside orq.app.
+// the hash build.rs wrote. On macOS it also checks the binary inside Shipmaster.app.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,7 +10,7 @@ const hash = frontHash(path.join(root, 'src'));
 const exe = process.platform === 'win32' ? 'orq-desktop.exe' : 'orq-desktop';
 const release = path.join(root, 'src-tauri', 'target', 'release');
 const bins = [path.join(release, exe)];
-if (process.platform === 'darwin') bins.push(path.join(release, 'bundle', 'macos', 'orq.app', 'Contents', 'MacOS', exe));
+if (process.platform === 'darwin') bins.push(path.join(release, 'bundle', 'macos', 'Shipmaster.app', 'Contents', 'MacOS', exe));
 
 let failed = false;
 for (const bin of bins) {

@@ -1,27 +1,46 @@
 /* The prototype's look (Apple's interface guidelines in spirit: clarity, deference to content,
    quiet depth), trimmed to what this app draws. No inline styles anywhere: the CSP refuses them,
-   so every one-off spacing is a utility class below, and bar widths are set through the CSSOM. */
+   so every one-off spacing is a utility class below, and bar widths are set through the CSSOM.
+   Colours: the Shipmaster palette "Harbor" (the brand's tokens.css; contrast and ΔE00 in its
+   palette-report.md). main.js sets data-theme from the system, so dark is only :root[data-theme="dark"].
+   Phases have their own tokens: coloured text on a tint, always with the label; RED is rose-wine,
+   never the error red (--crit), which is the only solid fill. */
 :root{
   color-scheme:light;
-  --bg:#f5f5f7; --surface:#ffffff; --surface2:#f2f2f4; --line:rgba(60,60,67,.14);
+  --brand-1:#2f7cf6; --brand-2:#0e2c7a; --brand-grad:linear-gradient(160deg,var(--brand-1),var(--brand-2));
+  --bg:#f5f5f7; --surface:#ffffff; --surface2:#f2f2f4; --surface3:#e8e8ed; --line:rgba(60,60,67,.14);
   --side:rgba(236,236,240,.78); --bar:rgba(255,255,255,.72);
-  --text:#1d1d1f; --text2:#5f5f66; --text3:#75757a;
-  --accent:#0071e3; --accent-soft:rgba(0,113,227,.12); --on-accent:#fff;
-  --s1:#257de0; --s2:#f47230;
-  --good:#1d7f37; --good-bg:rgba(52,199,89,.16); --warn:#a15c00; --warn-bg:rgba(255,159,10,.18); --crit:#c5221f; --crit-bg:rgba(255,59,48,.13);
-  --fill-good:#34c759; --fill-crit:#ff3b30; --fill-warn:#ff9f0a;
+  --text:#1d1d1f; --text2:#5f5f66; --text3:#6e6e73;
+  --accent:#0a5fd0; --accent-soft:rgba(10,95,208,.08); --on-accent:#ffffff;
+  --sm-lead:#0a5fd0; --sm-follow:#2f7cf6;
+  --s1:#2f7cf6; --s2:#af52de;
+  --good:#1d7f37; --good-bg:rgba(52,199,89,.16); --warn:#9a5800; --warn-bg:rgba(255,159,10,.18); --crit:#c5221f; --crit-bg:rgba(255,59,48,.13);
+  --fill-good:#1e9a44; --fill-warn:#b08000; --fill-crit:#e0281f;
+  --phase-spec:#636366; --phase-spec-soft:rgba(99,99,102,.12);
+  --phase-red:#8f1457; --phase-red-soft:rgba(143,20,87,.12);
+  --phase-green:#367010; --phase-green-soft:rgba(54,112,16,.12);
+  --phase-fix:#7d6400; --phase-fix-soft:rgba(125,100,0,.12);
+  --phase-pr:#4a45cf; --phase-pr-soft:rgba(74,69,207,.12);
+  --phase-merge-wait:#9a2fa8; --phase-merge-wait-soft:rgba(154,47,168,.12);
   --shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.05); --shadow-lg:0 12px 40px rgba(0,0,0,.18);
-  --r-sm:7px; --r:12px;
+  --r-sm:6px; --r:10px; --r-lg:16px;
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#000000; --surface:#1c1c1e; --surface2:#2c2c2e; --line:rgba(235,235,245,.14);
+  --bg:#000000; --surface:#1c1c1e; --surface2:#2c2c2e; --surface3:#3a3a3c; --line:rgba(235,235,245,.14);
   --side:rgba(28,28,30,.78); --bar:rgba(22,22,24,.72);
-  --text:#f5f5f7; --text2:#aeaeb6; --text3:#8e8e96;
-  --accent:#0a84ff; --accent-soft:rgba(10,132,255,.22); --on-accent:#fff;
-  --s1:#338ced; --s2:#e76624;
+  --text:#f5f5f7; --text2:#aeaeb6; --text3:#98989f;
+  --accent:#5ea4ff; --accent-soft:rgba(94,164,255,.12); --on-accent:#06152e;
+  --sm-lead:#5ea4ff; --sm-follow:#3a78d6;
+  --s1:#5ea4ff; --s2:#bf5af2;
   --good:#30d158; --good-bg:rgba(48,209,88,.16); --warn:#ffb340; --warn-bg:rgba(255,159,10,.18); --crit:#ff6961; --crit-bg:rgba(255,69,58,.18);
-  --fill-good:#30d158; --fill-crit:#ff453a; --fill-warn:#ff9f0a;
+  --fill-good:#30d158; --fill-warn:#ff9f0a; --fill-crit:#ff453a;
+  --phase-spec:#aeaeb2; --phase-spec-soft:rgba(174,174,178,.18);
+  --phase-red:#ff94c6; --phase-red-soft:rgba(255,148,198,.18);
+  --phase-green:#9bd65a; --phase-green-soft:rgba(155,214,90,.18);
+  --phase-fix:#e2c24a; --phase-fix-soft:rgba(226,194,74,.18);
+  --phase-pr:#8f9dff; --phase-pr-soft:rgba(143,157,255,.18);
+  --phase-merge-wait:#cf8cf5; --phase-merge-wait-soft:rgba(207,140,245,.18);
   --shadow:0 0 0 .5px rgba(255,255,255,.08); --shadow-lg:0 16px 50px rgba(0,0,0,.6);
 }
 *{box-sizing:border-box}
@@ -38,7 +57,10 @@ button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
 #view>*{max-width:1480px}
 
 .brand{font-weight:600;padding:4px 10px 12px;font-size:13px;display:flex;gap:9px;align-items:center}
-.brand .logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(160deg,#3d9bff,#0058d6);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px;box-shadow:0 1px 3px rgba(0,60,160,.35);flex:none}
+/* The Flotilla mark: the optical 22 px drawing at its own size (scaled, it leaves the pixel grid), white hulls on the brand gradient. */
+.brand .logo{width:26px;height:26px;border-radius:7px;background:var(--brand-grad);display:grid;place-items:center;box-shadow:0 1px 3px rgba(14,44,122,.35);flex:none;--sm-lead:#fff;--sm-follow:#fff}
+.brand .logo svg{width:22px;height:22px;display:block}
+.brand .logo .lead{fill:var(--sm-lead)} .brand .logo .follow{fill:var(--sm-follow)}
 .brand small{display:block;font-weight:400;color:var(--text3);font-size:11px}
 .navgroup{font-size:11px;font-weight:600;color:var(--text3);padding:16px 10px 5px}
 .navitem{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:none;border:0;border-radius:var(--r-sm);padding:6px 10px;cursor:pointer;color:var(--text);font-size:13px}
@@ -129,14 +151,14 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .col>header .n{color:var(--text3);font-weight:500}
 .col .cards{padding:6px;display:flex;flex-direction:column;gap:6px}
 .kc{min-width:0;overflow-wrap:anywhere;background:var(--surface);border-radius:10px;padding:9px 10px;text-align:left;width:100%;box-sizing:border-box;box-shadow:var(--shadow)}
-:root[data-theme="dark"] .kc{background:var(--surface2)}
 .kc .t{font-weight:600;font-size:12.5px;line-height:1.3;letter-spacing:-.008em}
 .kc .t.idt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .kc .m{font-size:11px;color:var(--text3);margin-top:3px;display:flex;gap:4px 6px;flex-wrap:wrap;align-items:center}
 .kc .m>*{min-width:0}
 .chip{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:0 6px;border-radius:6px;background:rgba(120,120,128,.14);color:var(--text2);font-size:10.5px;line-height:1.6}
-.phase{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:0 7px;border-radius:6px;font-size:10.5px;font-weight:600;line-height:1.7;color:#fff}
-.ph-spec{background:#8e8e93} .ph-red{background:#d70015} .ph-green{background:#248a3d} .ph-fix{background:#c93400} .ph-pr{background:#0062cc} .ph-merge_wait{background:#8944ab}
+.phase{display:inline-block;max-width:100%;overflow-wrap:anywhere;padding:0 7px;border-radius:var(--r-sm);font-size:10.5px;font-weight:600;line-height:1.7}
+.ph-spec{color:var(--phase-spec);background:var(--phase-spec-soft)} .ph-red{color:var(--phase-red);background:var(--phase-red-soft)} .ph-green{color:var(--phase-green);background:var(--phase-green-soft)}
+.ph-fix{color:var(--phase-fix);background:var(--phase-fix-soft)} .ph-pr{color:var(--phase-pr);background:var(--phase-pr-soft)} .ph-merge_wait{color:var(--phase-merge-wait);background:var(--phase-merge-wait-soft)}
 .phase-meta{margin-top:3px;font-size:10.5px}
 .ri .phase-meta{margin-top:0}
 .stage{display:flex;flex-direction:column;gap:6px}
@@ -153,7 +175,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .lane{background:rgba(120,120,128,.08);border-radius:var(--r);padding:12px;min-height:220px}
 .lanes.one .lane{min-height:0}
 .ri{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--surface);border-radius:9px;padding:7px 10px;margin-top:6px;box-shadow:var(--shadow)}
-:root[data-theme="dark"] .ri{background:var(--surface2)}
 .ri .t{min-width:0;flex:1 1 120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 
 /* slots */
@@ -204,7 +225,6 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
 .kc[data-act="detail"],.ri[data-act="detail"]{cursor:pointer}
 .kc[data-act="detail"]:focus-visible,.ri[data-act="detail"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,92vw);box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;padding:18px 20px 32px;background:var(--surface);box-shadow:-8px 0 28px rgba(0,0,0,.28);border-left:.5px solid var(--line);z-index:40}
-:root[data-theme="dark"] .drawer{background:var(--surface2)}
 .drawer h2{margin:0;font-size:15px}
 .dlist{margin:14px 0 0}
 .drow{display:grid;grid-template-columns:128px minmax(0,1fr);gap:4px 12px;padding:8px 0;border-top:.5px solid var(--line)}
