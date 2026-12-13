@@ -51,7 +51,7 @@ const pendingHay = (/** @type {any} */ status, /** @type {Partial<import('./docs
   return [displayIdOf(it), titleOf(it), item, pe.project, pe.project + ' ' + item, keyOf(pe.project, item), pe.id, pe.why];
 };
 
-/** An entry's areas, from its item in orq status ("*" stays its own value). */
+/** An entry's areas, from its item in orq status ("*" is kept as written: see passes and areaFacet). */
 export const areasOf = (/** @type {any} */ status, /** @type {Entry} */ e) => {
   const a = itemOf(status, e.project, e.item).areas;
   return typeof a === 'string'
@@ -83,7 +83,8 @@ export function passes(s, e, skip = '') {
   const { f } = s;
   if (skip !== 'q' && f.q.trim() && !matches(entryHay(s.status, e), words(f.q))) return false;
   if (skip !== 'me' && f.me && !s.me.has(keyOf(e.project, e.item))) return false;
-  if (skip !== 'areas' && f.areas.length && !areasOf(s.status, e).some((a) => f.areas.includes(a))) return false;
+  // An item with area "*" touches every area: it passes whatever areas are chosen (Victor, 2026-12-13).
+  if (skip !== 'areas' && f.areas.length && !areasOf(s.status, e).some((a) => a === '*' || f.areas.includes(a))) return false;
   if (skip !== 'reasons' && f.reasons.length && !f.reasons.includes(reasonOf(e))) return false;
   if (skip !== 'cardOpen' && f.cardOpen && !cardOpenOf(s.status, e)) return false;
   return true;
@@ -115,4 +116,17 @@ export function facet(s, base, key, valuesOf) {
   for (const e of base) if (passes(s, e, key)) for (const v of valuesOf(e)) n.set(v, (n.get(v) || 0) + 1);
   for (const v of s.f[key]) if (!n.has(v)) n.set(v, 0);
   return [...n].map(([v, c]) => ({ v, n: c }));
+}
+
+/**
+ * Área's options with their counts: like facet, but an item with area "*" also counts under
+ * every other area (once, even if it lists that area too), since it passes any of them; "todas
+ * (*)" counts only the "*" items.
+ * @param {Scope} s @param {Entry[]} base
+ * @returns {{ v: string, n: number }[]}
+ */
+export function areaFacet(s, base) {
+  const rows = base.filter((e) => passes(s, e, 'areas')).map((e) => areasOf(s.status, e));
+  const opts = new Set([...rows.flat(), ...s.f.areas]);
+  return [...opts].map((v) => ({ v, n: rows.filter((a) => a.includes(v) || (v !== '*' && a.includes('*'))).length }));
 }

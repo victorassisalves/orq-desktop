@@ -4,7 +4,7 @@
 // search field once (so typing never loses the caret) and patches these chips on each redraw.
 import { html } from '../html.js';
 import { itemOf, off, gapList } from '../ui.js';
-import { passes, facet, baseOf, isActive, areasOf, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
+import { passes, facet, areaFacet, baseOf, isActive, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 /** @typedef {import('../filters.js').Filter} Filter */
@@ -136,7 +136,7 @@ export function chips(c) {
     const meN = base.filter((e) => passes(s, e, 'me') && s.me.has(e.project + '/' + e.item)).length;
     const cards = base.filter((e) => passes(s, e, 'cardOpen') && cardOpenOf(c.status, e));
     const gaps = cards.map((e) => e.project + ' ' + e.item + ': ' + gapList(i, itemOf(c.status, e.project, e.item).card?.gaps)).join('\n');
-    const areas = facet(s, base, 'areas', (e) => areasOf(c.status, e)).sort((a, b) => areaLabel(i, a.v).localeCompare(areaLabel(i, b.v)));
+    const areas = areaFacet(s, base).sort((a, b) => areaLabel(i, a.v).localeCompare(areaLabel(i, b.v)));
     const reasons = facet(s, base, 'reasons', (e) => (e.reason === 'not_in_now' ? [] : [reasonOf(e)])).sort((a, b) =>
       reasonLabel(i, a.v).localeCompare(reasonLabel(i, b.v)),
     );

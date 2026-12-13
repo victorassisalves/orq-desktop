@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { str } from '../src/js/html.js';
-import { emptyFilter, norm, words, passes, pendingPasses, meSet, facet, baseOf, areasOf, reasonOf, isActive } from '../src/js/filters.js';
+import { emptyFilter, norm, words, passes, pendingPasses, meSet, facet, areaFacet, baseOf, areasOf, reasonOf, isActive } from '../src/js/filters.js';
 import { SCREENS, ctx, clone, STATUS, REPORT, EN } from './helpers.js';
 import { chips } from '../src/js/screens/fbar.js';
 const chipsOf = (/** @type {any} */ over) => chips(ctx(over));
@@ -107,11 +107,12 @@ test('"Precisa de mim" is what orq pending lists for you, held ones left out; Fi
   assert.deepEqual(pick({ cardOpen: true }), ['orq 102', 'loja 201']);
 });
 
-test('Área and Motivo: one value is enough within a menu, menus combine by AND; "*" stays its own value; "sem motivo" is a value', () => {
-  assert.deepEqual(pick({ areas: ['ui', 'cli'] }), ['orq 101', 'orq 102', 'loja 201']);
+test('Área and Motivo: one value is enough within a menu, menus combine by AND; a "*" item passes any area; "sem motivo" is a value', () => {
+  assert.deepEqual(pick({ areas: ['ui', 'cli'] }), ['orq 101', 'orq 102', 'orq 103', 'loja 201']);
   assert.deepEqual(pick({ areas: ['ui', 'cli'], reasons: ['area_held'] }), ['orq 102']);
-  assert.deepEqual(pick({ areas: ['queue'] }), ['orq 101'], '"*" is not expanded to every area');
-  assert.deepEqual(pick({ areas: ['*'] }), ['orq 103']);
+  assert.deepEqual(pick({ areas: ['queue'] }), ['orq 101', 'orq 103'], 'orq 103 (area "*") passes any area');
+  assert.deepEqual(pick({ areas: ['*'] }), ['orq 103'], '"todas (*)" shows only the "*" items');
+  assert.deepEqual(pick({ areas: ['queue'], reasons: ['refused'] }), ['orq 101'], 'still AND with the other menus');
   assert.deepEqual(pick({ reasons: ['_none'] }), ['orq 103']);
   assert.deepEqual(pick({ areas: ['ui'], q: 'carrinho', cardOpen: true }), ['loja 201'], 'search and filters by AND');
   assert.equal(reasonOf({ reason: null }), '_none');
@@ -131,15 +132,24 @@ test('a menu counts each option without its own filter, and keeps a chosen value
     ],
   );
   const reasons = facet(s, now, 'reasons', (e) => [reasonOf(e)]);
-  // Área ui leaves orq 102 (area_held) and loja 201 (ok_end); "refused" is chosen, so it stays at 0.
+  // Área ui leaves orq 102 (area_held), orq 103 ("*", no reason) and loja 201 (ok_end); "refused" is chosen, so it stays at 0.
   assert.deepEqual(
     reasons.sort((a, b) => a.v.localeCompare(b.v)),
     [
+      { v: '_none', n: 1 },
       { v: 'area_held', n: 1 },
       { v: 'ok_end', n: 1 },
       { v: 'refused', n: 0 },
     ],
   );
+  // Área's own counts: a "*" item counts under every area, once even if it lists that area; "todas (*)" counts only them.
+  const star = clone(S);
+  star.projects[0].items[2].areas = '*,ui';
+  const sStar = { f: { ...emptyFilter() }, status: star, me: meSet(P) };
+  const byV = Object.fromEntries(areaFacet(sStar, baseOf(star, 'all', 'board')).map((o) => [o.v, o.n]));
+  assert.deepEqual(byV, { queue: 2, cli: 3, ui: 3, '*': 1 });
+  const plain = Object.fromEntries(areaFacet({ f: { ...emptyFilter(), reasons: ['refused'] }, status: S, me: meSet(P) }, now).map((o) => [o.v, o.n]));
+  assert.deepEqual(plain, { queue: 1, cli: 1 }, 'a "*" item that fails another filter is not counted');
   // The roadmap's base is every list; the board's is Now.
   assert.equal(baseOf(S, 'all', 'roadmap').length, 6);
   assert.equal(baseOf(S, 'loja', 'roadmap').length, 2);
@@ -299,7 +309,7 @@ test('the Área menu opens with counts, a checkbox filters, a click outside clos
   /** @type {HTMLElement} */ (b.$('[data-act="f-open"][data-v="areas"]')).click();
   await settle();
   const menu = flat(b.$('.fmenu').outerHTML);
-  assert.ok(menu.includes('todas (*)</span><span class="n">1</span>') && menu.includes('>ui</span><span class="n">2</span>'), menu);
+  assert.ok(menu.includes('todas (*)</span><span class="n">1</span>') && menu.includes('>ui</span><span class="n">3</span>'), menu);
   const ui = /** @type {HTMLInputElement} */ (b.$('input[data-fkey="areas"][value="ui"]'));
   ui.checked = true;
   ui.dispatchEvent(new b.win.Event('change', { bubbles: true }));
