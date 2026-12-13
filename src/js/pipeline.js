@@ -29,8 +29,8 @@ export const STEP_INFO = /** @type {Record<Step, { cls: string, key: string }>} 
 /**
  * The one mapping from a stage (ui.js stageOf) to a step; `null` for none. REVIEW holds both
  * "fix" (a fix round after a review or CI finding) and "pr" (PR, CI and review): orq has no
- * review phase. Victor has not decided whether fix is a step of its own; if it becomes one,
- * return 'FIX' here and add it to PIPELINE_STEPS, and nothing else changes.
+ * review phase. Victor decided (2026-12-13, "deixa o conserto dentro de REVIEW mesmo") that
+ * fix stays inside REVIEW, with no FIX step. The mapping stays in this one function.
  * @param {string} stage @returns {Step | null}
  */
 export function pipelineStep(stage) {
