@@ -1,3 +1,3 @@
-commit 5eecda411b959e6d06f2ed037ec89dd0a7f84645
-subject chore: item 085, a snapshot test pins the bytes of the five v1 JSON documents (`orq-status`, `orq-pending`, `orq-report`, `orq-error`, `orq-answer`) (#131)
+commit 35e11d8bed278b0ab8fd2d71c149f6e1bd84e3bf
+subject feat: item 098, `orq status --json` gives each item its `title` and, while its queue run holds the item lock, the `step` that run is in (#150)
 path crates/orq-cli/tests/fixtures/json-v1

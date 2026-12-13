@@ -121,6 +121,8 @@
           "old_layout": false,
           "run_lock": null,
           "run_lock_error": null,
+          "step": null,
+          "title": "w",
           "worktree": "<root>/p1.orq/item-901"
         },
         {
@@ -152,6 +154,8 @@
           "old_layout": false,
           "run_lock": null,
           "run_lock_error": null,
+          "step": null,
+          "title": "w",
           "worktree": "<root>/p1.orq/item-902"
         },
         {
@@ -177,6 +181,8 @@
           "old_layout": false,
           "run_lock": null,
           "run_lock_error": null,
+          "step": null,
+          "title": "w",
           "worktree": null
         },
         {
@@ -211,6 +217,8 @@
             "since": "2026-01-05T10:10:00.000Z"
           },
           "run_lock_error": null,
+          "step": null,
+          "title": "w",
           "worktree": null
         },
         {
@@ -242,6 +250,8 @@
           "old_layout": false,
           "run_lock": null,
           "run_lock_error": null,
+          "step": null,
+          "title": "w",
           "worktree": "<root>/p1.orq/item-905"
         }
       ],
