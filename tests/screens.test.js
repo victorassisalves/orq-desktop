@@ -54,12 +54,16 @@ test('board: one card per Now entry, in its state column, with counts and the pe
   const loja = R(board, { status: STATUS_LOJA });
   assert.ok(loja.includes('data-attention="person"'));
   assert.ok(loja.includes(PT.t('board.waiting_you', { n: 2 })));
-  // The card: the state badge and the reason line (the panel has the rest).
-  assert.match(loja, /class="badge crit">Espera você<\/span><\/div>\s*<div class="small muted mt4" data-reason>sessão recusou</);
-  assert.match(
-    R(board, { status: STATUS_LOJA, i: EN }),
-    /class="badge crit">Waits for you<\/span><\/div>\s*<div class="small muted mt4" data-reason>session refused</,
-  );
+  // The card: the state badge, then its reason once (the panel has the rest). A card that waits
+  // for you says it in the track's "parou no…" line when it has a phase, else in the reason line.
+  const reasons = (/** @type {string} */ h, /** @type {string} */ r) =>
+    [...h.matchAll(/data-reason>\s*([^<]*?)\s*</g)].map((m) => m[1]).filter((t) => t.endsWith(r));
+  assert.match(loja, /class="badge crit">Espera você<\/span><\/div>/);
+  const pt = reasons(loja, 'sessão recusou');
+  assert.ok(pt.length >= 1 && pt.every((t) => t === 'sessão recusou' || /^parou no [A-Z]+: sessão recusou$/.test(t)), JSON.stringify(pt));
+  const en = reasons(R(board, { status: STATUS_LOJA, i: EN }), 'session refused');
+  assert.ok(en.length >= 1 && en.every((t) => t === 'session refused' || /^stopped at [A-Z]+: session refused$/.test(t)), JSON.stringify(en));
+  for (const card of loja.split('<div\n    class="kc ').slice(1)) assert.ok((card.match(/sessão recusou/g) || []).length <= 1, 'the reason once per card');
   assert.ok(!R(board).includes('data-attention="person"'));
 });
 
@@ -71,7 +75,8 @@ test('board: the empty queue and an unknown state', () => {
   s.entries[0].state = 'paused_new';
   s.entries[1].reason = 'reason_new';
   const h = R(board, { status: s });
-  assert.ok(h.includes('data-col="other"') && h.includes('paused_new') && h.includes('data-reason>reason_new<'));
+  assert.ok(h.includes('data-col="other"') && h.includes('paused_new'));
+  assert.match(h, /data-reason>\s*(parou no [A-Z]+: )?reason_new\s*</, 'an unknown reason shows as its code');
 });
 
 test('text from orq is escaped', () => {

@@ -146,6 +146,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .board.cols-5{grid-template-columns:repeat(5,minmax(180px,1fr))}
 .board.cols-6{grid-template-columns:repeat(6,minmax(180px,1fr))}
 .board.cols-7{grid-template-columns:repeat(7,minmax(180px,1fr))}
+.board.cols-8{grid-template-columns:repeat(8,minmax(180px,1fr))}
+/* By phase: "Na fila" is narrow, the steps and Concluído share the rest (one rule per step count, no inline style: the CSP). */
+.board.byphase.cols-7{grid-template-columns:minmax(132px,.62fr) repeat(6,minmax(170px,1fr))}
+.board.byphase.cols-8{grid-template-columns:minmax(132px,.62fr) repeat(7,minmax(170px,1fr))}
 .col{min-width:0;background:rgba(120,120,128,.08);border-radius:var(--r);min-height:220px;display:flex;flex-direction:column}
 .col>header{padding:10px 12px 4px;font-weight:600;font-size:12px;display:flex;justify-content:space-between;gap:6px}
 .col>header .n{color:var(--text3);font-weight:500}
@@ -294,3 +298,21 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
 .fopt input[type=checkbox]::after{display:none}
 .flater{display:inline-flex;gap:6px;align-items:center;padding-left:8px;border-left:.5px solid var(--line)}
 .fempty{border-left:3px solid var(--accent);margin-bottom:16px}
+
+/* The phase track (pipeline.js): SPEC · RED · GREEN · REVIEW · MERGE, each labelled, never colour alone.
+   A step's colour comes from its class (--c, --cs from the --phase-X tokens); FIX is ready for when it is a step. */
+.st-spec{--c:var(--phase-spec);--cs:var(--phase-spec-soft)} .st-red{--c:var(--phase-red);--cs:var(--phase-red-soft)}
+.st-green{--c:var(--phase-green);--cs:var(--phase-green-soft)} .st-review{--c:var(--phase-pr);--cs:var(--phase-pr-soft)}
+.st-fix{--c:var(--phase-fix);--cs:var(--phase-fix-soft)} .st-merge{--c:var(--phase-merge-wait);--cs:var(--phase-merge-wait-soft)}
+.pipe{display:flex;flex-wrap:wrap;gap:2px;margin-top:6px}
+.ps{flex:1 0 auto;text-align:center;font-size:9.5px;font-weight:600;letter-spacing:0;line-height:1;padding:3px;border-radius:4px;border:1px solid transparent;white-space:nowrap}
+.ps-done{color:var(--c);background:var(--cs)}
+.ps-run,.ps-idle{color:var(--c);background:var(--cs);border-color:var(--c);font-weight:700}
+.ps-stop{color:var(--crit);background:var(--crit-bg);border-color:var(--crit);font-weight:700}
+.ps-todo,.ps-skip{color:var(--text3);border:1px dashed var(--line);font-weight:500}
+@media (prefers-reduced-motion:no-preference){.ps-run{animation:pspulse 1.8s ease-in-out infinite}}
+@keyframes pspulse{0%,100%{box-shadow:0 0 0 0 var(--cs)}50%{box-shadow:0 0 0 3px var(--cs)}}
+.pipe-why{margin-top:4px;color:var(--crit);font-weight:600}
+.board.byphase .kc.bad{box-shadow:inset 3px 0 0 var(--crit),var(--shadow)}
+.colstep{color:var(--c);display:inline-flex;align-items:center;gap:6px}
+.colstep::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--c)}

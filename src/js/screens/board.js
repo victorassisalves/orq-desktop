@@ -1,11 +1,13 @@
 // @ts-check
-// Board: one column per orq status state. Order is the queue file's; nobody drags cards here.
+// Board: one column per orq status state, or, by phase (pipeline.js), Na fila, one per step and
+// Concluído. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
 import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta, titleOf, displayIdOf, idTitle } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
 import { scopeOf, activeIn, countOf, emptyState } from './fbar.js';
+import { PIPELINE_STEPS, STEP_INFO, PHASE_COLUMNS, pipeOf, pipeTrack, phaseColumnOf, boardByOf } from '../pipeline.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -27,14 +29,17 @@ function liveHint(c, e) {
 }
 
 /**
- * A short card: the id, the phase or state badge, and the reason it waits; the rest opens in
- * the side panel (detail.js) on a click or Enter.
+ * A short card: the id, the phase or state badge, the phase track, and the reason it waits; the
+ * rest opens in the side panel (detail.js) on a click or Enter. A card that waits for you says
+ * its reason once, in the track's "parou no…" line.
  * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e
  */
 function card(c, e) {
   const { i } = c;
   const it = itemOf(c.status, e.project, e.item);
   const k = detailKey(e);
+  const pipe = pipeOf(i, e, it.last_row, it.step);
+  const reasonLine = pipe && pipe.mode === 'stop' ? '' : e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : '';
   return html`<div
     class="kc ${stateCls(e)}"
     data-entry="${k}"
@@ -55,7 +60,7 @@ function card(c, e) {
             ${titleOf(it) ? html`<div class="ttl" title="${titleOf(it)}" data-title>${titleOf(it)}</div>` : ''}`
     }
     <div class="m">${cardBadge(i, e, it.last_row, it.step)}${liveHint(c, e)}</div>
-    ${phaseMeta(i, e, it.last_row, it.step)} ${e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : ''}
+    ${phaseMeta(i, e, it.last_row, it.step)} ${pipeTrack(i, pipe)} ${reasonLine}
   </div>`;
 }
 
@@ -103,9 +108,26 @@ export function render(c) {
       </div>`;
   }
   const L = obj(doc.limits);
+  const byPhase = boardByOf(c.boardBy) === 'phase';
   // `out` (Next and Later) is not on the board; a Now entry orq would put there shows in `other`.
-  const colOf = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) => (columnOf(e) === 'out' ? 'other' : columnOf(e));
-  const cols = [...COLUMNS.map((x) => x.id).filter((id) => id !== 'out'), 'other'].filter((id) => id !== 'other' || entries.some((e) => colOf(e) === 'other'));
+  const colOf = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) => {
+    if (byPhase) {
+      const it = itemOf(c.status, e.project, e.item);
+      return phaseColumnOf(i, e, it.last_row, it.step);
+    }
+    return columnOf(e) === 'out' ? 'other' : columnOf(e);
+  };
+  const cols = byPhase
+    ? PHASE_COLUMNS
+    : [...COLUMNS.map((x) => x.id).filter((id) => id !== 'out'), 'other'].filter((id) => id !== 'other' || entries.some((e) => colOf(e) === 'other'));
+  const steps = /** @type {readonly string[]} */ (PIPELINE_STEPS);
+  const colHead = (/** @type {string} */ id) => {
+    if (!byPhase) return i.t('col.' + id);
+    if (id === 'queue') return i.t('col.queue');
+    if (id === 'done') return i.t('col.done');
+    const info = STEP_INFO[/** @type {import('../pipeline.js').Step} */ (id)];
+    return steps.includes(id) && info ? html`<span class="colstep ${info.cls}">${i.t(info.key)}</span>` : id;
+  };
   // The filters narrow the cards; the "waits for you" banner always counts them all.
   const fs = scopeOf(c);
   const fa = activeIn(c);
@@ -144,13 +166,19 @@ export function render(c) {
       fa && !shown.length
         ? emptyState(c)
         : html`<div class="boardwrap" data-key="board-columns">
-            <div class="board cols-${cols.length}">
+            <div class="board cols-${cols.length}${byPhase ? ' byphase' : ''}" data-board-by="${byPhase ? 'phase' : 'state'}">
               ${cols.map((id) => {
                 const l = inCol(id);
                 return html`<section class="col" data-col="${id}">
-                  <header><span>${i.t('col.' + id)}</span><span class="n">${countOf(c, l.length, inCol(id, entries).length)}</span></header>
+                  <header><span>${colHead(id)}</span><span class="n">${countOf(c, l.length, inCol(id, entries).length)}</span></header>
                   <div class="cards">
-                    ${!l.length ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>` : id === 'running' ? stages(c, l) : l.map((e) => card(c, e))}
+                    ${
+                      !l.length
+                        ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>`
+                        : id === 'running' && !byPhase
+                          ? stages(c, l)
+                          : l.map((e) => card(c, e))
+                    }
                   </div>
                 </section>`;
               })}

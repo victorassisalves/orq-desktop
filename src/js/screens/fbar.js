@@ -5,6 +5,7 @@
 import { html } from '../html.js';
 import { itemOf, off, gapList } from '../ui.js';
 import { passes, facet, areaFacet, baseOf, isActive, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
+import { boardByOf } from '../pipeline.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 /** @typedef {import('../filters.js').Filter} Filter */
@@ -161,5 +162,25 @@ export function chips(c) {
         >${off(i, 'filter.readiness', 'filter.readiness_tip', 'tag.no_field')}${off(i, 'filter.feature', 'filter.feature_tip', 'tag.no_field')}</span
       >`;
   }
-  return html`${out}${activeIn(c) ? html`<button class="btn link sm" data-act="f-clear" data-key="f-clear">${i.t('filter.clear')}</button>` : ''}`;
+  return html`${view === 'board' ? columns(c) : ''}${out}${
+    activeIn(c) ? html`<button class="btn link sm" data-act="f-clear" data-key="f-clear">${i.t('filter.clear')}</button>` : ''
+  }`;
+}
+
+/**
+ * The Board's "Colunas: Por estado | Por fase", first in the bar. A preference, not a filter:
+ * kept like the language, never counted as an active filter, never cleared with them.
+ * @param {Ctx} c
+ */
+function columns(c) {
+  const { i } = c;
+  const by = boardByOf(c.boardBy);
+  const opt = (/** @type {'state' | 'phase'} */ v, /** @type {string} */ name) =>
+    html`<button class="${by === v ? 'on' : ''}" data-act="board-by" data-v="${v}" data-key="${'board-by-' + v}" aria-pressed="${by === v ? 'true' : 'false'}">
+      ${name}
+    </button>`;
+  return html`<span class="row gap6 fcols"
+    ><span class="small muted" id="fcols-l">${i.t('board.cols')}</span
+    ><span class="seg" role="group" aria-labelledby="fcols-l">${opt('state', i.t('board.cols_state'))}${opt('phase', i.t('board.cols_phase'))}</span></span
+  >`;
 }

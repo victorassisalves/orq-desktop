@@ -29,7 +29,7 @@ import { arr, obj } from './contract.js';
  *   detail?: string | null,
  *   watch?: import('./watch.js').WatchState | null,
  *   liveHints?: Set<string>,
- *   view?: string, filter?: import('./filters.js').Filter, fOpen?: string | null,
+ *   view?: string, filter?: import('./filters.js').Filter, fOpen?: string | null, boardBy?: string,
  *   info: any,
  * }} Ctx
  */

@@ -10,6 +10,7 @@ import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
 import { FILTER_VIEWS, emptyFilter } from './filters.js';
+import { boardByOf } from './pipeline.js';
 import { chips as filterChips } from './screens/fbar.js';
 import { createWatch, pollWatch, markSeen, hasRunning, WATCH_POLL_MS } from './watch.js';
 import { liveSay } from './screens/live.js';
@@ -157,6 +158,8 @@ export function createApp(env) {
     f: emptyFilter(),
     /** The filter menu open now ('areas' or 'reasons'), if any. */
     /** @type {string | null} */ fOpen: null,
+    /** The Board's columns, kept like the language: 'state' or 'phase'. */
+    boardBy: boardByOf(env.storage.get('board_by')),
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -456,6 +459,7 @@ export function createApp(env) {
       view: UI.view,
       filter: UI.f,
       fOpen: UI.fOpen,
+      boardBy: UI.boardBy,
     };
   }
 
@@ -927,6 +931,10 @@ export function createApp(env) {
     if (b.dataset.act === 'f-me') {
       UI.f.me = !UI.f.me;
       filtered();
+    } else if (b.dataset.act === 'board-by') {
+      UI.boardBy = boardByOf(v);
+      env.storage.set('board_by', UI.boardBy);
+      render();
     } else if (b.dataset.act === 'f-card') {
       UI.f.cardOpen = !UI.f.cardOpen;
       filtered();
