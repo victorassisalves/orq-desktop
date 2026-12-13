@@ -106,6 +106,7 @@
             ],
             "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
           },
+          "display_id": "P1-901",
           "held_areas": null,
           "id": "901",
           "item_file_error": null,
@@ -139,6 +140,7 @@
             ],
             "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
           },
+          "display_id": "P1-902",
           "held_areas": null,
           "id": "902",
           "item_file_error": null,
@@ -172,6 +174,7 @@
             ],
             "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
           },
+          "display_id": "P1-903",
           "held_areas": null,
           "id": "903",
           "item_file_error": null,
@@ -197,6 +200,7 @@
             ],
             "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
           },
+          "display_id": "P1-904",
           "held_areas": "docs",
           "id": "904",
           "item_file_error": null,
@@ -235,6 +239,7 @@
             ],
             "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
           },
+          "display_id": "P1-905",
           "held_areas": null,
           "id": "905",
           "item_file_error": null,
@@ -255,6 +260,7 @@
           "worktree": "<root>/p1.orq/item-905"
         }
       ],
+      "key": "P1",
       "name": "p1",
       "path": "<root>/p1",
       "problem": null,
