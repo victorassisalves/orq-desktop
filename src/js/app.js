@@ -5,11 +5,11 @@
 // changes nothing touches no DOM; one that changes a part replaces only that part. main.js
 // builds the app over the real window; tests build it over their own.
 import { html, raw, str } from './html.js';
-import { arr, obj, offeredAnswers, CODES } from './contract.js';
+import { arr, obj, offeredAnswers, CODES, docProblem } from './contract.js';
 import { patch, forget } from './patch.js';
 import { LOCALES, makeI18n, pickLocale } from './i18n.js';
 import { createScheduler } from './scheduler.js';
-import { createWatch, pollWatch, markSeen, WATCH_POLL_MS } from './watch.js';
+import { createWatch, pollWatch, markSeen, hasRunning, WATCH_POLL_MS } from './watch.js';
 import { liveSay } from './screens/live.js';
 import { itemOf, displayIdOf } from './ui.js';
 import { outcomeCard, screenError } from './screens/errors.js';
@@ -138,6 +138,10 @@ export function createApp(env) {
     /** @type {string | null} */ detail: null,
     /** "Ao vivo" of the open panel's item (orq watch, orq item 117), or none. */
     /** @type {import('./watch.js').WatchState | null} */ watch: null,
+    /** Running cards whose orq watch lists a running session (their "ao vivo"), by panel key. */
+    /** @type {Set<string>} */ liveHints: new Set(),
+    /** The installed orq has no `watch`: no card gets "ao vivo", and the hints are not read. */
+    noWatch: false,
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -433,6 +437,7 @@ export function createApp(env) {
       answer,
       detail: UI.detail,
       watch: UI.watch,
+      liveHints: UI.liveHints,
     };
   }
 
@@ -655,6 +660,8 @@ export function createApp(env) {
     UI.answerSeq++; // an answer still running belongs to the old queue: its result is dropped
     UI.detail = null;
     stopWatch(); // its cursor and events belong to the old queue
+    UI.liveHints.clear();
+    UI.noWatch = false;
     const qf = /** @type {HTMLInputElement | null} */ (document.getElementById('qf'));
     if (qf) delete qf.dataset.draft;
     return sched.setQueue(q).then(() => sched.wantReports(wantsReports()));
@@ -732,6 +739,11 @@ export function createApp(env) {
         if (UI.watch) watchTick();
         return;
       }
+      if (w.phase === 'unsupported') UI.noWatch = true;
+      if (w.phase === 'ok') {
+        UI.noWatch = false; // an orq with watch was installed meanwhile
+        setHint(w.key, hasRunning(w.doc));
+      }
       markSeen(w);
       render();
       say(liveSay(i, w, displayIdOf(itemOf(sched.state.status, w.project, w.item)) || w.project + ' ' + w.item));
@@ -742,6 +754,60 @@ export function createApp(env) {
       const t = /** @type {any} */ (watchTimer);
       if (t && typeof t.unref === 'function') t.unref();
     }
+  }
+  /** A card's "ao vivo" on or off. */
+  function setHint(/** @type {string} */ key, /** @type {boolean} */ on) {
+    if (on) UI.liveHints.add(key);
+    else UI.liveHints.delete(key);
+  }
+  /** The hint reads in flight: one round at a time, never awaited by the status cycle. */
+  let hinting = false;
+  /**
+   * Each running card of the last status: one small orq watch page (`--limit=1`, whatever the
+   * page, `sessions[]` lists every session) says whether a session runs, for its "ao vivo". On
+   * an orq without `watch`, none gets it and this stops. Cards no longer running lose it. The
+   * open panel's item is skipped (its own reads set its hint), and so is every card while the
+   * panel reads, since both use the backend's one watch slot.
+   */
+  function refreshHints() {
+    if (hinting) return;
+    hinting = true;
+    readHints().finally(() => (hinting = false));
+  }
+  async function readHints() {
+    const queue = sched.state.queue;
+    if (!env.invoke || !queue || UI.noWatch || !sched.state.status) return;
+    const inv = env.invoke;
+    const running = arr(sched.state.status.entries)
+      .map(obj)
+      .filter((e) => e.state === 'running')
+      .map((e) => ({ project: String(e.project), item: String(e.item) }));
+    const keep = new Set(running.map((r) => r.project + '/' + r.item));
+    let changed = false;
+    for (const k of [...UI.liveHints]) if (!keep.has(k)) changed = UI.liveHints.delete(k) || changed;
+    for (const r of running) {
+      const key = r.project + '/' + r.item;
+      if (watchReading || (UI.watch && UI.watch.key === key)) continue;
+      let out;
+      try {
+        out = await inv('orq_watch', { queue, project: r.project, item: r.item, after: '0', limit: 1 });
+      } catch {
+        continue;
+      }
+      if (sched.state.queue !== queue) return; // another queue opened meanwhile
+      if (!out) continue;
+      if (out.kind === 'usage' && !out.refusal) {
+        UI.noWatch = true;
+        changed = UI.liveHints.size > 0 || changed;
+        UI.liveHints.clear();
+        break;
+      }
+      if (out.kind !== 'ok' || docProblem('watch', out.doc)) continue;
+      const was = UI.liveHints.has(key);
+      setHint(key, hasRunning(out.doc));
+      changed = changed || was !== UI.liveHints.has(key);
+    }
+    if (changed) render();
   }
   /** The polite live region: written only when what it says changes (never each event). */
   let said = '';
@@ -784,10 +850,12 @@ export function createApp(env) {
     else if (b.dataset.act === 'detail') openDetail(v);
     else if (b.dataset.act === 'detail-live') openDetail(v, true);
     else if (b.dataset.act === 'detail-close') closeDetail();
+    else if (b.dataset.act === 'watch-read' && UI.watch) watchTick();
     else if (b.dataset.act === 'watch-sess' && UI.watch) {
       UI.watch.sess = v;
       UI.watch.follow = true;
       UI.watch.seenSeq = null;
+      UI.watch.trimStart = null;
       markSeen(UI.watch);
       render();
     } else if (b.dataset.act === 'watch-end' && UI.watch) {
@@ -897,6 +965,7 @@ export function createApp(env) {
     await refreshInfo();
     if (UI.noticeConfig === 'failed') sendNoticeConfig();
     await sched.refresh();
+    refreshHints();
     await sched.wantReports(wantsReports());
     if (old && UI.fatal && UI.fatalCycle < n) {
       UI.fatal = null;
@@ -910,8 +979,10 @@ export function createApp(env) {
     sendNoticeConfig();
     await refreshInfo();
     const queue = env.storage.get('queue') || (UI.info && UI.info.queue) || (env.invoke ? '' : '~/queues/queue.toml');
-    if (queue) await sched.setQueue(queue);
-    else render();
+    if (queue) {
+      await sched.setQueue(queue);
+      refreshHints();
+    } else render();
   }
 
   return {

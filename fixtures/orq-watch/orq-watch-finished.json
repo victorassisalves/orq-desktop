@@ -8,6 +8,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 1,
+      "session": 1,
       "summary": "red session started: claude claude-opus-5-5",
       "truncated": false
     },
@@ -18,6 +19,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 2,
+      "session": 1,
       "summary": "I will read the RED brief and item 901.",
       "text": "I will read the RED brief and item 901.",
       "truncated": false
@@ -29,6 +31,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 3,
+      "session": 1,
       "summary": "Bash: cargo test -p orq-core --test gate_echo",
       "truncated": false
     },
@@ -39,6 +42,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 4,
+      "session": 1,
       "summary": "Bash: cargo test -p orq-core --test gate_echo: ok",
       "truncated": false
     },
@@ -49,6 +53,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 5,
+      "session": 1,
       "summary": "result: success",
       "text": "The RED is committed.",
       "truncated": false
@@ -61,6 +66,7 @@
       "result": "ok",
       "role": "red",
       "seq": 6,
+      "session": 1,
       "summary": "red session ended: ok",
       "truncated": false
     }
@@ -69,5 +75,14 @@
   "more": false,
   "next": "6",
   "schema": "orq-watch",
+  "sessions": [
+    {
+      "agent": "claude",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "session": 1,
+      "state": "ended"
+    }
+  ],
   "version": 1
 }

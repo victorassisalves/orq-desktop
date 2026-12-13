@@ -231,7 +231,7 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
 .seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .wsess{flex-wrap:wrap}
 .sdot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-left:4px;background:var(--text3);vertical-align:middle}
-.sdot.running{background:var(--fill-good)} .sdot.lost{background:transparent;box-shadow:inset 0 0 0 1.5px var(--text3)} .sdot.dead{background:var(--fill-crit)} .sdot.confirming{background:var(--fill-warn)}
+.sdot.running{background:var(--fill-good)} .sdot.confirming{background:var(--fill-warn)} .sdot.gone{background:transparent;box-shadow:inset 0 0 0 1.5px var(--text3)}
 .wsh{margin-top:8px}
 .wlogwrap{position:relative;margin-top:8px}
 .wlog{list-style:none;margin:0;padding:0 2px;max-height:340px;overflow:auto;border-radius:var(--r-sm);background:var(--surface);box-shadow:inset 0 0 0 .5px var(--line);overscroll-behavior:contain}
@@ -245,13 +245,13 @@ ul{padding-left:18px;margin:6px 0} li{margin:3px 0}
 .k-message .wsum{color:var(--text)} .k-tool .wsum{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
 .k-result .wkind{color:var(--good)} .k-other .wkind{color:var(--text3)}
 .wstart{background:var(--accent-soft)} .wend{background:rgba(120,120,128,.08)}
-.wgap,.wdead{padding:6px 8px;font-size:12px;border-bottom:.5px solid var(--line)}
-.wgap{color:var(--warn);background:var(--warn-bg)} .wdead{color:var(--crit);background:var(--crit-bg)}
+.wgap,.wnote{padding:6px 8px;font-size:12px;border-bottom:.5px solid var(--line)}
+.wgap{color:var(--warn);background:var(--warn-bg)} .wnote{color:var(--text2);background:rgba(120,120,128,.08)}
 .wtext{white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11.5px;margin:4px 0 0}
 .wev details summary{cursor:pointer;color:var(--accent)}
 .wendbtn{position:absolute;right:12px;bottom:10px;box-shadow:var(--shadow-lg);background:var(--accent);color:var(--on-accent)}
 .wendbtn[hidden]{display:none}
-.wdeadmsg{margin:8px 0 0}
+.wnoresult{margin:8px 0 0;padding:8px 10px;border-radius:var(--r-sm);background:rgba(120,120,128,.1)}
 .livehint{display:inline-flex;align-items:center;gap:4px;margin-left:6px;font-size:10.5px;font-weight:600;color:var(--good);border:.5px solid var(--good);border-radius:6px;padding:0 6px;cursor:pointer;line-height:1.6}
 .livehint i{width:6px;height:6px;border-radius:50%;background:var(--fill-good);display:inline-block}
 @media (max-width:520px){.wev{grid-template-columns:38px minmax(0,1fr)}.wev time{display:none}}

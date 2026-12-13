@@ -11,13 +11,13 @@ const stateCls = (/** @type {Partial<import('../docs.js').StatusEntry>} */ e) =>
   e.state === 'waits_for_person' ? 'bad' : e.state === 'done' ? 'ok' : e.state === 'running' ? 'run' : 'wait';
 
 /**
- * A running card's "ao vivo": opens its panel on the "Ao vivo" section (orq watch, orq item
- * 117). Hidden from screen readers: the card itself opens the same panel, where the section
+ * A running card's "ao vivo", only when its orq watch lists a running session (app.js reads it):
+ * opens its panel on the "Ao vivo" section (orq watch, orq item 117). Hidden from screen readers: the card itself opens the same panel, where the section
  * sits right under the title while the item runs.
  * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e
  */
 function liveHint(c, e) {
-  if (e.state !== 'running') return '';
+  if (e.state !== 'running' || !(c.liveHints && c.liveHints.has(detailKey(e)))) return '';
   const { i } = c;
   return html`<span class="livehint" aria-hidden="true" data-act="detail-live" data-v="${detailKey(e)}" title="${i.t('live.hint_tip')}"
     ><i></i>${i.t('live.hint')}</span

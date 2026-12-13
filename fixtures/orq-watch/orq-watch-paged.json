@@ -8,6 +8,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 1,
+      "session": 1,
       "summary": "red session started: claude claude-opus-5-5",
       "truncated": false
     },
@@ -18,6 +19,7 @@
       "model": "claude-opus-5-5",
       "role": "red",
       "seq": 2,
+      "session": 1,
       "summary": "I will read the RED brief and item 901.",
       "text": "I will read the RED brief and item 901.",
       "truncated": false
@@ -29,6 +31,7 @@
       "model": null,
       "role": "draft",
       "seq": 3,
+      "session": 2,
       "summary": "draft session started: claude",
       "truncated": false
     }
@@ -37,5 +40,21 @@
   "more": true,
   "next": "3",
   "schema": "orq-watch",
+  "sessions": [
+    {
+      "agent": "claude",
+      "model": "claude-opus-5-5",
+      "role": "red",
+      "session": 1,
+      "state": "unknown"
+    },
+    {
+      "agent": "claude",
+      "model": null,
+      "role": "draft",
+      "session": 2,
+      "state": "unknown"
+    }
+  ],
   "version": 1
 }

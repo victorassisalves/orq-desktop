@@ -1,24 +1,21 @@
 // @ts-check
 // "Ao vivo": an item's live agent events, read with `orq watch <queue> <project> <id> --json
-// --after=<next> --limit=<n>` (orq item 117, the orq-watch v1 document). This module holds the
-// panel's state and rules, with no DOM: paging, the history restart, the gaps, grouping the
-// events into sessions, and when a session counts as stopped. The screen is screens/live.js;
-// app.js polls while a card's panel is open.
-//
-// The contract leaves some points open; the prototype's README ("2026-12-13, 'Ao vivo'")
-// settled them, and so does this:
-// - item 117's amended contract adds `session` (the events file's <n>) to each event: events
-//   that carry it group by it. Without it (the first draft of the contract), they group by role
-//   and that role's latest session_start;
-// - a later start closes an open session: one of the same role; a RED, GREEN or fix start the
-//   other main ones (a run runs one at a time); a GREEN or fix start the draft (a RED start
-//   does not: the RED and the draft start together). With `session`, a closed session that
-//   writes again was alive after all, and opens again;
-// - several dropped_before rows stay apart (MERGE_GAPS), until the contract says otherwise;
-// - a gap (dropped_before) may hide a session's end: such a session becomes "end dropped",
-//   never "stopped";
-// - live false with an open session reads "confirming" first; only a second read in a row
-//   says it stopped. Reading goes on while the panel is open, after live turns false too.
+// --after=<next> --limit=<n>` (orq item 117, the orq-watch v1 document as amended at orq
+// 79953f1). This module holds the panel's state and rules, with no DOM; the screen is
+// screens/live.js, and app.js reads while a card's panel is open. The rules are the doc's "For
+// the desktop app" and its choice 21, as the prototype validated them (its README, "2026-12-13,
+// 'Ao vivo'"):
+// - each event carries `session` (the events file's <n>): the list, the tabs and the header
+//   group by it;
+// - a session's state comes from `sessions[]` only (`ended`, `running`, `unknown`; another value
+//   reads as `unknown`), never from the events held: a gap or a page can hide an end;
+// - a session that leaves `sessions[]` left by retention: it keeps its last state, `running`
+//   becoming `unknown`, and is never shown as stopped;
+// - `unknown` with live false reads "confirming" on the session's first such read, and "ended
+//   without a result" on its second in a row (counted per session);
+// - each page's `dropped_before` is its own marker, kept where it came, never merged;
+// - a restart (a page's `next` below the cursor passed, or a first seq not above it) drops all
+//   that is held for the item, markers and session states included, before the page applies.
 import { arr, obj, docProblem } from './contract.js';
 
 /** Events one page asks for (orq's default is 100; a smaller page keeps each call short). */
@@ -27,37 +24,33 @@ export const WATCH_LIMIT = 25;
 export const WATCH_POLL_MS = 1500;
 /** Most pages one read follows while `more` is true. */
 export const WATCH_MAX_PAGES = 40;
-/** Most events "Todas" draws; older ones are counted above the list. */
+/** Most rows "Todas" draws; older ones are counted above the list. */
 export const WATCH_SHOW = 400;
-/** Sessions that get a tab of their own (orq keeps the last 3). */
-export const WATCH_TABS = 3;
-/** Reads in a row with live false and an open session before it counts as stopped. */
-export const DEAD_READS = 2;
-
-const MAIN = ['red', 'green', 'fix'];
-/** Whether gap rows that follow one another are drawn as one (item 117 has not decided yet). */
-export const MERGE_GAPS = false;
+/** Sessions that get a tab of their own. */
+export const WATCH_TABS = 5;
+/** Reads in a row with live false where a session is `unknown`, before it reads "ended without a result". */
+export const SETTLE_READS = 2;
+/** The states orq writes; any other reads as `unknown`. */
+const STATES = ['ended', 'running', 'unknown'];
 
 /**
  * An event as orq-watch v1 carries it (keys the app does not read are kept, not used).
- * `session`: the events file's <n> (item 117's amended contract), when present.
- * @typedef {{ seq: number, session?: number | string | null, at?: string | null, role?: string | null, agent?: string | null, model?: string | null,
+ * @typedef {{ seq: number, session: number, at?: string | null, role?: string | null, agent?: string | null, model?: string | null,
  *   kind: string, summary?: string | null, truncated?: boolean | null, text?: string | null, result?: string | null }} WatchEvent
- * A row of what the panel holds: an event, or a gap (`gap`: the first kept seq; `after`: the cursor it came after).
+ * A row of what the panel holds: an event, or a gap (`gap`: the page's first kept seq; `after`: the cursor it came after).
  * @typedef {WatchEvent | { gap: number, after: number }} Held
- * @typedef {{
- *   id: string, role: string, agent: string, model: string | null,
- *   start: WatchEvent | null, end: WatchEvent | null, events: WatchEvent[],
- *   superseded: boolean, by: string, lost: boolean, afterGap: boolean,
- * }} Session
+ * A session as the panel knows it: `sessions[]`'s entry, `gone` once it left the list, the
+ * `result` of its held session_end, and its reads in a row with live false while `unknown`.
+ * @typedef {{ session: number, role: string, agent: string, model: string | null, state: 'ended' | 'running' | 'unknown',
+ *   gone: boolean, result: string | null, unkFalse: number }} Known
  * The panel's state for one item. `phase`: `loading` before the first answer, `ok`, `unsupported`
  * (the installed orq has no `watch`), `error` (no good read yet). `err` is the last failed read.
  * @typedef {{
  *   key: string, project: string, item: string,
- *   cursor: string, held: Held[], live: boolean, doc: any,
+ *   cursor: string, held: Held[], known: Map<number, Known>, live: boolean, doc: any,
  *   phase: 'loading' | 'ok' | 'unsupported' | 'error', err: any,
- *   polls: number, pages: number, restarts: number, deadReads: number,
- *   sess: string, follow: boolean, unseen: number, seenSeq: number | null,
+ *   polls: number, pages: number, restarts: number,
+ *   sess: string, follow: boolean, unseen: number, seenSeq: number | null, trimStart: number | null,
  * }} WatchState
  */
 
@@ -69,6 +62,7 @@ export function createWatch(project, item) {
     item,
     cursor: '0',
     held: [],
+    known: new Map(),
     live: false,
     doc: null,
     phase: 'loading',
@@ -76,27 +70,66 @@ export function createWatch(project, item) {
     polls: 0,
     pages: 0,
     restarts: 0,
-    deadReads: 0,
     sess: 'all',
     follow: true,
     unseen: 0,
     seenSeq: null,
+    trimStart: null,
   };
 }
 
-/** The cursor as a number, to see a restart: orq's `next` is opaque (item 117 L8), today a decimal seq. */
-const cursorSeq = (/** @type {string} */ c) => (/^\d+$/.test(c) ? Number(c) : 0);
+/**
+ * The cursor as a number, to see a restart: orq's `next` is opaque (item 117 L8), today a decimal
+ * seq. A cursor of another form is never compared (null).
+ */
+const cursorSeq = (/** @type {unknown} */ c) => (typeof c === 'string' && /^\d+$/.test(c) ? Number(c) : null);
 /** @param {Held} h @returns {h is { gap: number, after: number }} */
 export const isGap = (h) => 'gap' in h;
+
+/** Takes a page's `sessions[]`: the state of each listed session; one no longer listed keeps its last, `running` turning `unknown`. */
+function know(/** @type {WatchState} */ w, /** @type {any[]} */ listed) {
+  const seen = new Set();
+  for (const s of listed.map(obj)) {
+    const n = Number(s.session);
+    const end = /** @type {WatchEvent | undefined} */ (w.held.find((h) => !isGap(h) && h.session === n && h.kind === 'session_end'));
+    const prev = w.known.get(n);
+    w.known.set(n, {
+      session: n,
+      role: String(s.role ?? ''),
+      agent: String(s.agent ?? ''),
+      model: typeof s.model === 'string' ? s.model : null,
+      state: STATES.includes(String(s.state)) ? /** @type {Known['state']} */ (s.state) : 'unknown',
+      gone: false,
+      result: end && typeof end.result === 'string' ? end.result : null,
+      unkFalse: prev ? prev.unkFalse : 0,
+    });
+    seen.add(n);
+  }
+  for (const [n, k] of w.known)
+    if (!seen.has(n) && !k.gone) {
+      k.gone = true;
+      if (k.state === 'running') k.state = 'unknown';
+    }
+}
+
+/** Drops all that is held for the item: the history started again. */
+function restart(/** @type {WatchState} */ w) {
+  w.held = [];
+  w.known.clear();
+  w.restarts++;
+  w.sess = 'all';
+  w.seenSeq = null;
+  w.trimStart = null;
+}
 
 /**
  * One read: pages one after another while `more` is true, each with `--after=<next>` exactly as
  * orq gave it. `read(after, limit)` is the backend's orq_watch.
- * - A first event whose seq is at or below the cursor: the history started again, what the
- *   panel held goes.
- * - Each `dropped_before` leaves a gap row where it came; gap rows are never merged.
- * - An orq without `watch` answers with its usage line (exit 2): `unsupported`, and no more reads.
+ * - An orq without `watch` answers with its bare usage line (exit 2, no orq-error document):
+ *   `unsupported`, and no more reads. A usage document from an orq that has `watch` is a failed read.
  * - `busy` (another watch in flight) changes nothing; any other failure keeps what is held.
+ * - The per-session count of reads with live false is taken only on a read that reached the end
+ *   of what is kept: while catching up, an end may still be ahead.
  * @param {WatchState} w @param {(after: string, limit: number) => Promise<any>} read
  */
 export async function pollWatch(w, read) {
@@ -113,8 +146,6 @@ export async function pollWatch(w, read) {
       out = { kind: 'spawn_failed', detail: String(e) };
     }
     out = out || { kind: 'spawn_failed', detail: 'no answer' };
-    // orq 0.44.0 and before: no `watch`, its bare usage line (no orq-error document). A usage
-    // document from an orq that has `watch` is a failed read like any other.
     if (out.kind === 'usage' && !out.refusal) {
       w.phase = 'unsupported';
       w.err = out;
@@ -135,16 +166,14 @@ export async function pollWatch(w, read) {
     doc = out.doc;
     n++;
     const after = cursorSeq(w.cursor);
+    const next = cursorSeq(doc.next);
     const events = /** @type {WatchEvent[]} */ (arr(doc.events).map(obj));
-    const restart = events.length > 0 && events[0].seq <= after;
-    if (restart) {
-      w.held = [];
-      w.restarts++;
-      w.seenSeq = null;
-    }
-    if (typeof doc.dropped_before === 'number') w.held.push({ gap: doc.dropped_before, after: restart ? 0 : after });
+    const again = after != null && ((next != null && next < after) || (events.length > 0 && events[0].seq <= after));
+    if (again) restart(w);
+    if (typeof doc.dropped_before === 'number') w.held.push({ gap: doc.dropped_before, after: again ? 0 : (after ?? 0) });
     for (const e of events) w.held.push(e);
     w.cursor = String(doc.next);
+    know(w, arr(doc.sessions));
     if (!doc.more || n >= WATCH_MAX_PAGES) break;
   }
   if (!failed) w.err = null;
@@ -153,149 +182,47 @@ export async function pollWatch(w, read) {
   w.polls++;
   w.pages += n;
   w.phase = 'ok';
-  // Counted only on a read that reached the end of what is kept: while catching up (more pages
-  // left, or a page failed) an open session's end may still be ahead.
-  if (!doc.more && !failed) {
-    const open = sessions(w.held, w.live).filter((s) => !s.end && !s.superseded && !s.lost);
-    w.deadReads = !w.live && open.length ? w.deadReads + 1 : 0;
-  }
+  if (!doc.more && !failed) for (const k of w.known.values()) k.unkFalse = !k.gone && !w.live && k.state === 'unknown' ? k.unkFalse + 1 : 0;
 }
 
-/** A session that starts at `e`. @param {WatchEvent} e @param {string} role @returns {Session} */
-const newSession = (e, role) => ({
-  id: String(e.seq),
-  role,
-  agent: String(e.agent ?? ''),
-  model: typeof e.model === 'string' ? e.model : null,
-  start: e.kind === 'session_start' ? e : null,
-  end: null,
-  events: [],
-  superseded: false,
-  by: '',
-  lost: false,
-  afterGap: false,
-});
+/** The sessions the panel knows, by session number. @param {WatchState} w */
+export const sessionsOf = (w) => [...w.known.values()].sort((a, b) => a.session - b.session);
 
 /**
- * The rows as drawn: with MERGE_GAPS (or `merge`), gap rows that follow one another become one,
- * from the first one's cursor to the last one's first kept seq.
- * @param {Held[]} held @returns {Held[]}
- */
-export function gapRows(held, merge = MERGE_GAPS) {
-  if (!merge) return held;
-  /** @type {Held[]} */
-  const out = [];
-  for (const h of held) {
-    const last = out[out.length - 1];
-    if (isGap(h) && last && isGap(last)) out[out.length - 1] = { gap: h.gap, after: last.after };
-    else out.push(h);
-  }
-  return out;
-}
-
-/**
- * The events grouped into sessions (see the head of this file), in order of their first event.
- * @param {Held[]} held @param {boolean} live @returns {Session[]}
- */
-export function sessions(held, live) {
-  /** @type {Session[]} */
-  const out = [];
-  /** @type {Record<string, Session>} */
-  const cur = Object.create(null);
-  /** By `session`, for events that carry it. @type {Record<string, Session>} */
-  const bySid = Object.create(null);
-  const isOpen = (/** @type {Session} */ s) => !s.end && !s.superseded && !s.lost;
-  const close = (/** @type {Session} */ s, /** @type {string} */ by) => {
-    if (s.afterGap) s.lost = true;
-    else {
-      s.superseded = true;
-      s.by = by;
-    }
-    s.afterGap = false;
-  };
-  for (const h of held) {
-    if (isGap(h)) {
-      for (const s of out) if (isOpen(s)) s.afterGap = true;
-      continue;
-    }
-    const e = h;
-    const role = String(e.role ?? '');
-    const sid = e.session != null && e.session !== '' ? String(e.session) : null;
-    if (sid !== null) {
-      let s = bySid[sid];
-      if (e.kind === 'session_start' && !s) {
-        const ends = (/** @type {Session} */ o) =>
-          o.role === role || (MAIN.includes(role) && MAIN.includes(o.role)) || (o.role === 'draft' && (role === 'green' || role === 'fix'));
-        for (const o of out) if (isOpen(o) && ends(o)) close(o, role);
-      }
-      if (!s) {
-        s = newSession(e, role);
-        out.push(s);
-        bySid[sid] = s;
-      } else if (!s.end) {
-        // It wrote again: alive after all, and past any gap.
-        s.superseded = false;
-        s.lost = false;
-        s.afterGap = false;
-      }
-      if (e.kind === 'session_start' && !s.start) s.start = e;
-      s.events.push(e);
-      if (e.kind === 'session_end') s.end = e;
-      continue;
-    }
-    if (e.kind === 'session_start') {
-      const ends = (/** @type {Session} */ o) =>
-        o.role === role || (MAIN.includes(role) && MAIN.includes(o.role)) || (o.role === 'draft' && (role === 'green' || role === 'fix'));
-      for (const o of out) if (isOpen(o) && ends(o)) close(o, role);
-    }
-    let s = cur[role];
-    if (e.kind === 'session_start' || !s || !isOpen(s)) {
-      s = newSession(e, role);
-      out.push(s);
-      cur[role] = s;
-    } else if (s.afterGap) s.afterGap = false; // the session went on after the gap
-    s.events.push(e);
-    if (e.kind === 'session_end') s.end = e;
-  }
-  if (!live)
-    for (const s of out)
-      if (s.afterGap && !s.end) {
-        s.lost = true;
-        s.afterGap = false;
-      }
-  return out;
-}
-
-/**
- * A session's state: `ended` (its session_end is there), `lost` (its end may be in a gap),
- * `dead` (a later start closed it, or live false twice in a row), `running`, or `confirming`
- * (live false once).
- * @param {WatchState} w @param {Session} s @returns {'ended' | 'lost' | 'dead' | 'running' | 'confirming'}
+ * What the panel shows for a session: `ended`, `running`, `unknown` (live true, or it left the
+ * list), `confirming` (unknown on its first read with live false) or `noresult` (unknown on its
+ * second read in a row with live false: "ended without a result"). Never stopped or failed.
+ * @param {WatchState} w @param {Known} s @returns {'ended' | 'running' | 'unknown' | 'confirming' | 'noresult'}
  */
 export function sessState(w, s) {
-  if (s.end) return 'ended';
-  if (s.lost) return 'lost';
-  if (s.superseded) return 'dead';
-  if (w.live) return 'running';
-  return w.deadReads >= DEAD_READS ? 'dead' : 'confirming';
+  if (s.state === 'ended' || s.state === 'running') return s.state;
+  if (s.gone || w.live) return 'unknown';
+  return s.unkFalse >= SETTLE_READS ? 'noresult' : 'confirming';
 }
 
 /**
- * Counts what arrived while the person was not at the end of the list: the events of the view
- * they look at ("all", or one session) with a seq above the last one seen while following.
- * Following, everything counts as seen.
+ * Before each redraw: what arrived while the person was not at the end of the list (the events of
+ * the view they look at, with a seq above the last one seen while following), and the start of
+ * the "Todas" window, which stays put while they are scrolled up.
  * @param {WatchState} w
  */
 export function markSeen(w) {
-  const sel = w.sess === 'all' ? null : sessions(w.held, w.live).find((s) => s.id === w.sess) || null;
-  if (w.sess !== 'all' && !sel) w.sess = 'all';
-  const rows = /** @type {Held[]} */ (sel ? sel.events : w.held);
+  const sel = w.sess === 'all' ? null : sessionsOf(w).find((s) => String(s.session) === w.sess) || null;
+  if (w.sess !== 'all' && !sel) {
+    w.sess = 'all';
+    w.trimStart = null;
+  }
+  const rows = sel ? w.held.filter((h) => isGap(h) || h.session === sel.session) : w.held;
   const seqs = rows.filter((h) => !isGap(h)).map((h) => /** @type {WatchEvent} */ (h).seq);
   const top = seqs.length ? Math.max(...seqs) : 0;
   if (w.follow || w.seenSeq == null) w.seenSeq = top;
   const seen = w.seenSeq;
   w.unseen = w.follow ? 0 : seqs.filter((q) => q > seen).length;
+  if (!sel && (w.follow || w.trimStart == null || w.trimStart > rows.length)) w.trimStart = Math.max(0, rows.length - WATCH_SHOW);
 }
+
+/** Whether a page's `sessions[]` has a running session (the board card's "ao vivo"). */
+export const hasRunning = (/** @type {any} */ doc) => arr(obj(doc).sessions).some((s) => obj(s).state === 'running');
 
 /** A tool row's outcome: orq writes the tool's end as its start plus ": ok" or ": failed". */
 export function toolEnd(/** @type {unknown} */ summary) {

@@ -28,6 +28,7 @@ import { arr, obj } from './contract.js';
  *   answer?: AnswerState,
  *   detail?: string | null,
  *   watch?: import('./watch.js').WatchState | null,
+ *   liveHints?: Set<string>,
  *   info: any,
  * }} Ctx
  */

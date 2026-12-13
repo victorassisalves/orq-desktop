@@ -162,14 +162,14 @@ export const SHAPES = /** @type {const} */ ({
       },
     ],
   },
-  // orq item 117: `orq watch --json`, one page of an item's agent events (item 116's lines).
+  // orq item 117 (amended at orq 79953f1): `orq watch --json`, one page of an item's agent events (item 116's lines).
   // `kind`, `role` and `result` are open sets; `model` may be null; `text` and `result` only when present.
   watch: {
     events: [
       {
         seq: 'num',
-        // The events file's <n> (item 117's amended contract); absent in the first draft.
-        session: 'any?',
+        // The events file's <n> (item 117 as amended at orq 79953f1).
+        session: 'num',
         at: 'str?',
         role: 'str?',
         agent: 'str?',
@@ -185,6 +185,9 @@ export const SHAPES = /** @type {const} */ ({
     more: 'bool',
     live: 'bool',
     dropped_before: 'num?',
+    // One per session orq still keeps for the item, whatever the page holds; `state` is ended,
+    // running or unknown (another value reads as unknown). The only source of a session's state.
+    sessions: [{ session: 'num', role: 'str?', agent: 'str?', model: 'str?', state: 'str' }],
   },
   report: {
     not_measured: ['?', 'str'],
