@@ -178,7 +178,7 @@ test('the you mode: dashed MERGE in its colour, "espera o seu merge" (+ the run 
   assert.match(alive, /aria-label="Fases: SPEC sem rascunho visto, RED feito, GREEN feito, REVIEW feito, MERGE espera o seu merge"/);
   assert.match(
     alive,
-    /<div class="small pipe-you" data-pipe-you data-reason> ?espera o seu merge<span class="muted" data-run-alive> · o orq run segue esperando<\/span><\/div>/,
+    /<div class="small pipe-you" data-pipe-you data-reason> ?espera o seu merge<span class="muted" data-run-alive> · o shipmaster run segue esperando<\/span><\/div>/,
   );
   assert.doesNotMatch(alive, /pipe-why|ps-stop|parou/, 'not a stop');
   const ended = draw(PT, e);
@@ -186,7 +186,7 @@ test('the you mode: dashed MERGE in its colour, "espera o seu merge" (+ the run 
   assert.doesNotMatch(ended, /data-run-alive/);
   assert.match(
     draw(EN, { ...e, runAlive: true }),
-    /MERGE waits for your merge.*waits for your merge<span class="muted" data-run-alive> · orq run keeps waiting/,
+    /MERGE waits for your merge.*waits for your merge<span class="muted" data-run-alive> · shipmaster run keeps waiting/,
   );
 });
 

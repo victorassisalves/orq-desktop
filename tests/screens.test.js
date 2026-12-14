@@ -122,7 +122,7 @@ test('needs you: an unknown action shows as read_status with the code in the too
   const p = clone(PENDING);
   p.entries[0].action = 'new_action';
   const h = R(inbox, { pending: p });
-  assert.ok(h.includes('data-action="read_status"') && h.includes('Ler o orq status') && h.includes('title="ação new_action"'));
+  assert.ok(h.includes('data-action="read_status"') && h.includes('Ler o shipmaster status') && h.includes('title="ação new_action"'));
 });
 
 test('usage: the numbers match the ones computed straight from the real report', () => {
@@ -215,7 +215,7 @@ test('an orq refusal shows its three lines apart; other outcomes show their own 
     .split('\n')
     .map((l) => l.replace(/^(orq refused|Why|Next): /, ''));
   const h = str(outcomeCard(PT, 'orq status /nonexistent/q.toml --json', { kind: 'refused', refusal: { what, why, next }, text: stderr }));
-  assert.ok(h.includes('data-kind="refused"') && h.includes('O orq recusou'));
+  assert.ok(h.includes('data-kind="refused"') && h.includes('O shipmaster recusou'));
   assert.ok(h.includes('data-what>' + escape(what) + '<') && h.includes('data-why>' + escape(why) + '<') && h.includes('data-next>' + escape(next) + '<'));
   assert.ok(str(outcomeCard(PT, 'x', { kind: 'failed', exit: 101, stderr: 'panic' })).includes('panic'));
   assert.ok(str(outcomeCard(PT, 'x', { kind: 'failed', exit: null, stderr: '' })).includes(PT.t('outcome.by_signal')));
@@ -288,7 +288,7 @@ test('an unknown code reads as refused; a tool refusal passed on says who refuse
   assert.match(future, /something new/);
   const tool = str(outcomeCard(EN, 'orq report', fromErrorDoc('report-refused-by-shipcraft')));
   assert.match(tool, /data-by/);
-  assert.match(tool, /shipcraft refused; orq passed it on/);
+  assert.match(tool, /shipcraft refused; shipmaster passed it on/);
 });
 
 test('orq item 123: the back end refusing as shipmaster is the back end itself, never "passed on"', () => {

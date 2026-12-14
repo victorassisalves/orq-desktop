@@ -194,8 +194,8 @@ test('an orq without watch (0.44.0: its usage line, exit 2) shows a quiet empty 
   await pollWatch(w, b.read);
   assert.equal(b.calls.length, 1, 'not read again');
   for (const [i, text] of /** @type {const} */ ([
-    [PT, 'O orq instalado ainda não tem orq watch.'],
-    [EN, 'The installed orq has no orq watch yet.'],
+    [PT, 'O shipmaster instalado ainda não tem shipmaster watch.'],
+    [EN, 'The installed shipmaster has no shipmaster watch yet.'],
   ])) {
     const h = draw(w, i);
     assert.ok(h.includes('data-empty="unsupported"') && h.includes(text), h);
@@ -280,10 +280,10 @@ test('a session that leaves sessions[] keeps its last state, running turning unk
   await pollWatch(w, backend([page([], [], { next: '3' })]).read);
   await pollWatch(w, backend([page([], [], { next: '3' })]).read);
   assert.deepEqual(shown(w), ['1:ended', '2:unknown'], 'reads with live false change nothing for a session that left');
-  assert.ok(draw(w).includes('o orq não lista nenhuma sessão agora'));
+  assert.ok(draw(w).includes('o shipmaster não lista nenhuma sessão agora'));
   w.sess = '2';
   const h = draw(w);
-  assert.ok(h.includes('data-gone') && h.includes('saiu da lista do orq (retenção); fica o último estado lido'), h);
+  assert.ok(h.includes('data-gone') && h.includes('saiu da lista do shipmaster (retenção); fica o último estado lido'), h);
   assert.ok(!h.includes('terminou sem resultado'));
 });
 
@@ -298,7 +298,7 @@ test('one more read after live turns false, counted per session: confirming, the
   await pollWatch(w, backend([page([start(4, 'draft', 2, { model: null })], [S(1, 'red', 'unknown'), S(2, 'draft', 'unknown', null)])]).read);
   assert.deepEqual(shown(w), ['1:noresult', '2:confirming']);
   h = draw(w);
-  assert.ok(h.includes('<b>RED · sessão 1: terminou sem resultado.</b> O orq não guarda o fim dela.'), h);
+  assert.ok(h.includes('<b>RED · sessão 1: terminou sem resultado.</b> O shipmaster não guarda o fim dela.'), h);
   w.sess = '1';
   h = draw(w);
   assert.ok(h.includes('data-sess-state="noresult"') && h.includes('<b>Terminou sem resultado.</b>'), h);
@@ -338,7 +338,7 @@ test('empty states: no session yet, and a run that started with no agent session
   assert.ok(draw(none).includes('data-empty="none"') && draw(none).includes('Nenhuma sessão ainda.'));
   const started = await polled([[{ ...W['no-run'], live: true }]]);
   assert.ok(draw(started).includes('data-empty="started"') && draw(started).includes('O run começou, mas nenhuma sessão de agente ainda.'));
-  assert.ok(draw(createWatch('orq', '117')).includes('Lendo orq watch'), 'before the first answer');
+  assert.ok(draw(createWatch('orq', '117')).includes('Lendo shipmaster watch'), 'before the first answer');
 });
 
 test('event rows: the role and sN in Todas, #seq, time, the kind in words; cut, tool ok/failed, text toggle, unknown kind as written', async () => {
@@ -401,7 +401,7 @@ test('session tabs: All plus the last ones by session; the header shows session,
   const h = draw(w);
   const tabs = [...h.matchAll(/data-act="watch-sess" data-v="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(tabs, ['all', '2', '3', '4', '5', '6'], 'All and the last ' + WATCH_TABS);
-  assert.ok(h.includes('as 5 últimas de 6; o orq lista 6 sessões (guarda as 3 últimas)'), h);
+  assert.ok(h.includes('as 5 últimas de 6; o shipmaster lista 6 sessões (guarda as 3 últimas)'), h);
   w.sess = '3';
   const g = draw(w);
   assert.ok(g.includes('<dt>Sessão</dt><dd>3 <span class="small muted mono">3-green.jsonl</span></dd>'), g);

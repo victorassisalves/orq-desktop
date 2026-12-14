@@ -339,7 +339,7 @@ test('text fixes: Gargalos says "Você: <motivo>", Uso spaces its two lead sente
     { project: 'loja', path: '/p/loja', doc: REPORT },
   ];
   const u = flat(str(SCREENS.uso.render(ctx({ reports: two }))));
-  assert.ok(u.includes('do orq report. Somando 2 projetos.'), u.slice(0, 600));
+  assert.ok(u.includes('do shipmaster report. Somando 2 projetos.'), u.slice(0, 600));
   const a = flat(str(SCREENS.agentes.render(ctx())));
   assert.match(a, /<div class="d mono">[^<]+ · esforço /);
 });

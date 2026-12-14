@@ -233,7 +233,7 @@ mod tests {
 
     fn text() -> NoticeText {
         NoticeText {
-            title: "orq: precisa de você".into(),
+            title: "shipmaster: precisa de você".into(),
             body: "{project} {item}: {reason}".into(),
             body_project: "{project}: {reason}".into(),
             more: vec![
@@ -273,7 +273,7 @@ mod tests {
         assert_eq!(
             got,
             [Notice {
-                title: "orq: precisa de você".into(),
+                title: "shipmaster: precisa de você".into(),
                 body: "p1 902: sessão recusou".into()
             }]
         );

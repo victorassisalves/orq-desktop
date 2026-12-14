@@ -1,7 +1,7 @@
 {
   "on": true,
   "text": {
-    "title": "orq: precisa de você",
+    "title": "shipmaster: precisa de você",
     "body": "{project} {item}: {reason}",
     "body_project": "{project}: {reason}",
     "more": [

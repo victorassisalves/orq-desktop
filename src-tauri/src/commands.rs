@@ -236,7 +236,7 @@ pub fn handle_from(
         if !known {
             return Outcome::InvalidRequest {
                 detail: format!(
-                    "{} is not a project of the last orq status; report runs only on the queue's projects",
+                    "{} is not a project of the last shipmaster status; report runs only on the queue's projects",
                     path.display()
                 ),
             };
@@ -348,7 +348,7 @@ pub fn watch(
     if !known {
         return Outcome::InvalidRequest {
             detail: format!(
-                "{} is not a project of the last orq status; watch runs only on the queue's projects",
+                "{} is not a project of the last shipmaster status; watch runs only on the queue's projects",
                 project.escape_debug()
             ),
         };
@@ -399,10 +399,10 @@ impl NotOffered {
     fn why(self) -> &'static str {
         match self {
             NotOffered::NoPending => {
-                "no orq pending was read since the app started or since the last answer"
+                "no shipmaster pending was read since the app started or since the last answer"
             }
-            NotOffered::OtherQueue => "the last orq pending read another queue",
-            NotOffered::UnknownId => "the last orq pending lists no entry with this id",
+            NotOffered::OtherQueue => "the last shipmaster pending read another queue",
+            NotOffered::UnknownId => "the last shipmaster pending lists no entry with this id",
             NotOffered::NotListed => "its entry's answers do not list this choice",
         }
     }
@@ -438,9 +438,9 @@ fn not_offered(id: &str, choice: &str, why: NotOffered) -> Outcome {
     ]);
     app_refusal(
         NOT_OFFERED,
-        format!("{id} does not offer {choice} in the last orq pending"),
+        format!("{id} does not offer {choice} in the last shipmaster pending"),
         why.why(),
-        "read orq pending again and answer with a choice its entry lists",
+        "read shipmaster pending again and answer with a choice its entry lists",
         args,
     )
 }
@@ -585,7 +585,7 @@ pub fn answer(
         // app, which runs inside that session's environment.
         return app_refusal(
             IN_SESSION,
-            "orq answer does not run inside an agent session".into(),
+            "shipmaster answer does not run inside an agent session".into(),
             "the app was started with ORQ_SESSION in its environment, the mark of an agent session",
             "answer from an app started outside any agent session",
             BTreeMap::new(),

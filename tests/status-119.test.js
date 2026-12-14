@@ -105,8 +105,8 @@ test('panel: the title line is "SM-070 - title", and a row gives the display id 
     assert.ok(old.includes('<h2 id="drawer-title" class="grow mono">orq 070</h2>'));
     assert.ok(!old.includes('data-field="display_id"'));
   }
-  assert.equal(PT.t('detail.orq_id', { id: 'orq 070' }), '(orq 070 no orq)');
-  assert.equal(EN.t('detail.orq_id', { id: 'orq 070' }), '(orq 070 in orq)');
+  assert.equal(PT.t('detail.orq_id', { id: 'orq 070' }), '(orq 070 no shipmaster)');
+  assert.equal(EN.t('detail.orq_id', { id: 'orq 070' }), '(orq 070 in shipmaster)');
 });
 
 test('a display id with markup is escaped and its hidden characters are not drawn', () => {

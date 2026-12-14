@@ -97,8 +97,8 @@ test('with the shipmaster binary, no screen writes an "orq <command>"', () => {
   assert.match(answer?.[1] || '', /data-answer-command>shipmaster answer /);
 });
 
-test('with the orq binary nothing changes: the commands say orq, and nothing says shipmaster', () => {
-  for (const [where, h] of draws(ORQ, 'orq')) assert.doesNotMatch(h, /shipmaster/, where);
+test('with the orq binary the commands say orq, and no command says shipmaster (the prose names shipmaster)', () => {
+  for (const [where, h] of draws(ORQ, 'orq')) assert.doesNotMatch(commands(h), /shipmaster/, where);
   const board = draws(ORQ, 'orq').find(([w]) => w === 'pt-BR board');
   assert.match(board?.[1] || '', />orq status --json</);
   const answer = draws(ORQ, 'orq').find(([w]) => w === 'pt-BR answer');
