@@ -10,7 +10,19 @@ import { Window } from 'happy-dom';
 import { str } from '../src/js/html.js';
 import { STAGES } from '../src/js/ui.js';
 import { isActive, emptyFilter } from '../src/js/filters.js';
-import { PIPELINE_STEPS, STEP_INFO, PHASE_COLUMNS, pipelineStep, pipeOf, pipeTrack, pipeSentence, phaseColumnOf, boardByOf } from '../src/js/pipeline.js';
+import {
+  PIPELINE_STEPS,
+  STEP_INFO,
+  PHASE_COLUMNS,
+  pipelineStep,
+  pipeOf,
+  pipeTrack,
+  pipeSentence,
+  phaseColumnOf,
+  boardByOf,
+  mergeYou,
+  boardEntry,
+} from '../src/js/pipeline.js';
 import { chips } from '../src/js/screens/fbar.js';
 import { SCREENS, STATUS, STATUS_LOJA, PT, EN, ctx, clone } from './helpers.js';
 
@@ -54,12 +66,8 @@ test('where a card is: running, waiting for you (merge_wait, ok_end), paused, do
   // Waiting for you: the reason, said once; with no reason, a result that is not ok.
   assert.deepEqual(at({ state: 'waits_for_person', reason: 'refused' }, row('red', 'end', 'refused')), ['RED', 'stop', 'sessão recusou', 'skip']);
   assert.deepEqual(at({ state: 'waits_for_person' }, row('green', 'end', 'failed')), ['GREEN', 'stop', 'falhou', 'skip']);
-  assert.deepEqual(at({ state: 'waits_for_person', reason: 'merge_wait' }, row('green', 'end', 'ok')), [
-    'MERGE',
-    'stop',
-    PT.label('reason', 'merge_wait'),
-    'skip',
-  ]);
+  // A merge that waits for you is not a stop: mode `you`, no crit.
+  assert.deepEqual(at({ state: 'waits_for_person', reason: 'merge_wait' }, row('green', 'end', 'ok')), ['MERGE', 'you', '', 'skip']);
   assert.deepEqual(at({ state: 'waits_for_person', reason: 'ok_end' }, row('green', 'end', 'ok')), ['REVIEW', 'stop', PT.label('reason', 'ok_end'), 'skip']);
   assert.deepEqual(at({ state: 'can_start' }, row('red', 'end', 'failed')), ['RED', 'idle', '', 'skip'], 'a phase, not running: idle');
   const done = pipeOf(PT, { state: 'done' }, row('green', 'end', 'ok'));
@@ -122,6 +130,92 @@ test('hostile rows and odd entries never break the track or the columns', () => 
       assert.doesNotMatch(h, /<(b|i|s)>/, JSON.stringify([e, r]));
       assert.ok(PHASE_COLUMNS.includes(phaseColumnOf(PT, /** @type {any} */ (e), /** @type {any} */ (r), null)));
     }
+});
+
+// ---- A merge that waits for you leaves Running (Victor: "não faz sentido estar em running com a tag merge").
+const P = (/** @type {any[]} */ ...entries) => ({ count: entries.length, entries });
+const pend = (/** @type {Record<string, unknown>} */ over = {}) => ({
+  project: 'loja',
+  item: '123',
+  action: 'merge',
+  reason: 'merge_wait',
+  held: false,
+  ...over,
+});
+
+test('mergeYou: running + its pending merge (not held) moves to Espera você; anything else stays as orq says', () => {
+  const run = { project: 'loja', item: '123', list: 'now', state: 'running', reason: null };
+  assert.equal(mergeYou(P(pend()), run), true);
+  assert.deepEqual(boardEntry(P(pend()), run), { ...run, state: 'waits_for_person', reason: 'merge_wait', runAlive: true });
+  assert.equal(mergeYou(P(pend({ held: undefined })), run), true, 'no held field: not held');
+  // Stays as orq gives it:
+  const same = /** @type {[string, unknown, any][]} */ ([
+    ['held', P(pend({ held: true })), run],
+    ['no pending', null, run],
+    ['pending failed (undefined)', undefined, run],
+    ['pending without entries', {}, run],
+    ['garbage pending', 'x', run],
+    ['other action', P(pend({ action: 'rerun' })), run],
+    ['other item', P(pend({ item: '124' })), run],
+    ['other project', P(pend({ project: 'orq' })), run],
+    ['not running', P(pend()), { ...run, state: 'can_start' }],
+    ['already waits_for_person', P(pend()), { ...run, state: 'waits_for_person', reason: 'merge_wait' }],
+  ]);
+  for (const [why, p, e] of same) {
+    assert.equal(mergeYou(p, e), false, why);
+    assert.equal(boardEntry(p, e), e, why);
+  }
+  assert.equal(mergeYou(P(null, 3, pend({ held: true }), pend()), run), true, 'odd entries are skipped');
+});
+
+test('the you mode: dashed MERGE in its colour, "espera o seu merge" (+ the run still waiting), said once', () => {
+  const e = { state: 'waits_for_person', reason: 'merge_wait' };
+  const draw = (/** @type {any} */ i, /** @type {any} */ x) => flat(str(pipeTrack(i, pipeOf(i, x, row('green', 'end', 'ok')))));
+  const alive = draw(PT, { ...e, runAlive: true });
+  assert.match(alive, /data-pipe-mode="you"/);
+  assert.match(alive, /data-step="MERGE" data-step-state="you"/);
+  assert.match(alive, /class="ps ps-you st-merge"/);
+  assert.match(alive, /aria-label="Fases: SPEC sem rascunho visto, RED feito, GREEN feito, REVIEW feito, MERGE espera o seu merge"/);
+  assert.match(
+    alive,
+    /<div class="small pipe-you" data-pipe-you data-reason> ?espera o seu merge<span class="muted" data-run-alive> · o orq run segue esperando<\/span><\/div>/,
+  );
+  assert.doesNotMatch(alive, /pipe-why|ps-stop|parou/, 'not a stop');
+  const ended = draw(PT, e);
+  assert.match(ended, /data-pipe-you data-reason> ?espera o seu merge ?<\/div>/);
+  assert.doesNotMatch(ended, /data-run-alive/);
+  assert.match(
+    draw(EN, { ...e, runAlive: true }),
+    /MERGE waits for your merge.*waits for your merge<span class="muted" data-run-alive> · orq run keeps waiting/,
+  );
+});
+
+test('the Board: the live merge wait sits in Espera você (and the banner), MERGE by phase; held or no pending keep it in Running', () => {
+  const s = clone(STATUS_LOJA);
+  const p = s.projects[0];
+  p.items = [{ ...clone(p.items[0]), id: '123', last_row: row('green', 'end', 'ok'), step: 'merge_wait' }];
+  s.entries = [{ ...clone(s.entries[0]), project: p.name, item: '123', list: 'now', state: 'running', reason: null }];
+  const draw = (/** @type {unknown} */ pending, by = 'state') => flat(str(SCREENS.board.render(ctx({ status: s, pending, boardBy: by }))));
+  const colOf = (/** @type {string} */ h) => {
+    const cols = [...h.slice(0, h.indexOf('data-entry="loja/123"')).matchAll(/data-col="([^"]+)"/g)];
+    return cols[cols.length - 1][1];
+  };
+  const you = draw(P(pend()));
+  assert.equal(colOf(you), 'waits_for_person');
+  assert.match(you, /data-attention="person"><b>1 item espera você/);
+  assert.match(you, /data-pipe-you data-reason> ?espera o seu merge<span class="muted" data-run-alive>/);
+  assert.doesNotMatch(you, /muted mt4" data-reason/, 'the reason line is not repeated');
+  assert.equal(colOf(draw(P(pend()), 'phase')), 'MERGE');
+  for (const [why, pending] of /** @type {[string, unknown][]} */ ([
+    ['held', P(pend({ held: true }))],
+    ['no pending', null],
+    ['pending with no entry for it', P()],
+  ])) {
+    const h = draw(pending);
+    assert.equal(colOf(h), 'running', why);
+    assert.doesNotMatch(h, /data-attention="person"/, why);
+    assert.match(h, /data-pipe-mode="run"/, why);
+  }
 });
 
 /** A Now queue with one entry per place on the track, plus one that never ran and one done. */
@@ -300,6 +394,8 @@ test('track contrast on --surface, light and dark: stop (crit on crit-bg), todo 
     const surface = v('--surface');
     const checks = [
       ['stop', contrast(v('--crit'), v('--crit-bg'), surface)],
+      ['you (MERGE on the card)', contrast(v('--phase-merge-wait'), null, surface)],
+      ['"espera o seu merge"', contrast(v('--warn'), null, surface)],
       ['todo', contrast(v('--text3'), null, surface)],
     ];
     for (const s of PIPELINE_STEPS) {
@@ -310,7 +406,12 @@ test('track contrast on --surface, light and dark: stop (crit on crit-bg), todo 
   }
   assert.match(rule('.ps-stop'), /color:var\(--crit\);background:var\(--crit-bg\)/);
   assert.match(rule('.ps-todo,.ps-skip'), /color:var\(--text3\)/);
-  assert.match(rule('.ps'), /flex:1 0 auto/);
+  assert.match(rule('.ps-you'), /color:var\(--c\);background:transparent;border:1px dashed var\(--c\)/);
+  // One line, never wrapped: the steps shrink and the card's width picks the size.
+  assert.match(rule('.pipe'), /flex-wrap:nowrap/);
+  assert.match(rule('.ps'), /flex:1 1 auto;min-width:0;overflow:hidden/);
+  assert.match(rule('.kc'), /container-type:inline-size/);
+  assert.match(css, /@container \(max-width:200px\)\{\.pipe\{gap:1px\}\.ps\{font-size:8px;/);
   // The pulse lives only inside the no-preference query; nothing else animates the track.
   const anims = [...css.matchAll(/animation:pspulse/g)];
   assert.equal(anims.length, 1);

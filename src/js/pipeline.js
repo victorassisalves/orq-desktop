@@ -5,14 +5,14 @@
 // step). The steps live in ONE list and a stage reaches a step through ONE function: the
 // track, the columns, the colours and the words all follow from them.
 import { html } from './html.js';
-import { obj } from './contract.js';
+import { arr, obj } from './contract.js';
 import { stageOf } from './ui.js';
 
 /** @typedef {import('./i18n.js').I18n} I18n */
 /** @typedef {Partial<import('./docs.js').StatusEntry>} Entry */
 /** @typedef {import('./docs.js').LastRow | Record<string, any> | null | undefined} Row */
 
-/** The steps, in order. FIX is ready (colour, label, `.cols-8`) for when it becomes a step of its own. */
+/** The steps, in order. */
 export const PIPELINE_STEPS = /** @type {const} */ (['SPEC', 'RED', 'GREEN', 'REVIEW', 'MERGE']);
 /** @typedef {typeof PIPELINE_STEPS[number] | 'FIX'} Step */
 
@@ -54,31 +54,33 @@ export function pipelineStep(stage) {
 /**
  * Where a card is on the track, or `null` when it never ran (no track; "Na fila" by phase).
  * - `at`: the current step's index (the step count when done);
- * - `mode`: run (running), stop (waits for you), idle (has a phase, neither), done;
+ * - `mode`: run (running), you (waits for your merge), stop (waits for you otherwise), idle
+ *   (has a phase, neither), done;
+ * - `alive`: the merge waits for you while its `orq run` is still alive (boardEntry);
  * - `spec`: 'here' when SPEC is the current step, else 'skip': orq status gives only the
  *   last row, so a draft earlier in the item's life is never known (2 of 54 items of the real
  *   report had one), and SPEC is never claimed as done;
  * - `why` (stop only): the reason's label when orq gives a reason, else the failed result's.
- * @typedef {{ at: number, step: Step | null, mode: 'run' | 'stop' | 'idle' | 'done', why: string, spec: 'here' | 'skip' }} Pipe
+ * @typedef {{ at: number, step: Step | null, mode: 'run' | 'you' | 'stop' | 'idle' | 'done', why: string, spec: 'here' | 'skip', alive: boolean }} Pipe
  * @param {I18n} i @param {Entry} e @param {Row} row @param {unknown} step @returns {Pipe | null}
  */
 export function pipeOf(i, e, row, step = null) {
   const steps = /** @type {readonly Step[]} */ (PIPELINE_STEPS);
   const r = obj(row);
-  if (e.state === 'done') return { at: steps.length, step: null, mode: 'done', why: '', spec: 'skip' };
+  if (e.state === 'done') return { at: steps.length, step: null, mode: 'done', why: '', spec: 'skip', alive: false };
   let stage = stageOf(e, r, step);
   if (e.state === 'waits_for_person' && e.reason === 'merge_wait') stage = 'merge_wait';
   else if (e.state === 'waits_for_person' && e.reason === 'ok_end' && stage === 'green') stage = 'pr';
   const s = pipelineStep(stage);
   const at = s ? steps.indexOf(s) : -1;
   if (!s || at < 0) return null;
-  const mode = e.state === 'running' ? 'run' : e.state === 'waits_for_person' ? 'stop' : 'idle';
+  const mode = e.state === 'running' ? 'run' : e.state === 'waits_for_person' ? (e.reason === 'merge_wait' ? 'you' : 'stop') : 'idle';
   let why = '';
   if (mode === 'stop') {
     if (typeof e.reason === 'string' && e.reason) why = i.label('reason', e.reason);
     else if (r.kind === 'end' && typeof r.result === 'string' && r.result !== 'ok') why = i.label('result', r.result);
   }
-  return { at, step: s, mode, why, spec: s === 'SPEC' ? 'here' : 'skip' };
+  return { at, step: s, mode, why, spec: s === 'SPEC' ? 'here' : 'skip', alive: mode === 'you' && /** @type {any} */ (e).runAlive === true };
 }
 
 /** A step's state on the track: done, skip (SPEC with no draft seen), the current mode, or todo. */
@@ -99,6 +101,7 @@ export function pipeSentence(/** @type {I18n} */ i, /** @type {Pipe} */ p) {
     else if (st === 'done') said.push(i.t('pipe.done', { step: name }));
     else if (st === 'run') said.push(i.t('pipe.run', { step: name }));
     else if (st === 'idle') said.push(i.t('pipe.idle', { step: name }));
+    else if (st === 'you') said.push(i.t('pipe.you', { step: name }));
     // The why is in the visible "parou no…" line right after: said once, there.
     else said.push(i.t('pipe.stop', { step: name }));
   }
@@ -106,8 +109,15 @@ export function pipeSentence(/** @type {I18n} */ i, /** @type {Pipe} */ p) {
   return i.t('pipe.aria', { list: said.join(', ') });
 }
 
-/** "parou no GREEN: sessão recusou", under the track of a card that waits for you. */
+/**
+ * The line under the track of a card that waits for you: "parou no GREEN: sessão recusou", or,
+ * for a merge, "espera o seu merge" (" · o orq run segue esperando" while its run is alive).
+ */
 export function pipeWhy(/** @type {I18n} */ i, /** @type {Pipe | null} */ p) {
+  if (p && p.mode === 'you')
+    return html`<div class="small pipe-you" data-pipe-you data-reason>
+      ${i.t('pipe.you_line')}${p.alive ? html`<span class="muted" data-run-alive>${i.t('pipe.run_alive')}</span>` : ''}
+    </div>`;
   if (!p || p.mode !== 'stop' || !p.step) return '';
   const step = i.t(STEP_INFO[p.step].key);
   return html`<div class="small pipe-why" data-pipe-why data-reason>${p.why ? i.t('pipe.why', { step, why: p.why }) : i.t('pipe.why_bare', { step })}</div>`;
@@ -129,6 +139,26 @@ export function pipeTrack(i, p) {
       )}
     </div>
     ${pipeWhy(i, p)}`;
+}
+
+/**
+ * A merge that waits for you leaves Running (Victor, 2026-12-13: "não faz sentido estar em
+ * running com a tag merge"). orq status says `running` while `orq run` is alive and only
+ * waiting, but orq pending already lists the merge as yours (action merge, not held): on the
+ * Board only, such an entry takes the shape orq gives once the run ends (waits_for_person,
+ * merge_wait), plus `runAlive`. No pending, or none that matches: the entry as orq gives it.
+ * @param {unknown} pending @param {Entry} e
+ */
+export function mergeYou(pending, e) {
+  if (e.state !== 'running') return false;
+  return arr(obj(/** @type {Record<string, any> | null | undefined} */ (pending)).entries)
+    .map((x) => /** @type {Record<string, any>} */ (obj(x)))
+    .some((x) => x.action === 'merge' && x.held !== true && x.project === e.project && x.item === e.item);
+}
+
+/** The entry the Board draws: see mergeYou. */
+export function boardEntry(/** @type {unknown} */ pending, /** @type {Entry} */ e) {
+  return mergeYou(pending, e) ? { ...e, state: 'waits_for_person', reason: 'merge_wait', runAlive: true } : e;
 }
 
 /** The "Por fase" columns: Na fila (never ran), one per step, Concluído. */

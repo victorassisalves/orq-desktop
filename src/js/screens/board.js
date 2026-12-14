@@ -7,7 +7,7 @@ import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, s
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
 import { scopeOf, activeIn, countOf, emptyState } from './fbar.js';
-import { PIPELINE_STEPS, STEP_INFO, PHASE_COLUMNS, pipeOf, pipeTrack, phaseColumnOf, boardByOf } from '../pipeline.js';
+import { PIPELINE_STEPS, STEP_INFO, PHASE_COLUMNS, pipeOf, pipeTrack, phaseColumnOf, boardByOf, boardEntry } from '../pipeline.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -39,7 +39,12 @@ function card(c, e) {
   const it = itemOf(c.status, e.project, e.item);
   const k = detailKey(e);
   const pipe = pipeOf(i, e, it.last_row, it.step);
-  const reasonLine = pipe && pipe.mode === 'stop' ? '' : e.reason ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>` : '';
+  const reasonLine =
+    pipe && (pipe.mode === 'stop' || pipe.mode === 'you')
+      ? ''
+      : e.reason
+        ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>`
+        : '';
   return html`<div
     class="kc ${stateCls(e)}"
     data-entry="${k}"
@@ -92,7 +97,8 @@ export function render(c) {
     .map(obj)
     .filter((e) => inScope(scope, e.project));
   // The board is the execution: Now only. Next and Later are planning, on the Roadmap.
-  const entries = all.filter((e) => e.list === 'now');
+  // A merge that waits for you is in Espera você, even while its orq run is alive (pipeline.js boardEntry).
+  const entries = all.filter((e) => e.list === 'now').map((e) => boardEntry(c.pending, e));
   const later = all.filter((e) => e.list === 'next' || e.list === 'later').length;
   const head = heading(i, 'board.title', scope, src(i, 'orq status --json'));
   const toRoadmap = later
