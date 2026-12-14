@@ -5,6 +5,10 @@
 // types of the fields the screens use: a wrong type is a bad document, never an empty screen.
 
 export const SCHEMAS = { status: 'orq-status', pending: 'orq-pending', report: 'orq-report', watch: 'orq-watch' };
+/** The two prefixes of the same v1 documents: orq item 124 renames orq-X to shipmaster-X, with no other change. */
+export const SCHEMA_PREFIXES = /** @type {const} */ (['orq-', 'shipmaster-']);
+/** Whether `schema` names the `kind` document, under either prefix. */
+export const schemaIs = (/** @type {unknown} */ schema, /** @type {keyof typeof SCHEMAS} */ kind) => SCHEMA_PREFIXES.some((p) => schema === p + kind);
 
 /**
  * The array, or an empty one. A typed array keeps its item type; anything else gives `unknown[]`.
@@ -236,7 +240,8 @@ export const SHAPES = /** @type {const} */ ({
 export function docProblem(kind, doc) {
   if (!isObj(doc)) return 'the document is not a JSON object';
   const d = /** @type {Record<string, any>} */ (doc);
-  if (d.schema !== SCHEMAS[kind]) return 'schema ' + JSON.stringify(d.schema) + ', expected ' + JSON.stringify(SCHEMAS[kind]);
+  if (!schemaIs(d.schema, kind))
+    return 'schema ' + JSON.stringify(d.schema) + ', expected ' + JSON.stringify(SCHEMAS[kind]) + ' or ' + JSON.stringify('shipmaster-' + kind);
   if (d.version !== 1) return 'version ' + JSON.stringify(d.version) + ' of ' + SCHEMAS[kind] + '; this app reads version 1 only';
   return check(d, SHAPES[kind], '');
 }

@@ -50,9 +50,12 @@ pub struct NoticeText {
     pub reasons: HashMap<String, String>,
 }
 
-/// A document the page would take as a pending read: `orq-pending`, version 1.
+/// A document the page would take as a pending read: `orq-pending` or `shipmaster-pending`, version 1.
 pub fn is_pending_doc(doc: &Value) -> bool {
-    doc["schema"] == "orq-pending" && doc["version"] == 1
+    doc["schema"]
+        .as_str()
+        .is_some_and(|s| crate::orq::schema_is(s, "pending"))
+        && doc["version"] == 1
 }
 
 /// `{name}` replaced from `vars` in one pass; an unknown `{name}` stays.
@@ -454,6 +457,16 @@ mod tests {
         assert!(!is_pending_doc(
             &json!({"schema": "orq-status", "version": 1})
         ));
+        // orq item 124: the same document named shipmaster-pending.
+        assert!(is_pending_doc(
+            &json!({"schema": "shipmaster-pending", "version": 1, "entries": []})
+        ));
+        for bad in ["shipmaster-pending-x", "shipmaster-status", "pending"] {
+            assert!(
+                !is_pending_doc(&json!({"schema": bad, "version": 1})),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

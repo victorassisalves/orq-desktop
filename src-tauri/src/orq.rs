@@ -53,7 +53,8 @@ impl Sub {
             Sub::Watch => "watch",
         }
     }
-    /// The `schema` the JSON document must carry.
+    /// The `schema` the JSON document carries before orq item 124; [`schema_is`] also takes its
+    /// `shipmaster-` name.
     pub fn schema(self) -> &'static str {
         match self {
             Sub::Status => "orq-status",
@@ -124,12 +125,28 @@ pub fn parse_refusal(stderr: &str) -> Option<Refusal> {
     })
 }
 
-/// The `orq-error` v1 document on stdout (orq item 082): the refusal and its `text`, or `None`
+/// The two prefixes of the same v1 documents: orq item 124 renames `orq-X` to `shipmaster-X`
+/// and changes nothing else, so the app takes both while one release passes.
+pub const SCHEMA_PREFIXES: [&str; 2] = ["orq-", "shipmaster-"];
+
+/// Whether `schema` is `orq-<name>` or `shipmaster-<name>`.
+pub fn schema_is(schema: &str, name: &str) -> bool {
+    SCHEMA_PREFIXES
+        .iter()
+        .any(|p| schema.strip_prefix(p) == Some(name))
+}
+
+/// The bare name of a document schema (`status` for `orq-status`).
+fn base(schema: &str) -> &str {
+    schema.split_once('-').map_or(schema, |(_, b)| b)
+}
+
+/// The `orq-error` (or `shipmaster-error`) v1 document on stdout (orq item 082): the refusal and its `text`, or `None`
 /// when stdout is not one. Keys it does not know are ignored; `why` and `next` that are empty
 /// (usage) read as absent.
 pub fn parse_error_doc(stdout: &[u8]) -> Option<(Refusal, String)> {
     let v: Value = serde_json::from_slice(stdout).ok()?;
-    if v.get("schema")?.as_str()? != "orq-error" || v.get("version")?.as_u64()? != 1 {
+    if !schema_is(v.get("schema")?.as_str()?, "error") || v.get("version")?.as_u64()? != 1 {
         return None;
     }
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
@@ -386,11 +403,12 @@ pub fn build_watch_argv(
 pub fn check_doc(sub: Sub, stdout: &[u8]) -> Result<Value, String> {
     let v: Value = serde_json::from_slice(stdout).map_err(|e| format!("unreadable JSON: {e}"))?;
     let schema = v.get("schema").and_then(Value::as_str);
-    if schema != Some(sub.schema()) {
+    if !schema.is_some_and(|s| schema_is(s, base(sub.schema()))) {
         return Err(format!(
-            "schema {:?}, expected {:?}",
+            "schema {:?}, expected {:?} or \"shipmaster-{}\"",
             schema.unwrap_or("(none)"),
-            sub.schema()
+            sub.schema(),
+            base(sub.schema())
         ));
     }
     match v.get("version").and_then(Value::as_u64) {
@@ -1253,6 +1271,93 @@ mod tests {
         assert_eq!(r.what, "x");
         assert_eq!(r.why.as_deref(), Some("y"));
         assert_eq!(r.next, None);
+    }
+
+    /// orq item 124: the same v1 documents named `shipmaster-X`, and the program's own `by`
+    /// "shipmaster". Each golden renamed reads as the original; a near name does not.
+    #[test]
+    fn item_124_shipmaster_schemas_read_as_the_same_documents() {
+        let rename = |text: &str, from: &str| -> (Value, Value) {
+            let v: Value = serde_json::from_str(text).unwrap();
+            let mut s = v.clone();
+            s["schema"] = Value::String(from.replacen("orq-", "shipmaster-", 1));
+            if s.get("by").and_then(Value::as_str) == Some("orq") {
+                s["by"] = Value::String("shipmaster".into());
+            }
+            (v, s)
+        };
+        let mut docs = vec![
+            (Sub::Status, "shipmaster-v1/orq-status.json".to_string()),
+            (Sub::Pending, "shipmaster-v1/orq-pending.json".to_string()),
+            (Sub::Report, "shipmaster-v1/orq-report.json".to_string()),
+            (Sub::Answer, "shipmaster-v1/orq-answer.json".to_string()),
+        ];
+        for state in ["live", "finished", "dead", "no-run", "paged"] {
+            docs.push((Sub::Watch, format!("orq-watch/orq-watch-{state}.json")));
+        }
+        for (sub, f) in &docs {
+            let (orig, ship) = rename(&fixture(f), sub.schema());
+            let read =
+                check_doc(*sub, ship.to_string().as_bytes()).unwrap_or_else(|e| panic!("{f}: {e}"));
+            assert_eq!(read, ship, "{f}");
+            check_doc(*sub, orig.to_string().as_bytes()).unwrap_or_else(|e| panic!("{f}: {e}"));
+        }
+        let mut errors = vec!["shipmaster-v1/orq-error.json".to_string()];
+        for e in std::fs::read_dir(format!("{FIX}/orq-error")).unwrap() {
+            errors.push(format!(
+                "orq-error/{}",
+                e.unwrap().file_name().to_string_lossy()
+            ));
+        }
+        for f in &errors {
+            let (orig, ship) = rename(&fixture(f), "orq-error");
+            let (a, ta) =
+                parse_error_doc(orig.to_string().as_bytes()).unwrap_or_else(|| panic!("{f}"));
+            let (b, tb) =
+                parse_error_doc(ship.to_string().as_bytes()).unwrap_or_else(|| panic!("{f}"));
+            assert_eq!(ta, tb, "{f}");
+            let want = if a.by == "orq" {
+                "shipmaster"
+            } else {
+                a.by.as_str()
+            };
+            assert_eq!(
+                b.by, want,
+                "{f}: the program's own by changes, a tool's does not"
+            );
+            assert_eq!(
+                Refusal {
+                    by: a.by.clone(),
+                    ..b.clone()
+                },
+                a,
+                "{f}"
+            );
+        }
+        let status = fixture("status-real.json");
+        for bad in [
+            "shipmaster-pending",
+            "Shipmaster-status",
+            "shipmasterstatus",
+            "shipmaster-",
+            "orq-shipmaster-status",
+            "shipmaster-status-v1",
+            "shipcraft-status",
+        ] {
+            let v = status.replacen("\"orq-status\"", &format!("{bad:?}"), 1);
+            assert!(check_doc(Sub::Status, v.as_bytes()).is_err(), "{bad}");
+        }
+        let err = check_doc(Sub::Pending, status.as_bytes()).unwrap_err();
+        assert!(
+            err.contains("\"orq-pending\" or \"shipmaster-pending\""),
+            "{err}"
+        );
+        assert!(schema_is("shipmaster-error", "error") && schema_is("orq-error", "error"));
+        assert!(!schema_is("shipmaster-error", "status") && !schema_is("error", "error"));
+        let doc = serde_json::json!({"schema": "shipmaster-error", "version": 1, "what": "x"});
+        assert!(parse_error_doc(doc.to_string().as_bytes()).is_some());
+        let v2 = serde_json::json!({"schema": "shipmaster-error", "version": 2, "what": "x"});
+        assert!(parse_error_doc(v2.to_string().as_bytes()).is_none());
     }
 
     #[test]
