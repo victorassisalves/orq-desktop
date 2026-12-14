@@ -1578,18 +1578,39 @@ mod tests {
         assert!(cfg.text.reasons.contains_key("refused"));
     }
 
-    /// orq's own v1 examples (orq item 085, fixtures/orq-v1/): the refusal reads with its code
-    /// and string args, and the answer document passes check_ack. orq's example masks the
-    /// answer's time as "<now>"; a real one has orq's form, as its `at_row` does.
+    /// orq's own v1 examples (orq item 085, fixtures/orq-v1/), and the same examples once the
+    /// binary is shipmaster (orq item 123, fixtures/shipmaster-v1/: "shipmaster refused: …",
+    /// `by` still "orq"): the refusal reads with its code and string args, and the answer
+    /// document passes check_ack. orq's example masks the answer's time as "<now>"; a real one
+    /// has orq's form, as its `at_row` does.
     #[test]
     fn orq_real_v1_error_and_answer_examples_read() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/orq-v1");
+        for dir in ["orq-v1", "shipmaster-v1"] {
+            real_v1_error_and_answer_read(dir);
+        }
+    }
+
+    fn real_v1_error_and_answer_read(dir: &str) {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fixtures")
+            .join(dir);
         let err = std::fs::read(dir.join("orq-error.json")).unwrap();
         let (refusal, text) = orq::parse_error_doc(&err).expect("an orq-error v1 document");
         assert_eq!(refusal.code, "answer_choice_not_taken");
         assert_eq!(refusal.by, "orq");
         assert!(refusal.why.is_some() && refusal.next.is_some() && !text.is_empty());
         assert_eq!(refusal.args.get("choice").map(String::as_str), Some("hold"));
+        // The same refusal as an older binary prints it on stderr: "orq refused: …" or
+        // "shipmaster refused: …" read alike, by the line's shape and not by a name.
+        let lines = orq::parse_refusal(&text).expect("a <by> refused: line");
+        assert_eq!(
+            (lines.what, lines.why, lines.next),
+            (
+                refusal.what.clone(),
+                refusal.why.clone(),
+                refusal.next.clone()
+            )
+        );
         let mut ans: Value =
             serde_json::from_slice(&std::fs::read(dir.join("orq-answer.json")).unwrap()).unwrap();
         assert!(is_orq_time(ans["answer"]["at_row"].as_str().unwrap()));

@@ -5,9 +5,11 @@
 # once orq has them, item 117's five orq-watch golden files into fixtures/orq-watch/.
 # Reads with `git show`: the orq checkout is never changed.
 #
-#   scripts/sync-orq-fixtures.sh [orq checkout] [ref]
+#   scripts/sync-orq-fixtures.sh [orq checkout] [ref] [out]
 #
-# Defaults: ../shipcraft-orchestrator next to this repo, and origin/main (fetch it first).
+# Defaults: ../shipcraft-orchestrator next to this repo, origin/main (fetch it first), and
+# fixtures/orq-v1. Another `out` (fixtures/shipmaster-v1: the examples once the binary is
+# shipmaster, orq item 123) takes only the five v1 examples, never the orq-watch files.
 # orq's rule (ADR-012, json-snapshots amendment): these files change only by a new key or a
 # text value; a key is never renamed, removed, or given another type. tests/orq-v1.test.js
 # runs each through SHAPES and the eight screens.
@@ -15,7 +17,7 @@ set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 orq=${1:-"$here/../shipcraft-orchestrator"}
 ref=${2:-origin/main}
-out="$here/fixtures/orq-v1"
+out="$here/${3:-fixtures/orq-v1}"
 commit=$(git -C "$orq" rev-parse --verify "$ref^{commit}")
 # The crates are named shipmaster-* since orq 3152a17 (ADR-016, step R3); an older ref has orq-cli.
 src=crates/shipmaster-cli/tests/fixtures/json-v1
@@ -30,7 +32,8 @@ done
   echo "subject $(git -C "$orq" log -1 --format=%s "$commit")"
   echo "path $src"
 } > "$out/SOURCE"
-echo "fixtures/orq-v1: the five v1 examples from orq $(git -C "$orq" rev-parse --short "$commit")"
+echo "${3:-fixtures/orq-v1}: the five v1 examples from orq $(git -C "$orq" rev-parse --short "$commit")"
+[ "${3:-fixtures/orq-v1}" = fixtures/orq-v1 ] || exit 0
 # orq item 117's five orq-watch golden files, once orq has them. Until then fixtures/orq-watch/
 # holds copies hand-written from the item's doc, and stays as it is.
 watch="$here/fixtures/orq-watch"

@@ -1,0 +1,3 @@
+commit f1c720b19520009916172ecf4f399c1ed4e0eac8
+subject feat: item 123, The command is shipmaster and names itself (#164)
+path crates/shipmaster-cli/tests/fixtures/json-v1
