@@ -1,33 +1,53 @@
 // @ts-check
-// orq item 124 (docs/items/item-124-json-documents-are-shipmaster.md): the six documents are
-// named shipmaster-status, -pending, -report, -error, -answer and -watch, each a new schema at
-// version 1 with no key, type or other value changed, and the program's own refusals say
-// "by":"shipmaster" (a tool's by, shipcraft, git or gh, stays). The binary prints only the new
-// names. For one release the app takes orq-X and shipmaster-X v1 as the same document, and
-// both "orq" and "shipmaster" as the program itself. The variant here is the goldens with the
-// schema and the program's `by` swapped (as bbb9fc7 swapped the text): every screen and refusal
-// card must draw exactly as from the orq names.
+// orq item 124 (orq b7326b5, PR 168): the six documents are named shipmaster-status, -pending,
+// -report, -error, -answer and -watch, each a new schema at version 1 with no key, type or other
+// value changed, and the program's own refusals say "by":"shipmaster" (a tool's by, shipcraft,
+// git or gh, stays). The binary prints only the new names. fixtures/shipmaster-124/ holds orq's
+// real goldens from that commit (scripts/sync-orq-fixtures.sh … b7326b5 fixtures/shipmaster-124).
+// For one release the app also takes the orq-* names: fixtures/shipmaster-v1/ (item 123, the
+// same documents named orq-*) and fixtures/orq-watch/ stay as that compatibility case. Every
+// screen, refusal card and watch check must read both the same.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { str } from '../src/js/html.js';
 import { docProblem, schemaIs, isSelf } from '../src/js/contract.js';
 import { outcomeCard } from '../src/js/screens/errors.js';
 import { SCREENS, PT, EN, ctx } from './helpers.js';
 
 const read = (/** @type {string} */ p) => JSON.parse(readFileSync(new URL('../fixtures/' + p, import.meta.url), 'utf8'));
-const NAMES = ['orq-status', 'orq-pending', 'orq-report', 'orq-error', 'orq-answer'];
-const SHIP = Object.fromEntries(NAMES.map((s) => [s, read('shipmaster-v1/' + s + '.json')]));
-const WATCH = ['live', 'finished', 'dead', 'no-run', 'paged'].map((s) => read('orq-watch/orq-watch-' + s + '.json'));
-const ERRORS = readdirSync(new URL('../fixtures/orq-error', import.meta.url)).map((f) => read('orq-error/' + f));
+const DOCS = ['status', 'pending', 'report', 'error', 'answer'];
+const STATES = ['live', 'finished', 'dead', 'no-run', 'paged'];
+/** Item 124's real goldens, by bare name. */
+const NEW = Object.fromEntries([...DOCS, ...STATES.map((s) => 'watch-' + s)].map((n) => [n, read('shipmaster-124/shipmaster-' + n + '.json')]));
+/** The same documents under the orq-* names (item 123, and the watch goldens of orq 3152a17). */
+const OLD = Object.fromEntries([
+  ...DOCS.map((n) => [n, read('shipmaster-v1/orq-' + n + '.json')]),
+  ...STATES.map((s) => ['watch-' + s, read('orq-watch/orq-watch-' + s + '.json')]),
+]);
 
-/** The item-124 variant: the schema renamed, the program's own `by` renamed, nothing else. */
+/** What item 124 changed: the schema's prefix, and the program's own `by`. */
 const as124 = (/** @type {any} */ d) => {
   const v = JSON.parse(JSON.stringify(d));
   v.schema = String(d.schema).replace(/^orq-/, 'shipmaster-');
   if (v.by === 'orq') v.by = 'shipmaster';
   return v;
 };
+
+test('SOURCE: the shipmaster-* goldens come from orq item 124 (b7326b5)', () => {
+  const src = readFileSync(new URL('../fixtures/shipmaster-124/SOURCE', import.meta.url), 'utf8');
+  assert.match(src, /^commit b7326b5[0-9a-f]{33}$/m);
+  assert.match(src, /^path crates\/shipmaster-cli\/tests\/fixtures\/json-v1$/m);
+});
+
+test("the real goldens differ from the orq-* ones only by the schema prefix and the program's by", () => {
+  for (const n of Object.keys(NEW)) {
+    assert.equal(NEW[n].schema, 'shipmaster-' + n.replace(/-(live|finished|dead|no-run|paged)$/, ''), n);
+    assert.deepEqual(NEW[n], as124(OLD[n]), n);
+  }
+  assert.equal(OLD.error.by, 'orq');
+  assert.equal(NEW.error.by, 'shipmaster');
+});
 
 test('schemaIs takes both prefixes of the same document, and nothing near them', () => {
   for (const kind of /** @type {const} */ (['status', 'pending', 'report', 'watch'])) {
@@ -48,16 +68,17 @@ test('schemaIs takes both prefixes of the same document, and nothing near them',
   assert.ok(!schemaIs('shipmaster-status', 'pending'));
 });
 
-test('the renamed goldens pass the check; a wrong kind or version under the new name fails', () => {
+test('both names pass the check; a wrong kind or version under the new name fails', () => {
   for (const kind of /** @type {const} */ (['status', 'pending', 'report'])) {
-    const d = as124(SHIP['orq-' + kind]);
-    assert.equal(d.schema, 'shipmaster-' + kind);
-    assert.equal(docProblem(kind, d), null, kind);
-    assert.equal(docProblem(kind, SHIP['orq-' + kind]), null, kind + ' (orq name)');
-    assert.equal(docProblem(kind, { ...d, version: 2 }), 'version 2 of orq-' + kind + '; this app reads version 1 only');
+    assert.equal(docProblem(kind, NEW[kind]), null, kind);
+    assert.equal(docProblem(kind, OLD[kind]), null, kind + ' (orq name)');
+    assert.equal(docProblem(kind, { ...NEW[kind], version: 2 }), 'version 2 of orq-' + kind + '; this app reads version 1 only');
   }
-  for (const w of WATCH) assert.equal(docProblem('watch', as124(w)), null, 'watch');
-  assert.match(docProblem('pending', as124(SHIP['orq-status'])) || '', /schema "shipmaster-status", expected "orq-pending" or "shipmaster-pending"/);
+  for (const s of STATES) {
+    assert.equal(docProblem('watch', NEW['watch-' + s]), null, s);
+    assert.equal(docProblem('watch', OLD['watch-' + s]), null, s + ' (orq name)');
+  }
+  assert.match(docProblem('pending', NEW.status) || '', /schema "shipmaster-status", expected "orq-pending" or "shipmaster-pending"/);
 });
 
 test('"orq" and "shipmaster" are both the program; a tool is not', () => {
@@ -65,36 +86,34 @@ test('"orq" and "shipmaster" are both the program; a tool is not', () => {
   for (const by of ['shipcraft', 'git', 'gh', 'Shipmaster', '', null]) assert.ok(!isSelf(by), String(by));
 });
 
-test('each screen draws the item-124 goldens exactly as the orq-named ones, in both languages', () => {
-  const docs = (/** @type {(d: any) => any} */ f, /** @type {any} */ i) => ({
+test('each screen draws the real shipmaster-* goldens exactly as the orq-* ones, in both languages', () => {
+  const docs = (/** @type {any} */ D, /** @type {any} */ i) => ({
     i,
-    status: f(SHIP['orq-status']),
-    pending: f(SHIP['orq-pending']),
-    reports: [{ project: 'p1', path: '/p1', doc: f(SHIP['orq-report']) }],
+    status: D.status,
+    pending: D.pending,
+    reports: [{ project: 'p1', path: '/p1', doc: D.report }],
   });
   for (const i of [PT, EN])
     for (const [name, m] of Object.entries(SCREENS)) {
-      const before = str(m.render(ctx(docs((d) => d, i))));
-      assert.equal(str(m.render(ctx(docs(as124, i)))), before, i.locale + ' ' + name);
+      const before = str(m.render(ctx(docs(OLD, i))));
+      assert.equal(str(m.render(ctx(docs(NEW, i)))), before, i.locale + ' ' + name);
       assert.doesNotMatch(before, /data-kind="(bad|error)"|class="card err/, i.locale + ' ' + name + ' reads');
     }
 });
 
-test('a refusal card reads the same with "by":"shipmaster" as with "by":"orq"; a tool still shows as passed on', () => {
+test('the refusal card reads the same from "by":"shipmaster" as from "by":"orq"; a tool still shows as passed on', () => {
   const card = (/** @type {any} */ E, /** @type {any} */ i) => {
     const args = Object.fromEntries(Object.entries(E.args || {}).filter(([, v]) => typeof v === 'string'));
     const out = { kind: 'refused', text: E.text, refusal: { what: E.what, why: E.why || null, next: E.next || null, code: E.code, by: E.by, args } };
-    return str(outcomeCard(i, 'status …', out));
+    return str(outcomeCard(i, 'answer …', out));
   };
-  let tools = 0;
-  for (const E of [SHIP['orq-error'], ...ERRORS]) {
-    const ship = as124(E);
-    assert.equal(ship.by, E.by === 'orq' ? 'shipmaster' : E.by);
-    for (const i of [PT, EN]) assert.equal(card(ship, i), card(E, i), i.locale + ' ' + E.code);
-    if (E.by !== 'orq') {
-      tools++;
-      assert.match(card(ship, EN), /data-by/, 'a tool refusal still says who refused');
-    }
+  for (const i of [PT, EN]) {
+    const h = card(NEW.error, i);
+    assert.equal(h, card(OLD.error, i), i.locale);
+    assert.match(h, /data-code="answer_choice_not_taken"/);
+    assert.doesNotMatch(h, /data-by/, i.locale + ': the program itself is never "passed on"');
   }
-  assert.ok(tools > 0, 'a tool refusal is among the goldens');
+  const tool = read('orq-error/report-refused-by-shipcraft.json');
+  assert.equal(tool.by, 'shipcraft');
+  assert.match(card(tool, EN), /data-by[^>]*>shipcraft refused; shipmaster passed it on/);
 });

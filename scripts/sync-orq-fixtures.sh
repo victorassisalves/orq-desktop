@@ -8,8 +8,11 @@
 #   scripts/sync-orq-fixtures.sh [orq checkout] [ref] [out]
 #
 # Defaults: ../shipcraft-orchestrator next to this repo, origin/main (fetch it first), and
-# fixtures/orq-v1. Another `out` (fixtures/shipmaster-v1: the examples once the binary is
-# shipmaster, orq item 123) takes only the five v1 examples, never the orq-watch files.
+# fixtures/orq-v1. Another `out` takes only what that commit has in json-v1, never the files of
+# fixtures/orq-watch: fixtures/shipmaster-v1 holds orq item 123's five orq-* examples (the
+# binary is shipmaster, the schemas still orq-*), and fixtures/shipmaster-124 holds item 124's
+# ten shipmaster-* examples (the schemas and the program's own `by` are shipmaster). The orq-*
+# folders stay as the compatibility case while the app takes both prefixes.
 # orq's rule (ADR-012, json-snapshots amendment): these files change only by a new key or a
 # text value; a key is never renamed, removed, or given another type. tests/orq-v1.test.js
 # runs each through SHAPES and the eight screens.
@@ -22,17 +25,23 @@ commit=$(git -C "$orq" rev-parse --verify "$ref^{commit}")
 # The crates are named shipmaster-* since orq 3152a17 (ADR-016, step R3); an older ref has orq-cli.
 src=crates/shipmaster-cli/tests/fixtures/json-v1
 git -C "$orq" cat-file -e "$commit:$src" 2>/dev/null || src=crates/orq-cli/tests/fixtures/json-v1
+# Since orq item 124 (b7326b5) the files and their schemas are named shipmaster-*, and the five
+# watch files sit beside them; before, orq-*.
+prefix=orq
+git -C "$orq" cat-file -e "$commit:$src/shipmaster-status.json" 2>/dev/null && prefix=shipmaster
+names="status pending report error answer"
+[ "$prefix" = shipmaster ] && names="$names watch-live watch-finished watch-dead watch-no-run watch-paged"
 mkdir -p "$out"
-for schema in orq-status orq-pending orq-report orq-error orq-answer; do
-  git -C "$orq" show "$commit:$src/$schema.json" > "$out/$schema.json.tmp"
-  mv "$out/$schema.json.tmp" "$out/$schema.json"
+for name in $names; do
+  git -C "$orq" show "$commit:$src/$prefix-$name.json" > "$out/$prefix-$name.json.tmp"
+  mv "$out/$prefix-$name.json.tmp" "$out/$prefix-$name.json"
 done
 {
   echo "commit $commit"
   echo "subject $(git -C "$orq" log -1 --format=%s "$commit")"
   echo "path $src"
 } > "$out/SOURCE"
-echo "${3:-fixtures/orq-v1}: the five v1 examples from orq $(git -C "$orq" rev-parse --short "$commit")"
+echo "${3:-fixtures/orq-v1}: the $prefix-* v1 examples from orq $(git -C "$orq" rev-parse --short "$commit")"
 [ "${3:-fixtures/orq-v1}" = fixtures/orq-v1 ] || exit 0
 # orq item 117's five orq-watch golden files, once orq has them. Until then fixtures/orq-watch/
 # holds copies hand-written from the item's doc, and stays as it is.

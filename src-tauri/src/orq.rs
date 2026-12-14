@@ -1273,67 +1273,67 @@ mod tests {
         assert_eq!(r.next, None);
     }
 
-    /// orq item 124: the same v1 documents named `shipmaster-X`, and the program's own `by`
-    /// "shipmaster". Each golden renamed reads as the original; a near name does not.
+    /// orq item 124 (b7326b5): the same v1 documents named `shipmaster-X`, and the program's own
+    /// `by` "shipmaster". Its real goldens (fixtures/shipmaster-124) and the orq-* ones they
+    /// replace (kept while the app takes both) read alike; a near name does not.
     #[test]
     fn item_124_shipmaster_schemas_read_as_the_same_documents() {
-        let rename = |text: &str, from: &str| -> (Value, Value) {
-            let v: Value = serde_json::from_str(text).unwrap();
-            let mut s = v.clone();
-            s["schema"] = Value::String(from.replacen("orq-", "shipmaster-", 1));
-            if s.get("by").and_then(Value::as_str) == Some("orq") {
-                s["by"] = Value::String("shipmaster".into());
-            }
-            (v, s)
-        };
         let mut docs = vec![
-            (Sub::Status, "shipmaster-v1/orq-status.json".to_string()),
-            (Sub::Pending, "shipmaster-v1/orq-pending.json".to_string()),
-            (Sub::Report, "shipmaster-v1/orq-report.json".to_string()),
-            (Sub::Answer, "shipmaster-v1/orq-answer.json".to_string()),
+            (
+                Sub::Status,
+                "status",
+                "shipmaster-v1/orq-status.json".to_string(),
+            ),
+            (
+                Sub::Pending,
+                "pending",
+                "shipmaster-v1/orq-pending.json".to_string(),
+            ),
+            (
+                Sub::Report,
+                "report",
+                "shipmaster-v1/orq-report.json".to_string(),
+            ),
+            (
+                Sub::Answer,
+                "answer",
+                "shipmaster-v1/orq-answer.json".to_string(),
+            ),
         ];
         for state in ["live", "finished", "dead", "no-run", "paged"] {
-            docs.push((Sub::Watch, format!("orq-watch/orq-watch-{state}.json")));
-        }
-        for (sub, f) in &docs {
-            let (orig, ship) = rename(&fixture(f), sub.schema());
-            let read =
-                check_doc(*sub, ship.to_string().as_bytes()).unwrap_or_else(|e| panic!("{f}: {e}"));
-            assert_eq!(read, ship, "{f}");
-            check_doc(*sub, orig.to_string().as_bytes()).unwrap_or_else(|e| panic!("{f}: {e}"));
-        }
-        let mut errors = vec!["shipmaster-v1/orq-error.json".to_string()];
-        for e in std::fs::read_dir(format!("{FIX}/orq-error")).unwrap() {
-            errors.push(format!(
-                "orq-error/{}",
-                e.unwrap().file_name().to_string_lossy()
+            docs.push((
+                Sub::Watch,
+                ["watch-", state].concat().leak(),
+                format!("orq-watch/orq-watch-{state}.json"),
             ));
         }
-        for f in &errors {
-            let (orig, ship) = rename(&fixture(f), "orq-error");
-            let (a, ta) =
-                parse_error_doc(orig.to_string().as_bytes()).unwrap_or_else(|| panic!("{f}"));
-            let (b, tb) =
-                parse_error_doc(ship.to_string().as_bytes()).unwrap_or_else(|| panic!("{f}"));
-            assert_eq!(ta, tb, "{f}");
-            let want = if a.by == "orq" {
-                "shipmaster"
-            } else {
-                a.by.as_str()
-            };
+        for (sub, name, old) in &docs {
+            let new = format!("shipmaster-124/shipmaster-{name}.json");
+            let a =
+                check_doc(*sub, fixture(old).as_bytes()).unwrap_or_else(|e| panic!("{old}: {e}"));
+            let b =
+                check_doc(*sub, fixture(&new).as_bytes()).unwrap_or_else(|e| panic!("{new}: {e}"));
             assert_eq!(
-                b.by, want,
-                "{f}: the program's own by changes, a tool's does not"
+                b["schema"],
+                format!("shipmaster-{}", base(sub.schema())),
+                "{new}"
             );
-            assert_eq!(
-                Refusal {
-                    by: a.by.clone(),
-                    ..b.clone()
-                },
-                a,
-                "{f}"
-            );
+            let mut b_as_old = b.clone();
+            b_as_old["schema"] = a["schema"].clone();
+            assert_eq!(b_as_old, a, "{new}: only the schema differs");
         }
+        let (a, ta) = parse_error_doc(fixture("shipmaster-v1/orq-error.json").as_bytes()).unwrap();
+        let (b, tb) =
+            parse_error_doc(fixture("shipmaster-124/shipmaster-error.json").as_bytes()).unwrap();
+        assert_eq!((a.by.as_str(), b.by.as_str()), ("orq", "shipmaster"));
+        assert_eq!(ta, tb);
+        assert_eq!(
+            Refusal {
+                by: "orq".into(),
+                ..b
+            },
+            a
+        );
         let status = fixture("status-real.json");
         for bad in [
             "shipmaster-pending",

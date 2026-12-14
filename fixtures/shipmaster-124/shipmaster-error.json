@@ -1,0 +1,22 @@
+{
+  "args": {
+    "action": "clean_branch",
+    "choice": "hold",
+    "file": "<root>/queues/q.toml",
+    "id": "p1/903/branch_exists"
+  },
+  "by": "shipmaster",
+  "code": "answer_choice_not_taken",
+  "command": "answer",
+  "lines": [
+    "shipmaster refused: p1/903/branch_exists takes no answer hold",
+    "Why: its action is clean_branch; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry",
+    "Next: do what its next line in shipmaster pending <root>/queues/q.toml says"
+  ],
+  "next": "do what its next line in shipmaster pending <root>/queues/q.toml says",
+  "schema": "shipmaster-error",
+  "text": "shipmaster refused: p1/903/branch_exists takes no answer hold\nWhy: its action is clean_branch; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry\nNext: do what its next line in shipmaster pending <root>/queues/q.toml says",
+  "version": 1,
+  "what": "p1/903/branch_exists takes no answer hold",
+  "why": "its action is clean_branch; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry"
+}
