@@ -2,7 +2,7 @@
 // Slots, PR and CI: slots from orq status; fix rounds and PRs from orq report.
 import { html } from '../html.js';
 import { arr, obj } from '../contract.js';
-import { src, inScope, heading, limitBadge, median, latestStart, byNewest, loading, seal } from '../ui.js';
+import { src, cmd, inScope, heading, limitBadge, median, latestStart, byNewest, loading, seal } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -52,14 +52,14 @@ export function render(c) {
       </div>
       <div class="slots mt8">${arr(slots[k]).map((s) => cell(s, kind))}</div>
     </div>`;
-  return html`${heading(i, 'runners.title', scope, src(i, 'orq status + orq report'))}
+  return html`${heading(i, 'runners.title', scope, src(i, cmd(c, 'orq status + orq report')))}
     <p class="lead">${i.t('runners.lead')}</p>
     <div class="grid g2">
       ${slotCard('runners.runner_slots', 'limit.runners', 'runners', 'runner')}${slotCard('runners.session_slots', 'limit.sessions', 'sessions', 'session')}
     </div>
     <div class="grid g2 mt12">
       <div class="card">
-        <h2 class="mt0">${i.t('runners.fix_rounds')} ${src(i, 'orq report: rounds[]')}</h2>
+        <h2 class="mt0">${i.t('runners.fix_rounds')} ${src(i, cmd(c, 'orq report: rounds[]'))}</h2>
         ${
           wait
             ? html`<p class="small">${loading(i)}</p>`
@@ -95,7 +95,7 @@ export function render(c) {
         }
       </div>
       <div class="card">
-        <h2 class="mt0">${i.t('runners.merged_prs')} ${src(i, 'orq report: shipcraft.prs[]')}</h2>
+        <h2 class="mt0">${i.t('runners.merged_prs')} ${src(i, cmd(c, 'orq report: shipcraft.prs[]'))}</h2>
         <p class="small" data-merge-median>${wait ? loading(i) : i.t('runners.merge_median', { d: i.dur(median(merges)), n: merges.length })}</p>
         ${
           wait

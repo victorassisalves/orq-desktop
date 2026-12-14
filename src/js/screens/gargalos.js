@@ -2,7 +2,7 @@
 // Bottlenecks: the snapshot of now (orq status, orq pending) and the measured latencies (orq report).
 import { html } from '../html.js';
 import { arr, obj, dict } from '../contract.js';
-import { src, inScope, heading, median, outsideMedian, loading, tile, bar, seal, usedOf } from '../ui.js';
+import { src, cmd, inScope, heading, median, outsideMedian, loading, tile, bar, seal, usedOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -82,7 +82,7 @@ export function render(c) {
     tile('no-fix', share(noFix, its.length), i.t('garg.no_fix'), sub('garg.n_items', { n: its.length }), wait),
     tile('pending', pendingN == null ? i.t('common.none') : i.num(pendingN), i.t('garg.pending'), i.t('garg.pending_d')),
   ];
-  return html`${heading(i, 'garg.title', scope, src(i, 'orq status + orq pending + orq report'))}
+  return html`${heading(i, 'garg.title', scope, src(i, cmd(c, 'orq status + orq pending + orq report')))}
     <p class="lead">${i.t('garg.lead')}</p>
     <div class="grid g6">${tiles}</div>
     ${verdict}

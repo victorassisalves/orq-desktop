@@ -4,7 +4,7 @@
 // closes on Esc or its button (app.js keeps which one is open: Ctx.detail).
 import { html } from '../html.js';
 import { arr, obj, CODES } from '../contract.js';
-import { itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf, displayIdOf } from '../ui.js';
+import { binOf, itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf, displayIdOf } from '../ui.js';
 import { liveSection } from './live.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -62,7 +62,7 @@ export function detailPanel(c) {
         : none;
   // "Ao vivo" (orq watch, orq item 117): right under the title while the item runs, after the fields otherwise.
   const w = c.watch && c.watch.key === detailKey(e) ? c.watch : null;
-  const live = liveSection(i, w);
+  const live = liveSection(i, w, binOf(c));
   const liveTop = e.state === 'running';
   return html`<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" data-detail="${detailKey(e)}" data-key="detail-drawer">
     <div class="row">

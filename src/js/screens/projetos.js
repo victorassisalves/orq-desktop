@@ -2,7 +2,7 @@
 // Projects: each project of the queue and what orq status reads of each item.
 import { html } from '../html.js';
 import { arr, obj } from '../contract.js';
-import { src, inScope, heading, limitBadge, lastRowText, baseBadge, gapList } from '../ui.js';
+import { src, cmd, inScope, heading, limitBadge, lastRowText, baseBadge, gapList } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -35,7 +35,7 @@ export function render(c) {
   const projects = arr(doc.projects)
     .map(obj)
     .filter((p) => inScope(scope, p.name));
-  return html`${heading(i, 'proj.title', 'all', src(i, 'orq status --json'))}
+  return html`${heading(i, 'proj.title', 'all', src(i, cmd(c, 'orq status --json')))}
     <p class="lead">${i.t('proj.lead')}</p>
     ${projects.length ? '' : html`<p class="muted" data-empty="projects">${i.t('proj.none')}</p>`}
     ${projects.map(

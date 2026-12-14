@@ -52,7 +52,7 @@ const ID = 'p1/901/refused/red-1';
 const BEFORE = fx('answer/pending-before.json');
 const HELD = fx('answer/pending-held.json');
 const ACK = fx('answer/answer-hold.json');
-const INFO = { queue: null, wsl: false, orq: '/usr/local/bin/orq', front: 'x', platform: 'macos' };
+const INFO = { queue: null, wsl: false, orq: '/usr/local/bin/orq', bin: 'orq', front: 'x', platform: 'macos' };
 
 /** What orq refused, as the backend passes it on. @param {string} name */
 const refusal = (name) => {

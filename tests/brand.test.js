@@ -138,8 +138,8 @@ test('product name: Shipmaster in the window, the bundle and the sidebar; the id
   assert.equal(conf.identifier, 'dev.drakentide.orq-desktop', 'Victor decides the identifier');
   assert.match(read('src/index.html'), /<title>Shipmaster<\/title>/);
   assert.match(read('scripts/check-bundle.cjs'), /'Shipmaster\.app'/);
-  // The command still is orq: the not-found state keeps its name (items 123 to 125).
-  assert.match(read('src/js/catalog.js'), /'setup\.no_orq': 'O app não achou o orq\.'/);
+  // The not-found state names the binary the app looks for (prototype v9, tests/bin-names.test.js).
+  assert.match(read('src/js/catalog.js'), /'setup\.no_orq': 'O app não achou o \{bin\}\.'/);
   // The icon source is the brand's icon-1024.svg, not the "orq" text seal.
   const icon = read('icon-source.svg');
   assert.match(icon, /aria-label="Shipmaster"/);

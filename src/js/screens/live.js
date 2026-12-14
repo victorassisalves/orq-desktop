@@ -113,12 +113,12 @@ export function liveSay(i, w, id) {
 
 /**
  * The section. `w` is the panel's state for this item, or null before app.js made one.
- * @param {I18n} i @param {WatchState | null} w
+ * @param {I18n} i @param {WatchState | null} w @param {string} bin the found binary (ui.js binOf)
  */
-export function liveSection(i, w) {
+export function liveSection(i, w, bin = 'shipmaster') {
   const head = html`<div class="row">
     <h2 id="watch-h" class="grow m0">${i.t('live.title')}</h2>
-    ${src(i, 'orq watch --json')}
+    ${src(i, bin + ' watch --json')}
   </div>`;
   const again = html`<div class="row mt8">
     <button class="btn sm" data-act="watch-read" data-key="watch-read" title="${i.t('live.read_again_tip')}">${i.t('live.read_again')}</button>

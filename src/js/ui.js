@@ -36,6 +36,26 @@ import { arr, obj } from './contract.js';
 
 export const inScope = (/** @type {string} */ scope, /** @type {unknown} */ project) => scope === 'all' || project === scope;
 
+/**
+ * The binary the app found (app_info.bin, orq-desktop 1246c24): 'shipmaster' or 'orq'; when
+ * none was found, or it has another name, the new name. Read from the context at draw time,
+ * never kept from load: app_info is read again when the binary goes missing.
+ * @param {{ info?: any } | null | undefined} c @returns {'shipmaster' | 'orq'}
+ */
+export const binOf = (c) => {
+  const b = c && c.info && c.info.bin;
+  return b === 'orq' || b === 'shipmaster' ? b : 'shipmaster';
+};
+
+/**
+ * A command the app writes, as shown: each "orq" that starts a command (the first word, or
+ * after "+ ") takes the found binary's name (prototype v9). Only for the commands the app
+ * writes itself: the text the binary prints (`text`, `next`, `refusal`, the pending entry's
+ * command) is shown as it arrives, and schemas, `by`, `.orq`, ORQ_* and project names stay.
+ * @param {{ info?: any } | null | undefined} c @param {string} s
+ */
+export const cmd = (c, s) => s.replace(/(^|\+ )orq(?=[ :]|$)/g, (_, pre) => pre + binOf(c));
+
 /** Where the data comes from: an orq command, shown as code. */
 export const src = (/** @type {I18n} */ i, /** @type {string} */ cmd) => html`<span class="badge src" title="${i.t('ui.source')}">${cmd}</span>`;
 

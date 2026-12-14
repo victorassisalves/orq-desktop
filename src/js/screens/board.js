@@ -3,7 +3,23 @@
 // Concluído. Order is the queue file's; nobody drags cards here.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
-import { src, inScope, heading, limitBadge, usedOf, itemOf, baseBadge, STAGES, stageOf, cardBadge, phaseMeta, titleOf, displayIdOf, idTitle } from '../ui.js';
+import {
+  src,
+  cmd,
+  inScope,
+  heading,
+  limitBadge,
+  usedOf,
+  itemOf,
+  baseBadge,
+  STAGES,
+  stageOf,
+  cardBadge,
+  phaseMeta,
+  titleOf,
+  displayIdOf,
+  idTitle,
+} from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
 import { scopeOf, activeIn, countOf, emptyState } from './fbar.js';
@@ -100,7 +116,7 @@ export function render(c) {
   // A merge that waits for you is in Espera você, even while its orq run is alive (pipeline.js boardEntry).
   const entries = all.filter((e) => e.list === 'now').map((e) => boardEntry(c.pending, e));
   const later = all.filter((e) => e.list === 'next' || e.list === 'later').length;
-  const head = heading(i, 'board.title', scope, src(i, 'orq status --json'));
+  const head = heading(i, 'board.title', scope, src(i, cmd(c, 'orq status --json')));
   const toRoadmap = later
     ? html`<p class="small muted" data-later="${later}">
         ${i.t('board.later', { n: later })} <button class="btn link sm" data-act="go" data-v="roadmap">${i.t('board.see_roadmap')}</button>

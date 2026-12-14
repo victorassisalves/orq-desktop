@@ -3,7 +3,7 @@
 // list-price estimate, not a bill); codex reports none. Tokens are never summed across agents.
 import { html } from '../html.js';
 import { arr, obj, dict, RESULT_KEYS } from '../contract.js';
-import { src, heading, latestStart, byNewest, bar, seal } from '../ui.js';
+import { src, cmd, heading, latestStart, byNewest, bar, seal } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 const TOKEN_KEYS = ['input', 'cache_read', 'cache_write', 'output', 'reasoning'];
@@ -60,7 +60,7 @@ function costOf(i, t) {
 export function render(c) {
   const { i, scope } = c;
   const reps = (c.reports || []).filter((r) => scope === 'all' || r.project === scope);
-  const head = heading(i, 'uso.title', scope, src(i, 'orq report <project> --json'));
+  const head = heading(i, 'uso.title', scope, src(i, cmd(c, 'orq report <project> --json')));
   if (c.reports == null)
     return html`${head}
       <p class="muted" data-loading>${i.t('uso.reading')}</p>`;

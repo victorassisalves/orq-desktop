@@ -3,7 +3,7 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf } from '../ui.js';
+import { src, cmd, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
 import { scopeOf, activeIn, emptyState } from './fbar.js';
@@ -56,7 +56,7 @@ export function render(c) {
       })}${l.length ? '' : html`<p class="muted small mt8">${fa && all.length ? i.t('filter.lane_none') : i.t('roadmap.none')}</p>`}
     </section>`;
   };
-  return html`${heading(i, 'roadmap.title', scope, src(i, 'orq status --json'))}
+  return html`${heading(i, 'roadmap.title', scope, src(i, cmd(c, 'orq status --json')))}
     <p class="lead">${i.t('roadmap.lead')}</p>
     ${fa && entries.length && !shownAll ? emptyState(c) : ''}
     <div class="lanes">

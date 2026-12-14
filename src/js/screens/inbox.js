@@ -5,7 +5,7 @@
 // showing the exact command; the backend checks the answer against the last pending again.
 import { html } from '../html.js';
 import { arr, obj, actionCode, offeredAnswers, EVIDENCE_KEYS } from '../contract.js';
-import { src, inScope, heading, off } from '../ui.js';
+import { src, cmd, inScope, heading, off } from '../ui.js';
 import { outcomeCard } from './errors.js';
 import { pendingPasses } from '../filters.js';
 import { activeIn, emptyState } from './fbar.js';
@@ -134,7 +134,7 @@ function answerControls(c, pe) {
         >
           <h3 class="m0" id="${titleId}">${i.t('answer.confirm_title')}</h3>
           <p class="small m0" id="${titleId}-lead">${i.t('answer.confirm_lead', { choice: label(ask.choice) })}</p>
-          <code class="mono small break" data-answer-command>${answerCommand(file, id, ask.choice)}</code>
+          <code class="mono small break" data-answer-command>${cmd(c, answerCommand(file, id, ask.choice))}</code>
           <div class="row mt6">
             <button class="btn sm" data-act="answer-cancel" data-key="answer-cancel-${id}">${i.t('answer.cancel')}</button
             ><button class="btn sm primary" data-act="answer-confirm" data-id="${id}" data-v="${ask.choice}" data-key="answer-confirm-${id}">
@@ -166,7 +166,7 @@ export function lastAnswer(c, last, file) {
   // No role="alert" here: a re-render replaces this node and would announce it again; the
   // app announces the result once, in the page's #announce region.
   return html`<div class="mt6" data-answer-result="${last.id}" data-key="answer-result-${last.id}" tabindex="-1">
-    ${outcomeCard(i, answerCommand(file, last.id, last.choice), last.out)}${uncertain}${tried}${reread}
+    ${outcomeCard(i, cmd(c, answerCommand(file, last.id, last.choice)), last.out)}${uncertain}${tried}${reread}
     <div class="row mt6"><button class="btn sm" data-act="answer-dismiss" data-key="answer-dismiss-${last.id}">${i.t('answer.dismiss')}</button></div>
   </div>`;
 }
@@ -206,7 +206,7 @@ export function render(c) {
   // The last answer's refusal for an id pending no longer lists (answer_id_unknown): on top.
   const st = c.answer;
   const gone = st && st.last && !all.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
-  return html`${heading(i, 'inbox.title', scope, src(i, 'orq pending --json'))}
+  return html`${heading(i, 'inbox.title', scope, src(i, cmd(c, 'orq pending --json')))}
     <p class="lead">${i.t('inbox.lead')}</p>
     ${gone}
     <div class="row mb8">

@@ -14,7 +14,7 @@ import { boardByOf } from './pipeline.js';
 import { chips as filterChips } from './screens/fbar.js';
 import { createWatch, pollWatch, markSeen, hasRunning, WATCH_POLL_MS } from './watch.js';
 import { liveSay } from './screens/live.js';
-import { itemOf, displayIdOf } from './ui.js';
+import { itemOf, displayIdOf, cmd, binOf } from './ui.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
 import * as roadmap from './screens/roadmap.js';
@@ -603,10 +603,10 @@ export function createApp(env) {
     return html`${
       info.orq_error
         ? html`<div class="card refusal" data-kind="not_found">
-            <b>${i.t('setup.no_orq')}</b>
+            <b>${i.t('setup.no_orq', { bin: binOf({ info: UI.info }) })}</b>
             <p class="small mono">${info.orq_error}</p>
-            <p class="small">${i.t('setup.no_orq_hint', { file: info.config_file || 'config.json' })}</p>
-            ${info.platform === 'windows' ? html`<p class="small" data-wsl-hint>${i.t('setup.no_orq_wsl_hint')}</p>` : ''}
+            <p class="small">${i.t('setup.no_orq_hint', { file: info.config_file || 'config.json', bin: binOf({ info: UI.info }) })}</p>
+            ${info.platform === 'windows' ? html`<p class="small" data-wsl-hint>${i.t('setup.no_orq_wsl_hint', { bin: binOf({ info: UI.info }) })}</p>` : ''}
           </div>`
         : ''
     }
@@ -651,16 +651,17 @@ export function createApp(env) {
     let missingDoc = false;
     for (const d of v.needs) {
       const err = s.err[d];
-      if (err) parts.push(['err-' + d, errBlock('orq ' + d + ' ' + s.queue + ' --json', err, s[d] ? s.at[d] : 0)]);
+      if (err) parts.push(['err-' + d, errBlock(cmd({ info: UI.info }, 'orq ' + d + ' ' + s.queue + ' --json'), err, s[d] ? s.at[d] : 0)]);
       if (!s[d]) {
         missingDoc = true;
-        if (!err) parts.push(['loading-' + d, html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: 'orq ' + d })}</p>`]);
+        if (!err) parts.push(['loading-' + d, html`<p class="muted" data-loading>${i.t('ui.reading', { cmd: cmd({ info: UI.info }, 'orq ' + d) })}</p>`]);
         else if (d === 'status' && v.report) parts.push(['needs-status', html`<p class="small muted">${i.t('err.report_needs_status')}</p>`]);
       }
     }
     if (missingDoc) return out();
     if (v.report) {
-      for (const r of sched.reportErrors(UI.project)) parts.push(['err-report-' + r.project, errBlock('orq report ' + r.project + ' --json', r.err, r.at)]);
+      for (const r of sched.reportErrors(UI.project))
+        parts.push(['err-report-' + r.project, errBlock(cmd({ info: UI.info }, 'orq report ' + r.project + ' --json'), r.err, r.at)]);
       const rv = sched.reportView(UI.project);
       if (rv.noRuns.length) parts.push(['no-runs', html`<p class="small muted" data-no-runs>${i.t('ui.no_runs', { list: i.list(rv.noRuns) })}</p>`]);
       if (rv.list && rv.waiting.length)

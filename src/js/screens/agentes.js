@@ -3,7 +3,7 @@
 // orq report. The roles themselves live in each project's .shipcraft.toml [roles].
 import { html } from '../html.js';
 import { arr, obj, dict } from '../contract.js';
-import { src, inScope, heading, loading, median, off } from '../ui.js';
+import { src, cmd, inScope, heading, loading, median, off } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 const PHASE_ORDER = ['red', 'green', 'fix', 'draft'];
@@ -57,7 +57,7 @@ export function agentsData(reports) {
 /** @param {Ctx} c */
 export function render(c) {
   const { i, scope } = c;
-  const head = html`${heading(i, 'agents.title', scope, src(i, 'orq report: attempts[].agent, model, effort'))}
+  const head = html`${heading(i, 'agents.title', scope, src(i, cmd(c, 'orq report: attempts[].agent, model, effort')))}
     <p class="lead">${i.t('agents.lead')}</p>`;
   if (c.reports == null)
     return html`${head}
