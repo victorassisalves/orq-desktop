@@ -949,10 +949,36 @@ mod tests {
             Outcome::Ok { doc, .. } => doc,
             o => panic!("hold: {o:?}"),
         };
-        assert_eq!(held["schema"], "orq-answer");
+        // Item 124 renamed the documents and `by`: the binary says which it is, and both are read.
+        let schema = held["schema"].as_str().unwrap().to_string();
+        assert!(orq::schema_is(&schema, "answer"), "{schema}");
+        let name = schema.strip_suffix("-answer").unwrap().to_string();
         let after = pending(&state);
         assert_eq!(after["entries"][0]["held"], true);
         assert_eq!(after["entries"][0]["answer"], held["answer"]);
+        // Inside an agent session the app refuses first, and a binary with item 125 (it is past
+        // item 124's names) refuses too, for either variable, even empty; nothing is written.
+        let rows = Path::new(&q)
+            .with_extension("toml.orq")
+            .join("answers.jsonl");
+        let written = std::fs::read(&rows).unwrap();
+        for mark in orq::SESSION_MARKERS {
+            if name != "shipmaster" {
+                break;
+            }
+            let out = std::process::Command::new(&bin)
+                .args(["answer", &q, ID, "retry", "--json"])
+                .env_remove("SHIPMASTER_SESSION")
+                .env_remove("ORQ_SESSION")
+                .env(mark, "")
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{mark}: {out:?}");
+            let (refusal, _) = orq::parse_error_doc(&out.stdout).unwrap();
+            let why = refusal.why.as_deref().unwrap_or_default();
+            assert!(why.contains(mark), "{mark}: {refusal:?}");
+            assert_eq!(std::fs::read(&rows).unwrap(), written, "{mark}");
+        }
         // An id orq does not list, through the app's check: orq refuses with its code.
         let unknown = answer(&state, &c, &q, "p1/999/refused/red-1", "hold", &real);
         assert_eq!(not_offered_code(&unknown), Some(NOT_OFFERED));
@@ -972,7 +998,7 @@ mod tests {
             } => {
                 assert_eq!(
                     (r.code.as_str(), r.by.as_str()),
-                    ("answer_id_unknown", "orq")
+                    ("answer_id_unknown", name.as_str())
                 );
             }
             o => panic!("late hold: {o:?}"),

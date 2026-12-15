@@ -71,8 +71,8 @@ const lane = (/** @type {string} */ h, /** @type {string} */ id) => (h.split('da
 const col = (/** @type {string} */ h, /** @type {string} */ id) => h.split('data-col="' + id + '"')[1].split('data-col=')[0];
 const headN = (/** @type {string} */ h) => (h.match(/<span class="n">([^<]*)</) || [])[1];
 
-test('the real goldens come from a8dc923 and differ from item 133’s only by listed (true) and delivered (null)', () => {
-  assert.match(fxText('shipmaster-135/SOURCE'), /^commit a8dc923/);
+test('the real goldens come from 5a1c276 (0.48.0) and differ from item 133’s only by listed (true) and delivered (null)', () => {
+  assert.match(fxText('shipmaster-135/SOURCE'), /^commit 5a1c276/);
   const s = clone(LISTED);
   for (const e of s.entries) {
     assert.equal(e.listed, true, e.item);
