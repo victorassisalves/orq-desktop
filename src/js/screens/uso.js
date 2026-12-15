@@ -2,7 +2,7 @@
 // Usage and cost: everything from orq report, one per project. Cost is what claude reports (a
 // list-price estimate, not a bill); codex reports none. Tokens are never summed across agents.
 import { html } from '../html.js';
-import { arr, obj, dict, RESULT_KEYS } from '../contract.js';
+import { arr, obj, dict, attempted, RESULT_KEYS } from '../contract.js';
 import { src, cmd, heading, latestStart, byNewest, bar, seal } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -13,7 +13,7 @@ export function usage(reports) {
   /** @type {import('../docs.js').Attempt[]} */ const atts = [];
   /** @type {{ project: string, it: Partial<import('../docs.js').ReportItem> }[]} */ const items = [];
   for (const r of reports) {
-    for (const it of arr(obj(r.doc).items).map(obj)) {
+    for (const it of attempted(arr(obj(r.doc).items).map(obj))) {
       items.push({ project: r.project, it });
       for (const a of arr(it.attempts).map(obj)) if (a.result != null) atts.push(a);
     }

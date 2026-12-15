@@ -5,7 +5,7 @@
 // the sidebar's project and with each other by AND; within a menu, one value is enough (OR).
 // On Precisa de você only the search applies. The state lives in memory: it survives switching
 // screens, never the app. No DOM here; the bar is screens/fbar.js, and app.js holds the state.
-import { arr, obj } from './contract.js';
+import { arr, obj, isHistory } from './contract.js';
 import { inScope, itemOf, titleOf, displayIdOf } from './ui.js';
 
 /** The screens with the bar. */
@@ -96,13 +96,27 @@ export const pendingPasses = (f, status, pe) => !f.q.trim() || matches(pendingHa
 export const isActive = (/** @type {Filter} */ f, /** @type {string} */ view) =>
   !!f.q.trim() || (view !== 'inbox' && (f.me || f.areas.length > 0 || f.reasons.length > 0 || f.cardOpen));
 
-/** The entries the screen filters: Quadro, Now only; Roadmap, every list. */
+/** The entries the screen filters: Quadro, Now only; Roadmap, every list but the done ones outside the queue file. */
 export const baseOf = (/** @type {any} */ status, /** @type {string} */ scope, /** @type {string} */ view) =>
   /** @type {Entry[]} */ (
     arr(obj(status).entries)
       .map(obj)
-      .filter((e) => inScope(scope, e.project) && (view !== 'board' || e.list === 'now'))
+      .filter((e) => inScope(scope, e.project) && (view === 'board' ? e.list === 'now' : !isHistory(e)))
   );
+
+/**
+ * The done entries outside the queue file (orq item 135), which only the Board shows: by project,
+ * and in each from the highest number to the lowest, since orq status gives no merge time.
+ */
+export const historyOf = (/** @type {any} */ status, /** @type {string} */ scope) =>
+  /** @type {Entry[]} */ (
+    arr(obj(status).entries)
+      .map(obj)
+      .filter((e) => isHistory(e) && inScope(scope, e.project))
+      .sort((a, b) => String(a.project).localeCompare(String(b.project)) || String(b.item).localeCompare(String(a.item), 'en', { numeric: true }))
+  );
+/** Of those, what the bar leaves: only the search applies to them, and any other filter hides them all. @param {Scope} s @param {Entry[]} l */
+export const historyShown = (s, l) => (s.f.me || s.f.areas.length || s.f.reasons.length || s.f.cardOpen ? [] : l.filter((e) => passes(s, e)));
 
 /**
  * A menu's options with their counts, each counted without the menu's own filter; a chosen

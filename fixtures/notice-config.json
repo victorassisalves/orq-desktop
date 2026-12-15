@@ -66,6 +66,7 @@
       "no_facts": "sem dados do projeto",
       "no_rows": "worktree sem linha no journal",
       "not_in_now": "fora de Now",
+      "not_listed": "fora da fila",
       "ok_end": "parou depois do PR",
       "old_layout": "branch no checkout do projeto",
       "overall_limit": "limite geral",

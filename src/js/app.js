@@ -160,6 +160,9 @@ export function createApp(env) {
     /** @type {string | null} */ fOpen: null,
     /** The Board's columns, kept like the language: 'state' or 'phase'. */
     boardBy: boardByOf(env.storage.get('board_by')),
+    /** The Board's done items outside the queue file: hidden by "Só esta fila", and which group is open. In memory only. */
+    onlyQueue: false,
+    outOpen: { merged: true, migration: false },
   };
   const now = env.now || Date.now;
   /** How long a fatal banner stays at least, so an error from the background is still there when the person comes back. */
@@ -460,6 +463,8 @@ export function createApp(env) {
       filter: UI.f,
       fOpen: UI.fOpen,
       boardBy: UI.boardBy,
+      onlyQueue: UI.onlyQueue,
+      outOpen: UI.outOpen,
     };
   }
 
@@ -935,6 +940,13 @@ export function createApp(env) {
     } else if (b.dataset.act === 'board-by') {
       UI.boardBy = boardByOf(v);
       env.storage.set('board_by', UI.boardBy);
+      render();
+    } else if (b.dataset.act === 'only-queue') {
+      UI.onlyQueue = !UI.onlyQueue;
+      render();
+    } else if (b.dataset.act === 'out-open' && (v === 'merged' || v === 'migration')) {
+      // While the search keeps the groups open, a click has nothing to fold.
+      if (!UI.f.q.trim()) UI.outOpen[v] = !UI.outOpen[v];
       render();
     } else if (b.dataset.act === 'f-card') {
       UI.f.cardOpen = !UI.f.cardOpen;

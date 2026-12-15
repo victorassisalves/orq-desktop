@@ -1,7 +1,7 @@
 // @ts-check
 // Small pieces every screen uses. Every text a person reads comes from the catalog.
 import { html, raw } from './html.js';
-import { arr, obj } from './contract.js';
+import { arr, obj, quietWait } from './contract.js';
 
 /** @typedef {import('./i18n.js').I18n} I18n */
 /**
@@ -30,6 +30,7 @@ import { arr, obj } from './contract.js';
  *   watch?: import('./watch.js').WatchState | null,
  *   liveHints?: Set<string>,
  *   view?: string, filter?: import('./filters.js').Filter, fOpen?: string | null, boardBy?: string,
+ *   onlyQueue?: boolean, outOpen?: { merged: boolean, migration: boolean },
  *   info: any,
  * }} Ctx
  */
@@ -163,7 +164,7 @@ export function phaseMeta(
 
 /** The state as a badge: "Espera", "Pode começar (nova)". orq's own line is in the card's panel. */
 export function stateBadge(/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e) {
-  const cls = e.state === 'done' ? 'good' : e.state === 'waits_for_person' ? 'crit' : e.state === 'running' ? 'info' : e.reason === 'not_in_now' ? '' : 'warn';
+  const cls = e.state === 'done' ? 'good' : e.state === 'waits_for_person' ? 'crit' : e.state === 'running' ? 'info' : quietWait(e) ? '' : 'warn';
   let s = i.label('state', e.state);
   if (e.state === 'can_start' && e.start) s += i.t('ui.paren', { x: i.label('start', e.start) });
   return html`<span class="badge ${cls}">${s}</span>`;

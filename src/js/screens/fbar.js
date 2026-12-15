@@ -3,8 +3,9 @@
 // M" counts, for Quadro, Roadmap and Precisa de você. The rules are filters.js; app.js builds the
 // search field once (so typing never loses the caret) and patches these chips on each redraw.
 import { html } from '../html.js';
+import { quietWait } from '../contract.js';
 import { itemOf, off, gapList } from '../ui.js';
-import { passes, facet, areaFacet, baseOf, isActive, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
+import { passes, facet, areaFacet, baseOf, historyOf, isActive, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
 import { boardByOf } from '../pipeline.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -138,7 +139,7 @@ export function chips(c) {
     const cards = base.filter((e) => passes(s, e, 'cardOpen') && cardOpenOf(c.status, e));
     const gaps = cards.map((e) => e.project + ' ' + e.item + ': ' + gapList(i, itemOf(c.status, e.project, e.item).card?.gaps)).join('\n');
     const areas = areaFacet(s, base).sort((a, b) => areaLabel(i, a.v).localeCompare(areaLabel(i, b.v)));
-    const reasons = facet(s, base, 'reasons', (e) => (e.reason === 'not_in_now' ? [] : [reasonOf(e)])).sort((a, b) =>
+    const reasons = facet(s, base, 'reasons', (e) => (quietWait(e) ? [] : [reasonOf(e)])).sort((a, b) =>
       reasonLabel(i, a.v).localeCompare(reasonLabel(i, b.v)),
     );
     out = html`<button
@@ -169,7 +170,8 @@ export function chips(c) {
 
 /**
  * The Board's "Colunas: Por estado | Por fase", first in the bar. A preference, not a filter:
- * kept like the language, never counted as an active filter, never cleared with them.
+ * kept like the language, never counted as an active filter, never cleared with them. Beside it,
+ * "Só esta fila", only when there are done items outside the queue file for it to hide.
  * @param {Ctx} c
  */
 function columns(c) {
@@ -180,7 +182,19 @@ function columns(c) {
       ${name}
     </button>`;
   return html`<span class="row gap6 fcols"
-    ><span class="small muted" id="fcols-l">${i.t('board.cols')}</span
-    ><span class="seg" role="group" aria-labelledby="fcols-l">${opt('state', i.t('board.cols_state'))}${opt('phase', i.t('board.cols_phase'))}</span></span
-  >`;
+      ><span class="small muted" id="fcols-l">${i.t('board.cols')}</span
+      ><span class="seg" role="group" aria-labelledby="fcols-l">${opt('state', i.t('board.cols_state'))}${opt('phase', i.t('board.cols_phase'))}</span></span
+    >${
+      historyOf(c.status, c.scope).length
+        ? html`<button
+            class="btn sm fchip${c.onlyQueue ? ' on' : ''}"
+            data-act="only-queue"
+            data-key="only-queue"
+            aria-pressed="${c.onlyQueue ? 'true' : 'false'}"
+            title="${i.t('board.only_queue_tip')}"
+          >
+            ${i.t('board.only_queue')}
+          </button>`
+        : ''
+    }`;
 }

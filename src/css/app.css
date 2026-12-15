@@ -169,6 +169,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .stage+.stage{margin-top:6px}
 .stage>header{display:flex;justify-content:space-between;gap:6px;padding:2px 4px;font-size:11px;font-weight:600;color:var(--text2);text-transform:none}
 .stage>header .n{color:var(--text3);font-weight:500}
+.outg{margin-top:6px}
+.outh{display:flex;justify-content:space-between;gap:6px;width:100%;padding:5px 6px;background:none;border:0;border-radius:6px;font:inherit;font-size:11px;font-weight:600;color:var(--text2);cursor:pointer;text-align:left}
+.outh:hover{background:rgba(120,120,128,.12)}
+.outh:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.outh .n{color:var(--text3);font-weight:500}
 .kc .st{font-size:11px;margin-top:6px;color:var(--text2);display:flex;gap:6px;align-items:baseline;line-height:1.35}
 .kc .st::before{content:"";width:7px;height:7px;border-radius:50%;flex:none;background:var(--text3)}
 .kc.wait .st::before{background:var(--fill-warn)} .kc.run .st::before{background:var(--accent)} .kc.bad .st::before{background:var(--fill-crit)} .kc.ok .st::before{background:var(--fill-good)}

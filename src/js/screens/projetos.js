@@ -1,7 +1,7 @@
 // @ts-check
 // Projects: each project of the queue and what orq status reads of each item.
 import { html } from '../html.js';
-import { arr, obj } from '../contract.js';
+import { arr, obj, isHistory } from '../contract.js';
 import { src, cmd, inScope, heading, limitBadge, lastRowText, baseBadge, gapList } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -29,9 +29,20 @@ function cardText(c, card) {
   return i.t('common.none');
 }
 
+/** How many done items outside the queue file the table leaves out, when there are any. @param {Ctx} c @param {number} n */
+const outLine = (c, n) => (n ? html`<p class="small muted" data-history="${n}">${c.i.t('proj.history', { n })}</p>` : '');
+
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
+  // orq item 135: `items` also has the journal's. The done ones outside the queue file are the Board's.
+  const history = new Set(
+    arr(doc.entries)
+      .map(obj)
+      .filter(isHistory)
+      .map((e) => e.project + '/' + e.item),
+  );
+  const past = (/** @type {unknown} */ p, /** @type {Partial<import('../docs.js').StatusItem>} */ it) => history.has(p + '/' + it.id);
   const projects = arr(doc.projects)
     .map(obj)
     .filter((p) => inScope(scope, p.name));
@@ -62,6 +73,7 @@ export function render(c) {
             <tbody>
               ${arr(p.items)
                 .map(obj)
+                .filter((it) => !past(p.name, it))
                 .map((it) => {
                   const l = it.item_lock ? obj(it.item_lock) : null,
                     card = obj(it.card);
@@ -77,6 +89,7 @@ export function render(c) {
                 })}
             </tbody>
           </table>
+          ${outLine(c, arr(p.items).filter((it) => past(p.name, obj(it))).length)}
         </div>`,
     )}`;
 }

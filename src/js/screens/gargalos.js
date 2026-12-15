@@ -1,7 +1,7 @@
 // @ts-check
 // Bottlenecks: the snapshot of now (orq status, orq pending) and the measured latencies (orq report).
 import { html } from '../html.js';
-import { arr, obj, dict } from '../contract.js';
+import { arr, obj, dict, attempted, isHistory, quietWait } from '../contract.js';
 import { src, cmd, inScope, heading, median, outsideMedian, loading, tile, bar, seal, usedOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -24,7 +24,7 @@ export function render(c) {
   const { i, status: doc, scope } = c;
   const es = arr(doc.entries)
     .map(obj)
-    .filter((e) => inScope(scope, e.project) && !(e.state === 'waits' && e.reason === 'not_in_now'));
+    .filter((e) => inScope(scope, e.project) && !(e.state === 'waits' && quietWait(e)) && !isHistory(e));
   const groups = dict();
   for (const e of es.filter((e) => e.state === 'waits' || e.state === 'waits_for_person')) {
     const k = e.state + ':' + e.reason;
@@ -35,7 +35,7 @@ export function render(c) {
   const top = gk[0];
   const wait = c.reports == null;
   const reps = (c.reports || []).filter((r) => inScope(scope, r.project));
-  const its = reps.flatMap((r) => arr(obj(r.doc).items).map(obj));
+  const its = attempted(reps.flatMap((r) => arr(obj(r.doc).items).map(obj)));
   const prs = reps.flatMap((r) => arr(obj(obj(r.doc).shipcraft).items).flatMap((si) => arr(obj(si).prs).map(obj)));
   const ows = reps
     .map((r) => obj(r.doc).outside_waits)

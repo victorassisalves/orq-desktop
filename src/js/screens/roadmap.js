@@ -1,8 +1,10 @@
 // @ts-check
 // Roadmap: the queue file's lists, in the file's order, read from orq status. A list orq adds
-// later shows in "other" instead of vanishing.
+// later shows in "other" instead of vanishing. Items outside the queue file (orq item 135): the
+// done ones are the Board's; the unfinished ones have a list of their own, since they may hold a
+// slot and orq pending does not list them.
 import { html } from '../html.js';
-import { arr, obj, LISTS } from '../contract.js';
+import { arr, obj, LISTS, isListed, isHistory, quietWait } from '../contract.js';
 import { src, cmd, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf, closureText } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
@@ -15,8 +17,9 @@ export function render(c) {
   const { i, status: doc, scope } = c;
   const entries = arr(doc.entries)
     .map(obj)
-    .filter((e) => inScope(scope, e.project));
-  const others = entries.filter((e) => !(/** @type {readonly unknown[]} */ (LISTS).includes(e.list)));
+    .filter((e) => inScope(scope, e.project) && !isHistory(e));
+  const unlisted = entries.filter((e) => !isListed(e));
+  const others = entries.filter((e) => isListed(e) && !(/** @type {readonly unknown[]} */ (LISTS).includes(e.list)));
   // The filters narrow every list; each list says how many of its own they left.
   const fs = scopeOf(c);
   const fa = activeIn(c);
@@ -50,7 +53,7 @@ export function render(c) {
               ? html`<span class="mono small nowrap" data-display-id>${displayIdOf(it)}</span>`
               : html`<span class="mono small nowrap">${e.project} ${e.item}</span>`
           }${titleOf(it) ? html`<span class="ttl grow" title="${titleOf(it)}" data-title>${titleOf(it)}</span>` : html`<span class="grow"></span>`}${
-            e.reason && e.reason !== 'not_in_now' ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
+            e.reason && !quietWait(e) ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
           }${closureText(i, e) ? html`<span class="small muted" data-closure>${closureText(i, e)}</span>` : ''}${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${fa && all.length ? i.t('filter.lane_none') : i.t('roadmap.none')}</p>`}
@@ -63,10 +66,11 @@ export function render(c) {
       ${LISTS.slice().map((id) =>
         lane(
           id,
-          entries.filter((e) => e.list === id),
+          entries.filter((e) => isListed(e) && e.list === id),
         ),
       )}
     </div>
+    ${unlisted.length ? html`<div class="lanes one mt12">${lane('unlisted', unlisted)}</div>` : ''}
     ${others.length ? html`<div class="lanes one mt12">${lane('other', others)}</div>` : ''}
     <div class="row mt12">${off(i, 'roadmap.move', 'roadmap.move_tip')}${off(i, 'roadmap.new_item', 'roadmap.new_item_tip', 'tag.control')}</div>
     ${detailPanel(c)}`;

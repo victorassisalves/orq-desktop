@@ -136,6 +136,8 @@ export const SHAPES = /** @type {const} */ ({
         held: 'bool?',
         answer: 'str?',
         closure: CLOSURE,
+        // orq item 135: false for an item outside the queue file (`list` "unlisted"); absent reads as true.
+        listed: 'bool?',
       },
     ],
     projects: [
@@ -214,6 +216,8 @@ export const SHAPES = /** @type {const} */ ({
     items: [
       {
         item: 'str',
+        // orq item 135: "merged", "closed" or null. The list also has items with no attempt (see `attempted`).
+        delivered: 'str?',
         attempts: [
           { phase: 'str?', agent: 'str?', model: 'str?', effort: 'str?', started: 'str?', result: 'str?', cost_usd: 'num?', wall_ms: 'num?', tokens: TOKENS },
         ],
@@ -278,6 +282,7 @@ export const CODES = /** @type {const} */ ({
     'no_facts',
     'no_rows',
     'not_in_now',
+    'not_listed',
     'ok_end',
     'old_layout',
     'overall_limit',
@@ -294,7 +299,7 @@ export const CODES = /** @type {const} */ ({
     'unknown',
   ],
   action: ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status'],
-  list: ['now', 'next', 'later'],
+  list: ['now', 'next', 'later', 'unlisted'],
   phase: ['red', 'green', 'fix', 'draft'],
   // orq-status `step` (item 098); any other value reads as null.
   step: ['red', 'draft', 'green', 'fix', 'pr', 'merge_wait'],
@@ -377,11 +382,20 @@ export function offeredAnswers(entry) {
 }
 
 /** Board columns, by orq status's state and reason. An unknown state goes to "other". */
+/** Whether the queue file lists an entry (orq item 135); an older back end sends no `listed`, which reads as true. */
+export const isListed = (/** @type {Record<string, any>} */ e) => e.listed !== false;
+/** A wait that is only "not in Now" or "not in the queue file": no bottleneck, no alert. */
+export const quietWait = (/** @type {Record<string, any>} */ e) => e.reason === 'not_in_now' || e.reason === 'not_listed';
+/** Done and outside the queue file: history. Only the Board's two groups show it; no other screen counts it. */
+export const isHistory = (/** @type {Record<string, any>} */ e) => !isListed(e) && e.state === 'done';
+/** The report's items that have an attempt; since orq item 135 it also lists items with none. @template {{ attempts?: unknown }} T @param {T[]} items */
+export const attempted = (items) => items.filter((it) => arr(/** @type {any} */ (it.attempts)).length > 0);
+
 /** @type {{ id: string, test: (e: Record<string, any>) => boolean }[]} */
 export const COLUMNS = [
-  { id: 'out', test: (e) => e.state === 'waits' && e.reason === 'not_in_now' },
+  { id: 'out', test: (e) => e.state === 'waits' && quietWait(e) },
   { id: 'can_start', test: (e) => e.state === 'can_start' },
-  { id: 'waits', test: (e) => e.state === 'waits' && e.reason !== 'not_in_now' },
+  { id: 'waits', test: (e) => e.state === 'waits' && !quietWait(e) },
   { id: 'running', test: (e) => e.state === 'running' },
   { id: 'waits_for_person', test: (e) => e.state === 'waits_for_person' },
   { id: 'done', test: (e) => e.state === 'done' },
@@ -392,7 +406,8 @@ export const columnOf = (/** @type {Record<string, any>} */ e) => (COLUMNS.find(
 export const RESULT_KEYS = CODES.result;
 /** The evidence keys of a pending entry (orq item 053). */
 export const EVIDENCE_KEYS = ['item_file', 'journal', 'log', 'worktree', 'wrong_test_report'];
-export const LISTS = CODES.list;
+/** The queue file's own lists, in its order (`unlisted` is not one: orq item 135). */
+export const LISTS = /** @type {const} */ (['now', 'next', 'later']);
 
 /**
  * Who the back end itself is, as a refusal's `by` says it: `orq` before its item 123 (ADR-016),

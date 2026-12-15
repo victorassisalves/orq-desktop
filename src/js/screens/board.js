@@ -22,7 +22,7 @@ import {
   closureText,
 } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
-import { passes } from '../filters.js';
+import { passes, historyOf, historyShown } from '../filters.js';
 import { scopeOf, activeIn, countOf, emptyState } from './fbar.js';
 import { PIPELINE_STEPS, STEP_INFO, PHASE_COLUMNS, pipeOf, pipeTrack, phaseColumnOf, boardByOf, boardEntry } from '../pipeline.js';
 
@@ -108,6 +108,59 @@ function stages(c, l) {
   );
 }
 
+/**
+ * The done items outside the queue file (orq item 135; ADR-017, question c), at the end of
+ * Concluído: "Fora da fila", open, and "Fechados na migração", folded. A search that finds
+ * something here opens its group. orq gives no PR for the ones without a `closure`.
+ * @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>[]} l
+ */
+function outGroups(c, l) {
+  const { i } = c;
+  const searching = !!(c.filter && c.filter.q.trim());
+  return /** @type {const} */ (['merged', 'migration']).map((g) => {
+    const mine = l.filter((e) => (e.closure ? 'migration' : 'merged') === g);
+    if (!mine.length) return '';
+    const open = searching || (c.outOpen ? c.outOpen[g] : g === 'merged');
+    return html`<section class="stage outg" data-out="${g}">
+      <button
+        class="outh"
+        data-act="out-open"
+        data-v="${g}"
+        data-key="${'out ' + g}"
+        aria-expanded="${open ? 'true' : 'false'}"
+        title="${g === 'merged' ? i.t('board.out_merged_tip') : i.t('board.out_migration_tip')}"
+      >
+        <span><span aria-hidden="true">${open ? '▾ ' : '▸ '}</span>${g === 'merged' ? i.t('board.out_merged') : i.t('board.out_migration')}</span
+        ><span class="n">${i.num(mine.length)}</span>
+      </button>
+      ${open ? mine.map((e) => outCard(c, e)) : ''}
+    </section>`;
+  });
+}
+
+/** One of them: its id and title (the number alone without a title) and how it left. @param {Ctx} c @param {Partial<import('../docs.js').StatusEntry>} e */
+function outCard(c, e) {
+  const { i } = c;
+  const it = itemOf(c.status, e.project, e.item);
+  const k = detailKey(e);
+  const id = displayIdOf(it) || e.project + ' ' + e.item;
+  const t = titleOf(it);
+  return html`<div
+    class="kc ok"
+    data-entry="${k}"
+    data-state="${e.state}"
+    data-act="detail"
+    data-v="${k}"
+    data-key="${'card ' + k}"
+    tabindex="0"
+    role="button"
+    aria-haspopup="dialog"
+  >
+    <div class="t idt" title="${t ? id + ' - ' + t : id}"><span class="mono">${id}</span>${t ? html` - <span data-title>${t}</span>` : ''}</div>
+    <div class="small muted mt4" data-left>${closureText(i, e) || i.label('list', 'unlisted')}</div>
+  </div>`;
+}
+
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
@@ -124,7 +177,8 @@ export function render(c) {
         ${i.t('board.later', { n: later })} <button class="btn link sm" data-act="go" data-v="roadmap">${i.t('board.see_roadmap')}</button>
       </p>`
     : '';
-  if (!entries.length) {
+  const outAll = c.onlyQueue ? [] : historyOf(doc, scope);
+  if (!entries.length && !outAll.length) {
     return html`${head}${toRoadmap}${detailPanel(c)}
       <div class="card" data-empty="board">
         <b>${scope === 'all' ? i.t('board.empty') : i.t('board.empty_project', { project: scope })}</b>
@@ -156,6 +210,7 @@ export function render(c) {
   const fs = scopeOf(c);
   const fa = activeIn(c);
   const shown = fa ? entries.filter((e) => passes(fs, e)) : entries;
+  const out = fa ? historyShown(fs, outAll) : outAll;
   const inCol = (/** @type {string} */ id, l = shown) => l.filter((e) => colOf(e) === id);
   const person = inCol('waits_for_person', entries);
   const hidden = fa ? person.filter((e) => !passes(fs, e)).length : 0;
@@ -187,21 +242,23 @@ export function render(c) {
         : ''
     }
     ${
-      fa && !shown.length
+      fa && !shown.length && !out.length
         ? emptyState(c)
         : html`<div class="boardwrap" data-key="board-columns">
             <div class="board cols-${cols.length}${byPhase ? ' byphase' : ''}" data-board-by="${byPhase ? 'phase' : 'state'}">
               ${cols.map((id) => {
                 const l = inCol(id);
+                const o = id === 'done' ? out : [];
+                const total = inCol(id, entries).length + (id === 'done' ? outAll.length : 0);
                 return html`<section class="col" data-col="${id}">
-                  <header><span>${colHead(id)}</span><span class="n">${countOf(c, l.length, inCol(id, entries).length)}</span></header>
+                  <header><span>${colHead(id)}</span><span class="n">${countOf(c, l.length + o.length, total)}</span></header>
                   <div class="cards">
                     ${
-                      !l.length
+                      !l.length && !o.length
                         ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>`
                         : id === 'running' && !byPhase
                           ? stages(c, l)
-                          : l.map((e) => card(c, e))
+                          : html`${l.map((e) => card(c, e))}${outGroups(c, o)}`
                     }
                   </div>
                 </section>`;
