@@ -3,7 +3,7 @@
 // later shows in "other" instead of vanishing.
 import { html } from '../html.js';
 import { arr, obj, LISTS } from '../contract.js';
-import { src, cmd, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf } from '../ui.js';
+import { src, cmd, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf, closureText } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
 import { scopeOf, activeIn, emptyState } from './fbar.js';
@@ -51,7 +51,7 @@ export function render(c) {
               : html`<span class="mono small nowrap">${e.project} ${e.item}</span>`
           }${titleOf(it) ? html`<span class="ttl grow" title="${titleOf(it)}" data-title>${titleOf(it)}</span>` : html`<span class="grow"></span>`}${
             e.reason && e.reason !== 'not_in_now' ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
-          }${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
+          }${closureText(i, e) ? html`<span class="small muted" data-closure>${closureText(i, e)}</span>` : ''}${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${fa && all.length ? i.t('filter.lane_none') : i.t('roadmap.none')}</p>`}
     </section>`;

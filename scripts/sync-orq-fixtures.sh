@@ -11,7 +11,8 @@
 # fixtures/orq-v1. Another `out` takes only what that commit has in json-v1, never the files of
 # fixtures/orq-watch: fixtures/shipmaster-v1 holds orq item 123's five orq-* examples (the
 # binary is shipmaster, the schemas still orq-*), and fixtures/shipmaster-124 holds item 124's
-# ten shipmaster-* examples (the schemas and the program's own `by` are shipmaster). The orq-*
+# ten shipmaster-* examples (the schemas and the program's own `by` are shipmaster);
+# fixtures/shipmaster-133 holds item 133's (the status entries gain `closure`). The orq-*
 # folders stay as the compatibility case while the app takes both prefixes.
 # orq's rule (ADR-012, json-snapshots amendment): these files change only by a new key or a
 # text value; a key is never renamed, removed, or given another type. tests/orq-v1.test.js

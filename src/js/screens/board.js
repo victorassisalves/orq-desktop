@@ -19,6 +19,7 @@ import {
   titleOf,
   displayIdOf,
   idTitle,
+  closureText,
 } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { passes } from '../filters.js';
@@ -61,6 +62,7 @@ function card(c, e) {
       : e.reason
         ? html`<div class="small muted mt4" data-reason>${i.label('reason', e.reason)}</div>`
         : '';
+  const closed = closureText(i, e);
   return html`<div
     class="kc ${stateCls(e)}"
     data-entry="${k}"
@@ -81,7 +83,7 @@ function card(c, e) {
             ${titleOf(it) ? html`<div class="ttl" title="${titleOf(it)}" data-title>${titleOf(it)}</div>` : ''}`
     }
     <div class="m">${cardBadge(i, e, it.last_row, it.step)}${liveHint(c, e)}</div>
-    ${phaseMeta(i, e, it.last_row, it.step)} ${pipeTrack(i, pipe)} ${reasonLine}
+    ${phaseMeta(i, e, it.last_row, it.step)} ${pipeTrack(i, pipe)} ${reasonLine}${closed ? html`<div class="small muted mt4" data-closure>${closed}</div>` : ''}
   </div>`;
 }
 

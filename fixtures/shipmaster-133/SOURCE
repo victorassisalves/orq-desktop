@@ -1,0 +1,3 @@
+commit feca3aab50f4e33cb27702f34d0f49abda428b38
+subject feat: item 133, The journal has a closed row, and status reads it as done (#177)
+path crates/shipmaster-cli/tests/fixtures/json-v1

@@ -79,6 +79,9 @@ function check(v, shape, where) {
 
 const LIMIT = /** @type {const} */ ({ '?': true, used: 'num?', allowed: 'num?' });
 const ANSWER = /** @type {const} */ ({ '?': true, choice: 'str?', at: 'str?' });
+// orq item 133: how a migration closed a done entry; null otherwise, absent up to 0.47.0. `at` is
+// when it was closed, not a delivery date. `source` is an open set ("shipcraft-report", "pr").
+const CLOSURE = /** @type {const} */ ({ '?': true, at: 'str?', by: 'str?', evidence: { '?': true, source: 'str?', ref: 'str?' } });
 const SLOT = /** @type {const} */ ({ index: 'num?', state: 'str?', pid: 'num?', session_dir: 'str?', detail: 'str?' });
 const STATUS_ITEM = /** @type {const} */ ({
   id: 'str',
@@ -121,7 +124,20 @@ export const SHAPES = /** @type {const} */ ({
     limits: { wip: LIMIT, sessions: LIMIT, runners: LIMIT },
     slots: { '?': true, runners: ['?', SLOT], sessions: ['?', SLOT] },
     // `answer` here is the choice's name (orq-status), not the object orq-pending has.
-    entries: [{ project: 'str', item: 'str', state: 'str', list: 'str?', reason: 'str?', text: 'str?', start: 'str?', held: 'bool?', answer: 'str?' }],
+    entries: [
+      {
+        project: 'str',
+        item: 'str',
+        state: 'str',
+        list: 'str?',
+        reason: 'str?',
+        text: 'str?',
+        start: 'str?',
+        held: 'bool?',
+        answer: 'str?',
+        closure: CLOSURE,
+      },
+    ],
     projects: [
       {
         name: 'str',

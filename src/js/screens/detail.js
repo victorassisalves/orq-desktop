@@ -4,7 +4,7 @@
 // closes on Esc or its button (app.js keeps which one is open: Ctx.detail).
 import { html } from '../html.js';
 import { arr, obj, CODES } from '../contract.js';
-import { binOf, itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf, displayIdOf } from '../ui.js';
+import { binOf, itemOf, entryTitle, gapList, lastRowText, areaChips, titleOf, displayIdOf, closureText } from '../ui.js';
 import { liveSection } from './live.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -87,7 +87,7 @@ export function detailPanel(c) {
             )
           : ''
       }
-      ${row('state', 'detail.state', entryTitle(i, e))}
+      ${row('state', 'detail.state', entryTitle(i, e))} ${closureText(i, e) ? row('closure', 'detail.closure', closureText(i, e)) : ''}
       ${typeof it.step === 'string' && /** @type {readonly string[]} */ (CODES.step).includes(it.step) ? row('step', 'detail.step', i.label('step', it.step)) : ''}
       ${row('list', 'detail.list', i.label('list', e.list))}
       ${e.answer ? row('answer', 'detail.answer', i.t('board.answer', { choice: i.label('choice', e.answer) })) : ''}
