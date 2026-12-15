@@ -22,7 +22,7 @@ test('no catalog text names the program orq; the project "orq" in the search exa
       assert.doesNotMatch(rest, /\borq\b/, lang + ' ' + k + ': ' + v);
     }
     assert.match(c['filter.empty_q'], /orq 070/, lang);
-    assert.match(c['answer_reason.in_session'], /ORQ_SESSION/, lang);
+    assert.match(c['answer_reason.in_session'], /SHIPMASTER_SESSION (ou|or) ORQ_SESSION/, lang);
   }
 });
 

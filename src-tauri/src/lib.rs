@@ -63,7 +63,7 @@ fn ctx(app: &tauri::AppHandle, state: &AppState) -> Arc<Ctx> {
             env_bin: std::env::var("ORQ_BIN").ok(),
             ship_bin: std::env::var("SHIPMASTER_BIN").ok(),
             wsl_bin: std::sync::Mutex::new(None),
-            session: std::env::var_os("ORQ_SESSION"),
+            session: orq::in_agent_session(|name| std::env::var_os(name)),
         }
     })
 }
@@ -85,8 +85,9 @@ struct AppInfo {
     /// A notice of a new pending entry was clicked since the last app_info: the front opens
     /// "Needs you". Read once (taken).
     notice_clicked: bool,
-    /// The app runs inside an agent session (`ORQ_SESSION` set, even empty): every answer
-    /// would be refused, so the front shows the answer buttons off, with the reason.
+    /// The app runs inside an agent session (`SHIPMASTER_SESSION` or `ORQ_SESSION` set, even
+    /// empty): every answer would be refused, so the front shows the answer buttons off, with
+    /// the reason.
     in_agent_session: bool,
 }
 
@@ -129,7 +130,7 @@ fn app_info(app: tauri::AppHandle, state: tauri::State<'_, Arc<AppState>>) -> Ap
         platform: std::env::consts::OS,
         log_file: applog::file().map(|p| p.display().to_string()),
         notice_clicked: NOTICE_CLICKED.swap(false, std::sync::atomic::Ordering::SeqCst),
-        in_agent_session: c.session.is_some(),
+        in_agent_session: c.session,
     }
 }
 

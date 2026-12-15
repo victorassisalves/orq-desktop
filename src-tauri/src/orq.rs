@@ -8,7 +8,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -586,8 +586,16 @@ const AFTER_STOP_GRACE: Duration = Duration::from_millis(1000);
 /// How often the app looks whether orq exited.
 const POLL: Duration = Duration::from_millis(15);
 
+/// The variables that mark an agent session (orq item 125): the current name and the older one.
+pub const SESSION_MARKERS: [&str; 2] = ["SHIPMASTER_SESSION", "ORQ_SESSION"];
+
+/// Whether an environment is an agent session's: either marker is set, even empty.
+pub fn in_agent_session(get: impl Fn(&str) -> Option<OsString>) -> bool {
+    SESSION_MARKERS.iter().any(|name| get(name).is_some())
+}
+
 /// The command the app starts, before spawning: the launcher, orq's arguments, the child's
-/// PATH, no stdin, piped output, and never `ORQ_SESSION`. Its own process group (or job) comes
+/// PATH, no stdin, piped output, and, for a read, none of [`SESSION_MARKERS`]. Its own process group (or job) comes
 /// with [`platform::Group::spawn`].
 pub fn command(
     launcher: &Launcher,
@@ -602,10 +610,12 @@ pub fn command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("PATH", child_path);
-    // A read the app starts is never an agent session's. The write keeps the mark: the app
+    // A read the app starts is never an agent session's. The write keeps the marks: the app
     // refuses an answer inside a session first (commands::answer), and orq refuses it too.
     if argv.first().map(String::as_str) != Some(Sub::Answer.word()) {
-        cmd.env_remove("ORQ_SESSION");
+        for name in SESSION_MARKERS {
+            cmd.env_remove(name);
+        }
     }
     if launcher.wants_unix_paths() {
         // wsl.exe prints its own errors in UTF-16 unless told otherwise.
@@ -1404,7 +1414,31 @@ mod tests {
     }
 
     #[test]
-    fn the_command_drops_orq_session_and_sets_path() {
+    fn either_session_mark_even_empty_is_an_agent_session() {
+        let (new, old) = ("SHIPMASTER_SESSION", "ORQ_SESSION");
+        let cases: [(&[(&str, &str)], bool); 9] = [
+            (&[], false),
+            (&[(new, "125")], true),
+            (&[(old, "125")], true),
+            (&[(new, "125"), (old, "125")], true),
+            (&[(new, "")], true),
+            (&[(old, "")], true),
+            (&[(new, ""), (old, "")], true),
+            (&[("SHIPMASTER_SESSIONS", "a")], false),
+            (&[("SHIPMASTER_BIN", "/x/shipmaster")], false),
+        ];
+        for (env, want) in cases {
+            let get = |name: &str| {
+                env.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| OsString::from(v))
+            };
+            assert_eq!(in_agent_session(get), want, "{env:?}");
+        }
+    }
+
+    #[test]
+    fn the_command_drops_both_session_marks_and_sets_path() {
         let l = Launcher::Native(PathBuf::from("/x/orq"));
         let argv = build_argv(Sub::Status, Path::new("/q.toml")).unwrap();
         let cmd = command(&l, &argv, OsStr::new("/a:/b"), Duration::from_secs(20));
@@ -1418,7 +1452,9 @@ mod tests {
             })
             .collect();
         // `None` means the variable is removed from the child's environment.
-        assert!(envs.contains(&("ORQ_SESSION".into(), None)), "{envs:?}");
+        for name in ["SHIPMASTER_SESSION", "ORQ_SESSION"] {
+            assert!(envs.contains(&(name.into(), None)), "{name}: {envs:?}");
+        }
         assert!(envs.contains(&("PATH".into(), Some("/a:/b".into()))));
         let args: Vec<String> = cmd
             .get_args()

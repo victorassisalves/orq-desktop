@@ -574,7 +574,8 @@ const ptBR = {
   'answer_reason.other_queue': 'O último pending lido é de outra fila.',
   'answer_reason.unknown_id': 'O último pending lido não tem essa entrada.',
   'answer_reason.not_listed': 'A entrada não lista essa escolha.',
-  'answer_reason.in_session': 'O app foi aberto dentro de uma sessão de agente (ORQ_SESSION no ambiente), e o shipmaster não responde ali.',
+  'answer_reason.in_session':
+    'O app foi aberto dentro de uma sessão de agente (SHIPMASTER_SESSION ou ORQ_SESSION no ambiente), e o shipmaster não responde ali.',
   'nav.mode': 'lê e responde pendências',
   'refusal_code.answer_not_offered': '{id} não oferece {choice} no último pending lido',
   'refusal_hint.answer_not_offered':
@@ -1240,7 +1241,8 @@ const en = {
   'answer_reason.other_queue': 'The last pending read is of another queue.',
   'answer_reason.unknown_id': 'The last pending read has no such entry.',
   'answer_reason.not_listed': 'The entry does not list this choice.',
-  'answer_reason.in_session': 'The app was opened inside an agent session (ORQ_SESSION in its environment), and shipmaster does not answer there.',
+  'answer_reason.in_session':
+    'The app was opened inside an agent session (SHIPMASTER_SESSION or ORQ_SESSION in its environment), and shipmaster does not answer there.',
   'nav.mode': 'reads and answers pending entries',
   'refusal_code.answer_not_offered': '{id} does not offer {choice} in the last pending read',
   'refusal_hint.answer_not_offered': 'The app checked before calling shipmaster and ran nothing. It read pending again; answer with a choice the entry lists.',

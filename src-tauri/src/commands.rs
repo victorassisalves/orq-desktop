@@ -70,9 +70,9 @@ pub struct Ctx {
     pub ship_bin: Option<String>,
     /// What the WSL lookup found and when (see [`Ctx::launcher`]).
     pub wsl_bin: Mutex<Option<(Instant, Result<String, String>)>>,
-    /// The app's own `ORQ_SESSION` (even empty): set when the app runs inside an agent
-    /// session, where `orq answer` refuses and so does the app.
-    pub session: Option<OsString>,
+    /// The app runs inside an agent session ([`orq::in_agent_session`]: `SHIPMASTER_SESSION` or
+    /// `ORQ_SESSION`, even empty), where `orq answer` refuses and so does the app.
+    pub session: bool,
 }
 
 /// How long a failed WSL lookup is kept before the next read tries again (a found path is
@@ -580,13 +580,13 @@ pub fn answer(
     if let Err(detail) = orq::build_answer_argv(&queue, id, choice) {
         return Outcome::InvalidRequest { detail };
     }
-    if ctx.session.is_some() {
-        // orq refuses an answer inside an agent session (ORQ_SESSION, even empty); so does the
-        // app, which runs inside that session's environment.
+    if ctx.session {
+        // orq refuses an answer inside an agent session (SHIPMASTER_SESSION or ORQ_SESSION,
+        // even empty); so does the app, which runs inside that session's environment.
         return app_refusal(
             IN_SESSION,
             "shipmaster answer does not run inside an agent session".into(),
-            "the app was started with ORQ_SESSION in its environment, the mark of an agent session",
+            "the app was started with SHIPMASTER_SESSION or ORQ_SESSION in its environment, the mark of an agent session",
             "answer from an app started outside any agent session",
             BTreeMap::new(),
         );
@@ -779,7 +779,7 @@ mod tests {
             env_bin: Some(std::env::current_exe().unwrap().display().to_string()),
             ship_bin: None,
             wsl_bin: Mutex::new(None),
-            session: None,
+            session: false,
         }
     }
 
@@ -932,7 +932,7 @@ mod tests {
             env_bin: Some(bin.to_string_lossy().into_owned()),
             ship_bin: None,
             wsl_bin: Mutex::new(None),
-            session: None,
+            session: false,
         };
         let state = AppState::default();
         let real = |l: &Launcher, s: Sub, a: &[String], p: &OsStr, d: Duration| {
@@ -961,6 +961,7 @@ mod tests {
         let _ = pending(&state);
         let other = std::process::Command::new(&bin)
             .args(["answer", &q, ID, "retry"])
+            .env_remove("SHIPMASTER_SESSION")
             .env_remove("ORQ_SESSION")
             .output()
             .unwrap();
@@ -1009,12 +1010,22 @@ mod tests {
     }
 
     #[test]
-    fn inside_an_agent_session_the_app_refuses_to_answer_even_with_an_empty_mark() {
+    fn inside_an_agent_session_the_app_refuses_to_answer_with_either_mark_even_empty() {
         let state = AppState::default();
         let q = abs("/fixture/queues/q.toml");
-        for mark in ["", "s-1"] {
+        let (new, old) = ("SHIPMASTER_SESSION", "ORQ_SESSION");
+        for marks in [
+            vec![(new, "s-1")],
+            vec![(old, "s-1")],
+            vec![(new, "s-1"), (old, "s-1")],
+            vec![(new, "")],
+            vec![(old, "")],
+        ] {
             let mut c = ctx();
-            c.session = Some(OsString::from(mark));
+            c.session = orq::in_agent_session(|name| {
+                let found = marks.iter().find(|(k, _)| *k == name);
+                found.map(|(_, v)| OsString::from(v))
+            });
             read_pending(&state, &c, &q, pending_fixture());
             let ran = RefCell::new(0);
             let o = answer(
@@ -1033,12 +1044,14 @@ mod tests {
                     refusal: Some(r), ..
                 } => {
                     assert_eq!((r.code.as_str(), r.by.as_str()), (IN_SESSION, APP));
+                    let why = r.why.as_deref().unwrap_or_default();
+                    assert!(why.contains(new) && why.contains(old), "{why}");
                 }
-                o => panic!("{mark:?}: {o:?}"),
+                o => panic!("{marks:?}: {o:?}"),
             }
             assert_eq!(*ran.borrow(), 0);
         }
-        // The write keeps the mark for orq (which refuses too); the reads drop it.
+        // The write keeps both marks for orq (which refuses too); the reads drop them.
         let l = Launcher::Native(PathBuf::from(abs("/bin/orq")));
         let w: Vec<String> = vec![
             "answer".into(),
@@ -1048,18 +1061,20 @@ mod tests {
             "--json".into(),
         ];
         let answer_cmd = orq::command(&l, &w, OsStr::new(""), Duration::from_secs(1));
-        assert!(
-            !answer_cmd.get_envs().any(|(k, _)| k == "ORQ_SESSION"),
-            "the write does not remove ORQ_SESSION"
-        );
+        for name in [new, old] {
+            assert!(
+                !answer_cmd.get_envs().any(|(k, _)| k == name),
+                "the write does not remove {name}"
+            );
+        }
         let r: Vec<String> = vec!["status".into(), abs("/q"), "--json".into()];
         let read_cmd = orq::command(&l, &r, OsStr::new(""), Duration::from_secs(1));
-        assert!(
-            read_cmd
-                .get_envs()
-                .any(|(k, v)| k == "ORQ_SESSION" && v.is_none()),
-            "a read removes it"
-        );
+        for name in [new, old] {
+            assert!(
+                read_cmd.get_envs().any(|(k, v)| k == name && v.is_none()),
+                "a read removes {name}"
+            );
+        }
     }
 
     #[test]
@@ -1946,7 +1961,7 @@ mod tests {
         }
         let missing = Ctx {
             env_bin: Some(abs("/nonexistent/orq")),
-            session: None,
+            session: false,
             ..ctx()
         };
         assert!(matches!(
