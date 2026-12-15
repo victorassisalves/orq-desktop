@@ -1,7 +1,7 @@
 // @ts-check
 // Bottlenecks: the snapshot of now (orq status, orq pending) and the measured latencies (orq report).
 import { html } from '../html.js';
-import { arr, obj, dict, attempted, isHistory, quietWait } from '../contract.js';
+import { arr, obj, dict, attempted, holdsSlot, isListed, quietWait } from '../contract.js';
 import { src, cmd, inScope, heading, median, outsideMedian, loading, tile, bar, seal, usedOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -22,9 +22,11 @@ function handActions(/** @type {import('../i18n.js').I18n} */ i, /** @type {impo
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
+  // Outside the queue file only an item that holds a slot weighs here: the old ones wait for
+  // `shipmaster close` and block nothing (orq item 135).
   const es = arr(doc.entries)
     .map(obj)
-    .filter((e) => inScope(scope, e.project) && !(e.state === 'waits' && quietWait(e)) && !isHistory(e));
+    .filter((e) => inScope(scope, e.project) && !(e.state === 'waits' && quietWait(e)) && (isListed(e) || holdsSlot(doc, e)));
   const groups = dict();
   for (const e of es.filter((e) => e.state === 'waits' || e.state === 'waits_for_person')) {
     const k = e.state + ':' + e.reason;

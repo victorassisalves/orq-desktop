@@ -388,6 +388,11 @@ export const isListed = (/** @type {Record<string, any>} */ e) => e.listed !== f
 export const quietWait = (/** @type {Record<string, any>} */ e) => e.reason === 'not_in_now' || e.reason === 'not_listed';
 /** Done and outside the queue file: history. Only the Board's two groups show it; no other screen counts it. */
 export const isHistory = (/** @type {Record<string, any>} */ e) => !isListed(e) && e.state === 'done';
+/** Whether an entry holds one of its project's slots, by orq's own list (`projects[].in_progress`). */
+export const holdsSlot = (/** @type {any} */ status, /** @type {Record<string, any>} */ e) =>
+  arr(status.projects)
+    .map(obj)
+    .some((p) => p.name === e.project && arr(p.in_progress).includes(e.item));
 /** The report's items that have an attempt; since orq item 135 it also lists items with none. @template {{ attempts?: unknown }} T @param {T[]} items */
 export const attempted = (items) => items.filter((it) => arr(/** @type {any} */ (it.attempts)).length > 0);
 

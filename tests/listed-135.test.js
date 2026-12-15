@@ -84,7 +84,8 @@ test('the real goldens come from a8dc923 and differ from item 133’s only by li
     assert.equal(it.delivered, null, it.item);
     delete it.delivered;
   }
-  const old = fx('shipmaster-133/shipmaster-report.json');
+  // orq may reword the "not measured" sentences: they are its text, not the contract.
+  const old = { ...fx('shipmaster-133/shipmaster-report.json'), not_measured: REPORT.not_measured };
   assert.deepEqual(r, old);
   assert.equal(docProblem('report', REPORT), null);
   for (const i of [PT, EN])
@@ -185,13 +186,50 @@ test('the filters count no history: the Board’s menus are the same, the Roadma
   assert.ok(!menu.includes('value="not_listed"'));
 });
 
-test('Gargalos: history and not_listed count nowhere', () => {
-  const top = (/** @type {any} */ s) => draw('gargalos', s);
-  const quiet = clone(FULL);
-  quiet.entries = quiet.entries.filter((/** @type {any} */ e) => isListed(e) || e.state === 'done' || e.reason === 'not_listed');
-  quiet.projects = clone(LISTED.projects);
-  assert.equal(top(quiet), top(LISTED));
-  assert.ok(!top(FULL).includes('not_listed'));
+/** As the real queue of 2026-12-15: 46 old items outside the file that wait for `shipmaster close`. */
+const OLD = clone(LISTED);
+for (let n = 14; n < 60; n++) {
+  const id = String(n).padStart(3, '0');
+  OLD.projects[0].items.push({ ...clone(BASE.projects[0].items[0]), id, title: 'Antigo ' + id, display_id: null });
+  OLD.entries.push({
+    ...clone(BASE.entries[0]),
+    item: id,
+    list: 'unlisted',
+    listed: false,
+    state: 'waits_for_person',
+    reason: 'ok_end',
+    start: null,
+    answer: null,
+    closure: null,
+  });
+}
+
+test('Gargalos: outside the queue only an item that holds a slot counts', () => {
+  assert.equal(OLD.entries.length, BASE.entries.length + 46);
+  for (const i of [PT, EN]) {
+    const before = draw('gargalos', LISTED, { i });
+    assert.equal(draw('gargalos', OLD, { i }), before, '46 old ones change nothing');
+    const one = clone(OLD);
+    one.projects[0].in_progress = [...(one.projects[0].in_progress || []), '020'];
+    const h = draw('gargalos', one, { i });
+    assert.notEqual(h, before);
+    const tips = [...h.matchAll(/data-group="waits_for_person:ok_end"\s+title="([^"]*)"/g)].map((m) => m[1]).join();
+    assert.ok(tips.includes(P1 + ' 020') && !tips.includes(P1 + ' 021'), tips);
+    const elsewhere = clone(OLD);
+    elsewhere.projects.push({ ...clone(OLD.projects[0]), name: 'zz', items: [], in_progress: ['020'] });
+    assert.ok(!draw('gargalos', elsewhere, { i }).includes(P1 + ' 020'), 'the same id in progress in another project is not it');
+  }
+  assert.ok(!draw('gargalos', FULL).includes('not_listed'));
+});
+
+test('46 old items: all on the Roadmap, none on the Board nor in what waits for the person', () => {
+  const h = draw('roadmap', OLD);
+  assert.equal(keys(lane(h, 'unlisted')).length, 46);
+  assert.ok(lane(h, 'unlisted').includes('46 itens'));
+  for (const s of /** @type {const} */ (['board', 'inbox'])) assert.equal(draw(s, OLD), draw(s, LISTED), s);
+  assert.equal(bar(OLD), bar(LISTED), 'the Board’s bar');
+  const none = { ...clone(PENDING), count: 0, held: 0, entries: [] };
+  assert.match(bar(OLD, { view: 'roadmap', pending: none }), /Precisa de mim \(0\)/);
 });
 
 test('Projetos: history is a line under the table, never rows; WIP is orq’s number', () => {
@@ -246,6 +284,26 @@ function pageWin() {
 }
 pageWin();
 const { createApp } = await import('../src/js/app.js');
+
+test('the app: 46 old items add nothing to the sidebar’s "Precisa de você"', async () => {
+  const need = async (/** @type {any} */ status, /** @type {any} */ pending) => {
+    const win = pageWin();
+    const app = createApp({
+      invoke: (cmd, a) => {
+        if (cmd === 'app_info') return Promise.resolve({ queue: '/q.toml' });
+        if (cmd === 'orq_read') return Promise.resolve({ kind: 'ok', ms: 1, doc: a.sub === 'status' ? status : a.sub === 'pending' ? pending : REPORT });
+        return Promise.resolve(null);
+      },
+      storage: { get: () => null, set: () => {} },
+      languages: ['pt-BR'],
+      watchPollMs: 0,
+    });
+    await app.start();
+    await settle();
+    return /** @type {any} */ (win.document.querySelector('#nav')).innerHTML;
+  };
+  for (const pending of [PENDING, { ...clone(PENDING), count: 0, held: 0, entries: [] }]) assert.equal(await need(OLD, pending), await need(LISTED, pending));
+});
 
 test('the app: a group folds and opens, its card opens the panel, and "Só esta fila" survives "Limpar filtros"', async () => {
   const win = pageWin();
