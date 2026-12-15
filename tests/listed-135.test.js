@@ -1,10 +1,12 @@
 // @ts-check
-// orq item 135 (contract frozen; its golden files come when it merges): shipmaster-status also
+// orq item 135 (a8dc923): shipmaster-status also
 // has entries for items outside the queue file (`listed` false, `list` "unlisted", and the
 // reason "not_listed"), `projects[].items` has the journal's items, and shipmaster-report has
 // `delivered` and items with no attempt. The Board shows the done ones in two groups at the end
 // of Concluído (ADR-017, question c); the Roadmap lists the unfinished ones; no number grows.
-// Without `listed` (0.47.0 and older) every entry is the queue's.
+// Without `listed` (0.47.0 and older) every entry is the queue's. fixtures/shipmaster-135/ holds
+// orq's real goldens, where every `listed` is true and every `delivered` null; the items outside
+// the file are added here, with the values of orq's crates/shipmaster-cli/tests/status_unlisted.rs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
@@ -13,17 +15,15 @@ import { docProblem, isListed, isHistory, quietWait, columnOf, attempted } from 
 import { emptyFilter, baseOf, historyOf } from '../src/js/filters.js';
 import { chips } from '../src/js/screens/fbar.js';
 import { usage } from '../src/js/screens/uso.js';
-import { SCREENS, PT, EN, ctx, clone, fx } from './helpers.js';
+import { SCREENS, PT, EN, ctx, clone, fx, fxText } from './helpers.js';
 
+/** Item 133's status, which has no `listed`. */
 const BASE = fx('shipmaster-133/shipmaster-status.json');
-const REPORT = fx('shipmaster-133/shipmaster-report.json');
-const PENDING = fx('shipmaster-133/shipmaster-pending.json');
+const LISTED = fx('shipmaster-135/shipmaster-status.json');
+const REPORT = fx('shipmaster-135/shipmaster-report.json');
+const PENDING = fx('shipmaster-135/shipmaster-pending.json');
 const P1 = BASE.projects[0].name;
 const closure = (/** @type {string} */ ref) => ({ at: '2026-12-16T12:00:00.000Z', by: 'migration', evidence: { source: 'pr', ref } });
-
-/** Every entry of the golden with `listed` true, as item 135's own golden has it. */
-const LISTED = clone(BASE);
-for (const e of LISTED.entries) e.listed = true;
 
 /** The same queue with history outside its file, in two projects; `title` null when there is no item file. */
 const FULL = clone(LISTED);
@@ -70,6 +70,27 @@ const group = (/** @type {string} */ h, /** @type {string} */ g) => (h.split('da
 const lane = (/** @type {string} */ h, /** @type {string} */ id) => (h.split('data-lane="' + id + '"')[1] || '').split('</section>')[0];
 const col = (/** @type {string} */ h, /** @type {string} */ id) => h.split('data-col="' + id + '"')[1].split('data-col=')[0];
 const headN = (/** @type {string} */ h) => (h.match(/<span class="n">([^<]*)</) || [])[1];
+
+test('the real goldens come from a8dc923 and differ from item 133’s only by listed (true) and delivered (null)', () => {
+  assert.match(fxText('shipmaster-135/SOURCE'), /^commit a8dc923/);
+  const s = clone(LISTED);
+  for (const e of s.entries) {
+    assert.equal(e.listed, true, e.item);
+    delete e.listed;
+  }
+  assert.deepEqual(s, BASE);
+  const r = clone(REPORT);
+  for (const it of r.items) {
+    assert.equal(it.delivered, null, it.item);
+    delete it.delivered;
+  }
+  const old = fx('shipmaster-133/shipmaster-report.json');
+  assert.deepEqual(r, old);
+  assert.equal(docProblem('report', REPORT), null);
+  for (const i of [PT, EN])
+    for (const name of /** @type {(keyof typeof SCREENS)[]} */ (Object.keys(SCREENS)))
+      assert.equal(draw(name, LISTED, { i }), draw(name, BASE, { i, reports: [{ project: P1, path: '/p1', doc: old }] }), name);
+});
 
 test('the contract: listed and delivered are optional; a missing listed is true; not_listed is a quiet wait', () => {
   for (const s of [BASE, LISTED, FULL]) assert.equal(docProblem('status', s), null);
