@@ -1,0 +1,3 @@
+commit cf5dd34250db96aaea5b4fd2f6b39b43777796bd
+subject test: item 137, an older attempt's jobs are not judged; two sentences of item 138's docs (#193)
+path crates/shipmaster-cli/tests/fixtures/json-v1

@@ -70,7 +70,7 @@ for (const [name, emptied] of FILES) {
     assert.match(lane(h, 'done'), /data-v="roadmap-done"[^>]*>\s*Ver mais 3 \(faltam 3\)/);
     const all = lane(draw('roadmap', S, { more: { 'roadmap-done': 20 } }), 'done');
     assert.deepEqual(keys(all), DONE);
-    assert.ok(all.includes('fechado na migração · PR 21') && all.includes('fechado na migração · trava 66a3beb6a1da'));
+    assert.ok(all.includes('fechado à mão · PR 21') && all.includes('fechado à mão · trava 66a3beb6a1da'));
     const en = lane(draw('roadmap', S, { i: EN }), 'done');
     assert.ok(en.includes('delivered, from shipmaster’s history') && en.includes('Show 3 more (3 left)'));
     assert.deepEqual(keys(lane(draw('roadmap', S, { scope: 'a0' }), 'done')), ['a0/3']);
@@ -82,7 +82,7 @@ for (const [name, emptied] of FILES) {
       const d = col(h, 'done');
       assert.deepEqual(keys(d), DONE.slice(0, PAGE), boardBy);
       assert.match(d, /<span class="n">13</);
-      assert.ok(d.includes('fechado na migração · PR 21') && d.includes('fechado na migração · trava 66a3beb6a1da'));
+      assert.ok(d.includes('fechado à mão · PR 21') && d.includes('fechado à mão · trava 66a3beb6a1da'));
       assert.deepEqual(
         keys(h)
           .filter((k) => !DONE.includes(k))

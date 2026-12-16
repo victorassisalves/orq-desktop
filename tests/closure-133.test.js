@@ -1,7 +1,7 @@
 // @ts-check
-// orq item 133 (feca3aa): each shipmaster-status entry gains `closure`, null or how a migration
-// closed a done item: { at, by: "migration", evidence: { source, ref } }. The done card says
-// "fechado na migração · PR 22" or "· trava <id>" (ADR-017, question b). fixtures/shipmaster-133/
+// orq item 133 (feca3aa): each shipmaster-status entry gains `closure`, null or how `shipmaster
+// close` closed a done item: { at, by: "migration", evidence: { source, ref } }. The done card says
+// "fechado à mão · PR 22" or "· trava <id>" (ADR-017, question b). fixtures/shipmaster-133/
 // holds orq's real goldens, where every closure is null; the filled values are those of orq's own
 // crates/shipmaster-cli/tests/status_closed.rs.
 import test from 'node:test';
@@ -48,9 +48,9 @@ test('a missing key (0.47.0 and older) reads and draws as null', () => {
 
 test('a done card, its roadmap row and its panel say how it was closed', () => {
   const cases = /** @type {const} */ ([
-    [closure('pr', '22'), 'fechado na migração · PR 22', 'closed in the migration · PR 22'],
-    [closure('shipcraft-report', '66a3beb6a1da'), 'fechado na migração · trava 66a3beb6a1da', 'closed in the migration · lock 66a3beb6a1da'],
-    [closure('ledger', 'r-7'), 'fechado na migração · ledger r-7', 'closed in the migration · ledger r-7'],
+    [closure('pr', '22'), 'fechado à mão · PR 22', 'closed by hand · PR 22'],
+    [closure('shipcraft-report', '66a3beb6a1da'), 'fechado à mão · trava 66a3beb6a1da', 'closed by hand · lock 66a3beb6a1da'],
+    [closure('ledger', 'r-7'), 'fechado à mão · ledger r-7', 'closed by hand · ledger r-7'],
   ]);
   for (const [c, pt, en] of cases) {
     const s = withClosure(c);
@@ -79,8 +79,8 @@ test('only a done entry shows it; partial or hostile evidence stays plain text',
   for (const state of ['running', 'waits', 'waits_for_person', 'can_start'])
     assert.deepEqual(marks(draw('board', withClosure(closure('pr', '22'), state))), [], state);
   const t = (/** @type {any} */ c) => closureText(PT, { state: 'done', closure: c });
-  assert.equal(t({ at: AT, by: 'migration', evidence: null }), 'fechado na migração');
-  assert.equal(t({ by: 'migration', evidence: { source: 'pr', ref: null } }), 'fechado na migração · pr');
+  assert.equal(t({ at: AT, by: 'migration', evidence: null }), 'fechado à mão');
+  assert.equal(t({ by: 'migration', evidence: { source: 'pr', ref: null } }), 'fechado à mão · pr');
   assert.equal(t({ by: 'someone', evidence: { source: 'pr', ref: '22' } }), 'fechado · PR 22');
   const h = draw('board', withClosure(closure('<b>x</b>', '‮<i>1')));
   assert.ok(!h.includes('<b>x</b>') && !h.includes('<i>1') && !h.includes('‮'));

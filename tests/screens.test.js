@@ -115,7 +115,7 @@ test('needs you: each entry with id, action, refusal, PR and command; answers on
   assert.ok(!h.includes('data-act="answer"'));
   assert.ok(h.includes(PT.t('ui.no_back')));
   const empty = R(inbox, { pending: PENDING_EMPTY });
-  assert.ok(empty.includes('data-count="0"') && empty.includes(PT.t('inbox.no_items')) && empty.includes(PT.t('inbox.no_merges')));
+  assert.ok(empty.includes('data-count="0"') && count(empty, PT.t('inbox.none')) === 2);
 });
 
 test('needs you: an unknown action shows as read_status with the code in the tooltip', () => {

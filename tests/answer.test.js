@@ -581,3 +581,26 @@ test('the front translates every uncertain reason the backend lists (fixtures/un
   const FRONT_ONLY = ['ipc_failed'];
   for (const r of UNCERTAIN_REASONS) assert.ok(fromRust.includes(r) || FRONT_ONLY.includes(r), r + ': stale');
 });
+
+test('Detalhes stays open through a poll that redraws the card; "Abrir o item" opens the panel, and Escape gives the focus back', async () => {
+  const pending = clone(BEFORE);
+  const e = STATUS.entries[0];
+  Object.assign(pending.entries[0], { project: e.project, item: e.item });
+  const b = boot(ok, { pending });
+  await inbox(b);
+  const more = () => b.$('details[data-key="more-' + ID + '"]');
+  assert.equal(more().open, false);
+  more().open = true;
+  b.fake.pending.entries[0].why = 'another why';
+  await b.app.cycle();
+  await settle();
+  assert.match(b.view(), /another why/);
+  assert.equal(more().open, true);
+  await b.click('[data-act="detail"]');
+  assert.ok(b.$('[data-detail="' + e.project + '/' + e.item + '"]'));
+  assert.equal(b.focused()?.getAttribute('data-act'), 'detail-close');
+  win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }));
+  await settle();
+  assert.equal(b.$('[data-detail]'), null);
+  assert.equal(b.focused()?.getAttribute('data-act'), 'detail');
+});

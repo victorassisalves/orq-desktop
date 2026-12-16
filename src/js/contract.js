@@ -79,9 +79,12 @@ function check(v, shape, where) {
 
 const LIMIT = /** @type {const} */ ({ '?': true, used: 'num?', allowed: 'num?' });
 const ANSWER = /** @type {const} */ ({ '?': true, choice: 'str?', at: 'str?' });
-// orq item 133: how a migration closed a done entry; null otherwise, absent up to 0.47.0. `at` is
-// when it was closed, not a delivery date. `source` is an open set ("shipcraft-report", "pr").
+// orq item 133: how `shipmaster close` closed a done entry; null otherwise, absent up to 0.47.0. `at` is
+// when it was closed, not a delivery date; `by` is always "migration", on a day-to-day close too. `source` is an open set ("shipcraft-report", "pr").
 const CLOSURE = /** @type {const} */ ({ '?': true, at: 'str?', by: 'str?', evidence: { '?': true, source: 'str?', ref: 'str?' } });
+// orq item 138: the merge of the item's last lock, by Shipcraft's record on this machine. null or
+// absent (up to 0.48.0) is "not known", never "not merged": no screen says so.
+const MERGED = /** @type {const} */ ({ '?': true, lock: 'str?', pr: 'num?' });
 const SLOT = /** @type {const} */ ({ index: 'num?', state: 'str?', pid: 'num?', session_dir: 'str?', detail: 'str?' });
 const STATUS_ITEM = /** @type {const} */ ({
   id: 'str',
@@ -168,6 +171,8 @@ export const SHAPES = /** @type {const} */ ({
         item: 'str?',
         reason: 'str',
         action: 'str',
+        phase: 'str?',
+        merged: MERGED,
         why: 'str?',
         next: 'str?',
         held: 'bool?',
@@ -298,7 +303,7 @@ export const CODES = /** @type {const} */ ({
     'merge_wait',
     'unknown',
   ],
-  action: ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status'],
+  action: ['rerun', 'judge_test', 'pr_stage', 'merge', 'clean_branch', 'switch_back', 'pull', 'fix_base', 'fix_project', 'read_status', 'close'],
   list: ['now', 'next', 'later', 'unlisted'],
   phase: ['red', 'green', 'fix', 'draft'],
   // orq-status `step` (item 098); any other value reads as null.
@@ -371,11 +376,13 @@ export const actionCode = (/** @type {unknown} */ c) => (typeof c === 'string' &
  * The choices `orq answer` takes for a pending entry: orq's own `answers` (orq item 082), the
  * rule's one home, so the app never copies it. Only choices the app knows (CODES.choice), in
  * orq's order. `null` when the entry has no `answers` (an orq before 082): the app does not
- * guess, and offers none.
- * @param {{ answers?: readonly (string | null)[] | null } | null | undefined} entry
+ * guess, and offers none. A merged entry (orq item 138) takes none here, held or not: a retry
+ * could start a session on merged work, and only its `close` command is left to run.
+ * @param {{ answers?: readonly (string | null)[] | null, merged?: unknown } | null | undefined} entry
  * @returns {string[] | null}
  */
 export function offeredAnswers(entry) {
+  if (entry && entry.merged) return [];
   if (!entry || !Array.isArray(entry.answers)) return null;
   const known = /** @type {readonly string[]} */ (CODES.choice);
   return entry.answers.filter((c) => typeof c === 'string' && known.includes(c)).map(String);

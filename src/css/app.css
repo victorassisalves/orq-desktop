@@ -95,6 +95,7 @@ h2{font-size:15px;font-weight:600;letter-spacing:-.01em;margin:26px 0 10px}
 
 /* one-off spacing and text, in place of inline styles */
 .m0{margin:0} .mt0{margin-top:0} .mt4{margin-top:4px} .mt6{margin-top:6px} .mt8{margin-top:8px} .mt12{margin-top:12px}
+.mb0{margin-bottom:0} .pend summary{cursor:pointer;color:var(--accent)}
 .mb8{margin-bottom:8px} .mb10{margin-bottom:10px} .mb12{margin-bottom:12px}
 .pad6{padding:6px} .gap6{gap:6px}
 .nowrap{white-space:nowrap} .break{word-break:break-all} .pre{white-space:pre-wrap}

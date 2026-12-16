@@ -1,77 +1,184 @@
 // @ts-check
-// Needs you: what waits for a person, from orq pending, with the reason, the next step, the
-// command and the evidence, and the app's one write: answering an entry with the choices its
+// Needs you: what waits for a person, from orq pending, in groups by who acts. A card says in
+// plain words what happened and what to do; orq's own text, the command, the evidence and the
+// item's notes are in its Details. And the app's one write: answering an entry with the choices its
 // `answers` lists (orq answer --json, orq item 082). A click asks for confirmation in the app,
 // showing the exact command; the backend checks the answer against the last pending again.
 import { html } from '../html.js';
 import { arr, obj, actionCode, offeredAnswers, EVIDENCE_KEYS } from '../contract.js';
-import { src, cmd, inScope, heading, off } from '../ui.js';
+import { src, cmd, binOf, itemOf, titleOf, displayIdOf, inScope, heading, off } from '../ui.js';
+import { detailKey, detailPanel } from './detail.js';
 import { outcomeCard } from './errors.js';
 import { pendingPasses } from '../filters.js';
 import { activeIn, emptyState } from './fbar.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
-/** @param {Ctx} c @param {Partial<import('../docs.js').PendingEntry>} pe */
+/** @typedef {Partial<import('../docs.js').PendingEntry>} Pe */
+
+/** The screen's groups, by who acts (Victor, 2026-12-16): each a title and a tip in the catalog. */
+const WHO = /** @type {const} */ (['you', 'agent', 'delivered']);
+const WHO_TEXT = /** @type {const} */ ({
+  you: ['inbox.who_you', 'inbox.who_you_tip'],
+  agent: ['inbox.who_agent', 'inbox.who_agent_tip'],
+  delivered: ['inbox.who_delivered', 'inbox.who_delivered_tip'],
+});
+/**
+ * Who clears an entry. `merged` (orq item 138) first: only the record is missing. A rerun or a
+ * stopped PR stage an agent can work on; everything else, an unknown action too, is the person's.
+ * @param {Pe} pe @returns {typeof WHO[number]}
+ */
+export const whoOf = (pe) => (pe.merged ? 'delivered' : pe.action === 'rerun' || pe.action === 'pr_stage' ? 'agent' : 'you');
+
+/** orq's `next` on a merged item checked out with no worktree of its own (item 138's frozen text). */
+const STILL = /\bstill checked out\b/;
+/** The folder a merged item is still checked out in; `close` refuses until it is gone. */
+const checkoutOf = (/** @type {Pe} */ pe) => obj(pe.evidence).worktree || null;
+
+/**
+ * The command that records a delivery: orq's own when the action is `close`; else (a held entry
+ * keeps its run command, and an agent's request names both) built as orq item 138 writes it.
+ * @param {Ctx} c @param {Pe} pe
+ */
+function closeCommand(c, pe) {
+  const own = obj(pe.command);
+  if (pe.action === 'close' && own.text) return String(own.text);
+  const program = arr(own.argv)[0] || binOf(c);
+  return [program, 'close', c.pending.file, pe.project, pe.item].map((x) => quote(String(x))).join(' ') + ' --from-report';
+}
+
+/** What happened and what to do, in plain words. @param {Ctx} c @param {Pe} pe @returns {[string, string]} */
+function plainOf(c, pe) {
+  const { i } = c;
+  const project = String(pe.project);
+  if (pe.merged) {
+    const pr = pe.merged.pr;
+    const todo = checkoutOf(pe) ? 'plain.merged_folder_do' : STILL.test(String(pe.next)) ? 'plain.merged_checkout_do' : 'plain.merged_do';
+    return [pr ? i.t('plain.merged_pr', { pr }) : i.t('plain.merged'), i.t(todo)];
+  }
+  const n = obj(pe.pr).number;
+  const see = arr(pe.refusal).length ? 'plain.see_refusal' : obj(pe.evidence).log ? 'plain.see_log' : 'plain.see_cause';
+  const step = (/** @type {string} */ key) => (pe.phase ? i.t(key + '_phase', { phase: i.label('phase', pe.phase) }) : i.t(key));
+  switch (pe.action) {
+    case 'merge':
+      return [n ? i.t('plain.merge_pr', { pr: n }) : i.t('plain.merge'), i.t('plain.merge_do')];
+    case 'judge_test':
+    case 'pull':
+    case 'fix_base':
+    case 'fix_project':
+    case 'clean_branch':
+    case 'switch_back':
+      return [i.t('plain.' + pe.action, { project }), i.t('plain.' + pe.action + '_do')];
+    case 'pr_stage':
+      return [i.t('plain.pr_stage'), i.t(see)];
+  }
+  if (pe.reason === 'refused') return [step('plain.refused'), i.t(see)];
+  if (pe.reason === 'failed') return [step('plain.failed'), i.t(see)];
+  if (pe.reason === 'two_interrupts') return [step('plain.two_interrupts'), i.t('plain.two_interrupts_do')];
+  if (pe.reason === 'no_rows') return [i.t('plain.no_rows'), i.t('plain.no_rows_do')];
+  return [i.label('reason', pe.reason), i.t('plain.other_do')];
+}
+
+/**
+ * The request a person hands to an agent. It names `close` too: an orq before item 138 cannot say
+ * that the PR is merged, and its run command can start a paid session on merged work.
+ * @param {Ctx} c @param {Pe} pe
+ */
+export function askAgent(c, pe) {
+  const { i } = c;
+  const ev = obj(pe.evidence);
+  const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
+  const run = obj(pe.command).text;
+  return [
+    i.t('ask.stopped', { item: nameOf(c, pe) }),
+    i.t('ask.why', { why: pe.why }),
+    ...(refusal.length ? [i.t('ask.refusal'), ...refusal] : []),
+    ...(ev.item_file ? [i.t('ask.file', { path: ev.item_file })] : []),
+    ...(ev.log ? [i.t('ask.log', { path: ev.log })] : []),
+    i.t('ask.do'),
+    ...(run ? [i.t('ask.resume'), run, i.t('ask.merged'), closeCommand(c, pe)] : []),
+  ].join('\n');
+}
+
+/** "SM-099", or the project and the number without a display id. @param {Ctx} c @param {Pe} pe */
+const nameOf = (c, pe) => (pe.item == null ? String(pe.project) : displayIdOf(itemOf(c.status, pe.project, pe.item)) || pe.project + ' ' + pe.item);
+
+/** @param {Ctx} c @param {Pe} pe */
 function card(c, pe) {
   const { i } = c;
   const action = actionCode(pe.action);
-  const merge = action === 'merge';
-  const cmd = obj(pe.command),
-    ev = obj(pe.evidence),
+  const who = whoOf(pe);
+  const [what, todo] = plainOf(c, pe);
+  const ev = obj(pe.evidence),
     pr = pe.pr ? obj(pe.pr) : null;
+  const title = pe.item == null ? '' : titleOf(itemOf(c.status, pe.project, pe.item));
   const evidence = EVIDENCE_KEYS.filter((k) => typeof ev[/** @type {keyof typeof ev} */ (k)] === 'string' && ev[/** @type {keyof typeof ev} */ (k)]);
   const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
   const decisions = arr(pe.decisions).map(obj);
-  const copy = html`<button class="btn sm" data-act="copy" data-v="${cmd.text}">${i.t('inbox.copy')}</button>`;
-  const noCommand = merge ? '' : html`<div class="small muted mt4">${i.t('inbox.no_command')}</div>`;
-  const command = cmd.text ? html`<div class="row mt6"><code class="mono small grow break" data-command>${cmd.text}</code>${copy}</div>` : noCommand;
+  // Never the run command on a merged entry: it can start a session on merged work.
+  const command = pe.merged ? closeCommand(c, pe) : obj(pe.command).text;
+  // A held merged entry keeps the `next` of its run command, which no longer applies.
+  const next = pe.merged && pe.action !== 'close' ? '' : pe.next;
+  const copy = (/** @type {string} */ label, /** @type {unknown} */ text) =>
+    html`<button class="btn sm" data-act="copy" data-v="${text}" data-key="${label}-${pe.id}">${i.t(label)}</button>`;
   const ans = obj(pe.answer);
   const answered = pe.answer
     ? html`<div class="small muted mt4">${i.t('inbox.answered', { choice: i.label('choice', ans.choice), at: i.time(ans.at) })}</div>`
     : '';
-  const answers = answerControls(c, pe);
-  return html`<div class="card pend mb8" data-id="${pe.id}" data-action="${action}" data-key="entry-${pe.id}" tabindex="-1">
-    <div class="row">
-      <b class="mono grow">${pe.id}</b
-      ><span class="badge${merge ? ' info' : ''}" title="${i.t('inbox.action_code', { code: pe.action })}">${i.label('action', action)}</span
-      ><span class="badge">${i.label('reason', pe.reason)}</span>
+  const key = pe.project + '/' + pe.item; // detailKey of its status entry
+  const inStatus = arr(obj(c.status).entries).some((e) => detailKey(obj(e)) === key);
+  return html`<div class="card pend mb8" data-id="${pe.id}" data-who="${who}" data-action="${action}" data-key="entry-${pe.id}" tabindex="-1">
+    <div><b class="mono">${nameOf(c, pe)}</b>${title ? html` - <b>${title}</b>` : ''}</div>
+    <p class="mt4 mb0" data-what>${what}</p>
+    <p class="small muted mt4 mb0" data-todo><b>${i.t('inbox.todo')}</b> ${todo}</p>
+    ${pe.merged && checkoutOf(pe) ? html`<div class="small mt6" data-folder><b>${i.t('inbox.folder')}</b> <span class="mono break">${checkoutOf(pe)}</span></div>` : ''}
+    ${refusal.length && !pe.merged ? html`<div class="small mt6"><b>${i.t('inbox.refusal')}</b> <span class="mono" lang="en">${refusal[0]}</span></div>` : ''}
+    <div class="row mt6">
+      ${who === 'delivered' ? copy('inbox.copy_close', command) : who === 'agent' ? copy('inbox.copy_ask', askAgent(c, pe)) : command ? copy('inbox.copy', command) : ''}
+      ${pe.item != null && inStatus ? html`<button class="btn sm" data-act="detail" data-v="${key}" data-key="open-${pe.id}">${i.t('inbox.open_item')}</button>` : ''}
     </div>
-    <div class="small mono" lang="en" title="${i.t('inbox.why_tip')}">${pe.why}</div>
-    <div class="small mt4"><b>${i.t('inbox.next')}</b> <span class="mono" lang="en">${pe.next}</span></div>
-    ${pr ? html`<div class="small mt4" data-pr="${pr.number}"><b>${i.t('inbox.pr', { pr: pr.number })}</b> <span class="mono muted">${pr.url}</span></div>` : ''}
-    ${
-      refusal.length
-        ? html`<div class="small mt6" data-refusal>
-            <b>${i.t('inbox.last_refusal')}</b>
-            <pre class="pre" lang="en">${refusal.join('\n')}</pre>
-          </div>`
-        : ''
-    }
-    ${command}
-    ${
-      decisions.length
-        ? html`<div class="small mt6">
-            <b>${i.t('inbox.decisions')}</b>
-            <ul class="tight">
-              ${decisions.map((d) => html`<li><b>${i.t('ui.paren_tight', { x: d.label })}</b> ${d.text}</li>`)}
-            </ul>
-          </div>`
-        : ''
-    }
-    ${
-      evidence.length || pe.wrong_test || arr(pe.branches).length
-        ? html`<div class="small muted mt6">
-            ${i.t('inbox.evidence')}
-            ${[
-              ...evidence.map((k) => html`${i.t('evidence.' + k)} <span class="mono">${ev[/** @type {keyof typeof ev} */ (k)]}</span>`),
-              ...(pe.wrong_test ? [html`${i.t('evidence.wrong_test')} <span class="mono">${pe.wrong_test}</span>`] : []),
-              ...(arr(pe.branches).length ? [html`${i.t('evidence.branches')} <span class="mono">${i.list(arr(pe.branches).map(String))}</span>`] : []),
-            ].map((x, n) => html`${n ? i.t('ui.dot_sep') : ''}${x}`)}
-          </div>`
-        : ''
-    }
-    ${answers} ${answered}
+    ${answerControls(c, pe)} ${answered}
+    <details class="small mt6" data-key="more-${pe.id}">
+      <summary>${i.t('inbox.details')}</summary>
+      <div class="row mt6">
+        <span class="badge" title="${i.t('inbox.action_code', { code: pe.action })}">${i.label('action', action)}</span
+        ><span class="badge">${i.label('reason', pe.reason)}</span>
+      </div>
+      <div class="mt6" title="${i.t('inbox.why_tip')}"><b>${i.t('inbox.why')}</b> <span class="mono" lang="en">${pe.why}</span></div>
+      ${next ? html`<div class="mt4" data-next><b>${i.t('inbox.next')}</b> <span class="mono" lang="en">${next}</span></div>` : ''}
+      ${pr ? html`<div class="mt4" data-pr="${pr.number}"><b>${i.t('inbox.pr', { pr: pr.number })}</b> <span class="mono muted">${pr.url}</span></div>` : ''}
+      ${refusal.length ? html`<pre class="pre mt6" lang="en" data-refusal>${refusal.join('\n')}</pre>` : ''}
+      ${
+        command
+          ? html`<div class="row mt6"><code class="mono grow break" data-command>${command}</code>${who === 'agent' ? copy('inbox.copy', command) : ''}</div>`
+          : action === 'merge'
+            ? ''
+            : html`<div class="muted mt4">${i.t('inbox.no_command')}</div>`
+      }
+      ${
+        evidence.length || pe.wrong_test || arr(pe.branches).length
+          ? html`<div class="muted mt6">
+              ${i.t('inbox.evidence')}
+              ${[
+                ...evidence.map((k) => html`${i.t('evidence.' + k)} <span class="mono">${ev[/** @type {keyof typeof ev} */ (k)]}</span>`),
+                ...(pe.wrong_test ? [html`${i.t('evidence.wrong_test')} <span class="mono">${pe.wrong_test}</span>`] : []),
+                ...(arr(pe.branches).length ? [html`${i.t('evidence.branches')} <span class="mono">${i.list(arr(pe.branches).map(String))}</span>`] : []),
+              ].map((x, n) => html`${n ? i.t('ui.dot_sep') : ''}${x}`)}
+            </div>`
+          : ''
+      }
+      ${
+        decisions.length
+          ? html`<div class="mt6">
+              <b>${i.t('inbox.decisions')}</b> <span class="muted">${i.t('ui.paren_tight', { x: i.t('inbox.notes_tip') })}</span>
+              <ul class="tight">
+                ${decisions.map((d) => html`<li><b>${i.t('ui.paren_tight', { x: d.label })}</b> ${d.text}</li>`)}
+              </ul>
+            </div>`
+          : ''
+      }
+      <div class="muted mono mt6">${pe.id}</div>
+    </details>
   </div>`;
 }
 
@@ -180,29 +287,25 @@ export function render(c) {
   // Only the search applies here.
   const fa = activeIn(c);
   const mine = fa && c.filter ? all.filter((e) => pendingPasses(/** @type {import('../filters.js').Filter} */ (c.filter), c.status, e)) : all;
-  const merges = mine.filter((e) => actionCode(e.action) === 'merge');
-  const held = mine.filter((e) => e.held === true && !merges.includes(e));
-  const items = mine.filter((e) => e.item != null && !merges.includes(e) && !held.includes(e));
-  const projs = mine.filter((e) => e.item == null && !merges.includes(e) && !held.includes(e));
+  // The merge an `orq run` waits for is never a held one (it takes no answer).
+  const isHeld = (/** @type {Pe} */ e) => e.held === true && actionCode(e.action) !== 'merge';
+  const held = mine.filter(isHeld);
+  // "Looks already delivered" only when the document has the key (orq item 138): before, nobody knows.
+  const groups = WHO.filter((w) => w !== 'delivered' || arr(doc.entries).some((e) => 'merged' in obj(e)));
   // With a project chosen or the search on, the numbers are the list's; under "all", orq's own.
   const count = scope === 'all' && !fa && typeof doc.count === 'number' ? doc.count : mine.length;
   const heldN = scope === 'all' && !fa && typeof doc.held === 'number' ? doc.held : held.length;
-  // A section the search emptied says so, never "nothing waits" (something does).
-  const before = (/** @type {Partial<import('../docs.js').PendingEntry>[]} */ list) =>
-    all.filter((e) => {
-      const merge = actionCode(e.action) === 'merge';
-      const isHeld = e.held === true && !merge;
-      if (list === merges) return merge;
-      if (list === items) return !merge && !isHeld && e.item != null;
-      return !merge && !isHeld && e.item == null;
-    }).length;
-  const sec = (/** @type {string} */ key, /** @type {Partial<import('../docs.js').PendingEntry>[]} */ list, /** @type {string} */ emptyKey) =>
-    html`<h2>${i.t(key, { n: list.length })}</h2>
-      ${
-        list.length
-          ? list.map((e) => card(c, e))
-          : html`<p class="muted" ${fa && before(list) ? 'data-filtered' : ''}>${fa && before(list) ? i.t('filter.section_none') : i.t(emptyKey)}</p>`
-      }`;
+  // A section the search emptied says so, never "nothing here" (something is).
+  const section = (/** @type {typeof WHO[number]} */ who) => {
+    const of = (/** @type {Pe[]} */ l) => l.filter((e) => !isHeld(e) && whoOf(e) === who);
+    const list = of(mine);
+    const hidden = fa && of(all).length > 0;
+    return html`<section data-group="${who}">
+      <h2>${i.t(WHO_TEXT[who][0], { n: list.length })}</h2>
+      <p class="small muted">${i.t(WHO_TEXT[who][1])}</p>
+      ${list.length ? list.map((e) => card(c, e)) : html`<p class="muted" ${hidden ? 'data-filtered' : ''}>${i.t(hidden ? 'filter.section_none' : 'inbox.none')}</p>`}
+    </section>`;
+  };
   // The last answer's refusal for an id pending no longer lists (answer_id_unknown): on top.
   const st = c.answer;
   const gone = st && st.last && !all.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
@@ -213,7 +316,7 @@ export function render(c) {
       <span class="badge ${count ? 'crit' : fa && all.length ? '' : 'good'}" data-count="${count}">${i.t('inbox.count', { n: count })}</span
       ><span class="badge" data-held="${heldN}">${i.t('inbox.held_count', { n: heldN })}</span>
     </div>
-    ${fa && all.length && !mine.length ? emptyState(c) : ''} ${sec('inbox.merges', merges, 'inbox.no_merges')}${sec('inbox.items', items, 'inbox.no_items')}
+    ${fa && all.length && !mine.length ? emptyState(c) : ''} ${groups.map(section)}
     ${
       held.length
         ? html`<details class="card" data-key="held" open>
@@ -222,5 +325,5 @@ export function render(c) {
           </details>`
         : ''
     }
-    ${sec('inbox.projects', projs, 'inbox.no_projects')}`;
+    ${c.status ? detailPanel(c) : ''}`;
 }

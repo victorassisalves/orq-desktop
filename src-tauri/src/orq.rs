@@ -65,11 +65,13 @@ impl Sub {
         }
     }
     /// Deadline per call. The report reads the whole journal and `shipcraft report`: it is the slowest
-    /// (3.6 s on the real journal of 2026-12-11); status and pending take ~0.2 s.
+    /// (3.6 s on the real journal of 2026-12-11); status takes ~0.2 s. Since orq item 138 pending runs
+    /// `shipcraft report` once for each project with a stopped item, one after the other: ~4 s each,
+    /// 10 s and a few more when it hangs. The front's ANSWER_BUSY_BUDGET_MS must stay above both.
     pub fn deadline(self) -> Duration {
         match self {
-            Sub::Status | Sub::Pending | Sub::Answer | Sub::Watch => Duration::from_secs(20),
-            Sub::Report => Duration::from_secs(90),
+            Sub::Status | Sub::Answer | Sub::Watch => Duration::from_secs(20),
+            Sub::Pending | Sub::Report => Duration::from_secs(90),
         }
     }
 }

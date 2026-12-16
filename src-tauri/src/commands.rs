@@ -1821,7 +1821,7 @@ mod tests {
             calls.borrow().is_empty(),
             "orq ran for an answer not offered"
         );
-        // Offered: orq runs once, with the reads' deadline, and the pending is spent.
+        // Offered: orq runs once, with the answer's deadline, and the pending is spent.
         let o = answer(&state, &c, &q, ID, "hold", &runner);
         assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
         assert_eq!(calls.borrow().len(), 1);
@@ -1832,7 +1832,11 @@ mod tests {
             argv,
             ["answer", "/fixture/queues/q.toml", ID, "hold", "--json"]
         );
-        assert_eq!(d, Sub::Pending.deadline());
+        assert_eq!(d, Sub::Answer.deadline());
+        // orq item 138: pending runs `shipcraft report`, so it gets the report's time; the front
+        // waits 100 s for the slot (ANSWER_BUSY_BUDGET_MS in app.js), more than any read takes.
+        assert_eq!(Sub::Pending.deadline(), Duration::from_secs(90));
+        assert_eq!(Sub::Status.deadline(), Duration::from_secs(20));
         let again = answer(&state, &c, &q, ID, "hold", &runner);
         assert_eq!(
             not_offered_code(&again),

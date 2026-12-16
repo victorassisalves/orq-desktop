@@ -13,7 +13,8 @@
 # binary is shipmaster, the schemas still orq-*), and fixtures/shipmaster-124 holds item 124's
 # ten shipmaster-* examples (the schemas and the program's own `by` are shipmaster);
 # fixtures/shipmaster-133 holds item 133's (the status entries gain `closure`),
-# and fixtures/shipmaster-135 item 135's (they gain `listed`, the report's items `delivered`). The orq-*
+# fixtures/shipmaster-135 item 135's (they gain `listed`, the report's items `delivered`), and
+# fixtures/shipmaster-138 item 138's (the pending entries gain `merged`). The orq-*
 # folders stay as the compatibility case while the app takes both prefixes.
 # orq's rule (ADR-012, json-snapshots amendment): these files change only by a new key or a
 # text value; a key is never renamed, removed, or given another type. tests/orq-v1.test.js

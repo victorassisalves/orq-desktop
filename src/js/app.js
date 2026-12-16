@@ -97,8 +97,8 @@ const ESCAPE = 'Escape';
 const ENTER = 'Enter',
   SPACE = ' ';
 const LOG_AGAIN_MS = 10 * 60_000;
-/** How long an answer waits for the call slot while reads hold it: the longest read (report,
- * 90 s) and a margin. Spent in answerBusyMs steps, "Answering…" meanwhile. */
+/** How long an answer waits for the call slot while reads hold it: the longest read (report
+ * and pending, 90 s) and a margin. Spent in answerBusyMs steps, "Answering…" meanwhile. */
 const ANSWER_BUSY_BUDGET_MS = 100_000;
 /** Summary forms sent ready to the backend: "and n more" for n = 1…NOTICE_FORMS. */
 const NOTICE_FORMS = 50;

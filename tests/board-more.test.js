@@ -11,7 +11,7 @@ import { SCREENS, EN, ctx, clone, fx } from './helpers.js';
 
 const BASE = fx('shipmaster-135/shipmaster-status.json');
 const P = BASE.projects[0].name;
-/** A queue of `n` items in one state, numbered 1 to n in the file's order, and `out` closed in the migration. */
+/** A queue of `n` items in one state, numbered 1 to n in the file's order, and `out` closed by hand. */
 function queue(/** @type {number} */ n, /** @type {string} */ state, out = 0) {
   const s = clone(BASE);
   const e0 = { ...clone(BASE.entries[0]), reason: null, start: null, answer: null, closure: null, step: null };
@@ -62,7 +62,7 @@ test('10 cards or fewer have no button; the other columns keep the file order; R
   assert.ok(!run.includes('data-more='));
 });
 
-test('items closed in the migration are in the same list, and By phase is cut too', () => {
+test('items closed by hand are in the same list, and By phase is cut too', () => {
   const d = col(draw(queue(3, 'done', 48)), 'done');
   assert.deepEqual(ids(d), down(548, PAGE));
   assert.match(d, /<span class="n">51</);

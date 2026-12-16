@@ -201,9 +201,9 @@ export const idTitle = (/** @type {Record<string, any> | null | undefined} */ it
 };
 
 /**
- * How a done entry was closed (orq item 133): "fechado na migração · PR 22"; '' without a closure
+ * How a done entry was closed (orq item 133): "fechado à mão · PR 22"; '' without a closure
  * or on an entry that is not done. An unknown `source` shows as orq wrote it. `closure.at` is
- * never drawn: it is when the migration closed the entry, not when the item was delivered.
+ * never drawn: it is when `close` closed the entry, not when the item was delivered.
  */
 export function closureText(/** @type {I18n} */ i, /** @type {Partial<import('./docs.js').StatusEntry>} */ e) {
   if (e.state !== 'done' || !e.closure) return '';

@@ -347,7 +347,10 @@ test('text fixes: Gargalos says "Você: <motivo>", Uso spaces its two lead sente
 test('under a search, Precisa de você never says nothing waits: an emptied section says the search hid it, and the count is not green', () => {
   const h = draw('inbox', { q: 'carrinho' });
   assert.ok(h.includes('data-filtered>Nenhuma pendência desta seção com esta busca.'), h);
-  assert.ok(!h.includes('Nenhum item esperando'), 'not the queue empty text');
+  assert.ok(
+    h.includes('data-filtered') && !/data-group="agent">[\s\S]*Nada aqui agora[\s\S]*data-group/.test(h),
+    'not the empty text of a group that has entries',
+  );
   const none = draw('inbox', { q: 'zzz' });
   assert.ok(none.includes('<span class="badge " data-count="0">'), none.slice(0, 900));
 });
