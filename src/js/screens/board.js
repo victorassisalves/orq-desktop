@@ -1,6 +1,7 @@
 // @ts-check
 // Board: one column per orq status state, or, by phase (pipeline.js), Na fila, one per step and
-// Concluído. Order is the queue file's; nobody drags cards here.
+// Concluído. Order is the queue file's, Concluído's from its end (the newest first); nobody drags
+// cards here. A long list shows PAGE cards and "Ver mais"; Rodando is never cut.
 import { html } from '../html.js';
 import { arr, obj, COLUMNS, columnOf } from '../contract.js';
 import {
@@ -87,6 +88,35 @@ function card(c, e) {
   </div>`;
 }
 
+/** How many cards a list shows at first, and how many more each "Ver mais" adds. */
+export const PAGE = 10;
+
+/**
+ * The first cards of a list and, when it is longer than PAGE, how to see more or fewer. The
+ * column's header keeps the whole count.
+ * @param {Ctx} c @param {string} key the list: a column id, or `out-` and the group
+ * @param {Partial<import('../docs.js').StatusEntry>[]} l
+ * @param {(c: Ctx, e: Partial<import('../docs.js').StatusEntry>) => any} draw
+ */
+function paged(c, key, l, draw) {
+  const { i } = c;
+  const n = (c.more && c.more[key]) || PAGE;
+  const left = l.length - n;
+  const cards = l.slice(0, n).map((e) => draw(c, e));
+  if (l.length <= PAGE) return cards;
+  return html`${cards}
+    <div class="morerow" data-more="${key}">
+      ${
+        left > 0
+          ? html`<button class="btn link sm" data-act="more" data-v="${key}" data-key="${'more ' + key}">
+              ${i.t('board.more', { n: Math.min(PAGE, left), left })}
+            </button>`
+          : ''
+      }
+      ${n > PAGE ? html`<button class="btn link sm" data-act="less" data-v="${key}" data-key="${'less ' + key}">${i.t('board.less')}</button>` : ''}
+    </div>`;
+}
+
 /**
  * Running, split by where each run is (stageOf): one stacked group per stage that has a card,
  * in STAGES order, with its header and count.
@@ -133,7 +163,7 @@ function outGroups(c, l) {
         <span><span aria-hidden="true">${open ? '▾ ' : '▸ '}</span>${g === 'merged' ? i.t('board.out_merged') : i.t('board.out_migration')}</span
         ><span class="n">${i.num(mine.length)}</span>
       </button>
-      ${open ? mine.map((e) => outCard(c, e)) : ''}
+      ${open ? paged(c, 'out-' + g, mine, outCard) : ''}
     </section>`;
   });
 }
@@ -258,7 +288,7 @@ export function render(c) {
                         ? html`<span class="muted small pad6">${i.t('common.none_item')}</span>`
                         : id === 'running' && !byPhase
                           ? stages(c, l)
-                          : html`${l.map((e) => card(c, e))}${outGroups(c, o)}`
+                          : html`${paged(c, id, id === 'done' ? [...l].reverse() : l, card)}${outGroups(c, o)}`
                     }
                   </div>
                 </section>`;

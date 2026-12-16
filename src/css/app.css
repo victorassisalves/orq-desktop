@@ -169,6 +169,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .stage+.stage{margin-top:6px}
 .stage>header{display:flex;justify-content:space-between;gap:6px;padding:2px 4px;font-size:11px;font-weight:600;color:var(--text2);text-transform:none}
 .stage>header .n{color:var(--text3);font-weight:500}
+.morerow{display:flex;flex-wrap:wrap;gap:2px 10px;justify-content:center;padding:2px 0}
 .outg{margin-top:6px}
 .outh{display:flex;justify-content:space-between;gap:6px;width:100%;padding:5px 6px;background:none;border:0;border-radius:6px;font:inherit;font-size:11px;font-weight:600;color:var(--text2);cursor:pointer;text-align:left}
 .outh:hover{background:rgba(120,120,128,.12)}
