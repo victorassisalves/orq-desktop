@@ -557,6 +557,9 @@ const ptBR = {
   'plain.merge_do': 'Confira e mescle o PR. O shipmaster percebe e encerra o item.',
   'plain.judge_test': 'O agente diz que um teste está errado.',
   'plain.judge_test_do': 'Decida se ele tem razão. O teste e o relatório estão em Detalhes.',
+  'plain.repaired': 'O teste já foi reparado.',
+  'plain.repaired_do':
+    'Confira se nenhuma sessão está trabalhando na pasta e rode o comando, que abre uma sessão paga para continuar. Com mudanças na pasta, ele recusa; os passos para guardá-las estão em Detalhes.',
   'plain.pull': 'O main local de {project} está atrasado.',
   'plain.pull_do': 'Copie e rode o comando. Os itens novos do projeto esperam por isso.',
   'plain.fix_base': 'Não deu para conferir o main local de {project}.',
@@ -1292,6 +1295,9 @@ const en = {
   'plain.merge_do': 'Check the PR and merge it. shipmaster notices and ends the item.',
   'plain.judge_test': 'The agent says a test is wrong.',
   'plain.judge_test_do': 'Decide whether it is right. The test and the report are in Details.',
+  'plain.repaired': 'The test is already repaired.',
+  'plain.repaired_do':
+    'Check that no session is working in the folder and run the command, which starts a paid session to go on. With changes in the folder it refuses; the steps to set them aside are in Details.',
   'plain.pull': 'The local main of {project} is behind.',
   'plain.pull_do': "Copy and run the command. The project's new items wait for it.",
   'plain.fix_base': 'The local main of {project} could not be checked.',

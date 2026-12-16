@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { docProblem, offeredAnswers, actionCode } from '../src/js/contract.js';
 import { emptyFilter } from '../src/js/filters.js';
 import { whoOf } from '../src/js/screens/inbox.js';
-import { str } from '../src/js/html.js';
+import { html, str } from '../src/js/html.js';
 import { SCREENS, PT, EN, ctx, clone, fx, fxText, count } from './helpers.js';
 
 const GOLDEN = fx('shipmaster-138/shipmaster-pending.json');
@@ -239,6 +239,34 @@ test('every reason and action has its words, with and without a phase, a refusal
         assert.doesNotMatch(h, /plain\.|\{\w+\}|undefined|null/, i.locale + ' ' + action + ' ' + reason);
         assert.match(h, /data-what>[^<]+<[\s\S]*data-todo>/);
       }
+});
+
+test('a wrong test already repaired (0.49.0, real output) says so and gives the command; without one, all as before', () => {
+  const real = fx('shipmaster-141/shipmaster-pending.json');
+  assert.deepEqual(Object.keys(real.entries[0]), Object.keys(GOLDEN.entries[0]), 'no new key');
+  const [repaired, toJudge, held] = real.entries;
+  assert.deepEqual([!!repaired.command, !!toJudge.command, !!held.command, held.held], [true, false, true, true]);
+  for (const i of [PT, EN]) {
+    const h = draw(real, { i });
+    assert.deepEqual(groups(h)[0], ['you', [repaired.id, toJudge.id]]);
+    for (const e of real.entries) {
+      const one = draw(doc(e), { i });
+      const f = face(one);
+      const has = (/** @type {string} */ key) => f.includes(str(html`${i.t(key)}`));
+      assert.deepEqual([has('plain.repaired'), has('plain.repaired_do')], [!!e.command, !!e.command], e.id);
+      assert.deepEqual([has('plain.judge_test'), has('plain.judge_test_do')], [!e.command, !e.command], e.id);
+      assert.deepEqual(copies(one), e.command ? [e.command.text] : []);
+      assert.ok(unescape(one.split('data-next')[1]).includes(e.next), 'the steps are in Detalhes');
+      assert.deepEqual(
+        [...one.matchAll(/data-act="answer"[^>]*data-answer="(\w+)"/g)].map((m) => m[1]),
+        ['hold'],
+      );
+    }
+  }
+  // 0.48.0: no `merged`, and a wrong test never has a command.
+  const old = clone(toJudge);
+  delete old.merged;
+  assert.ok(face(draw(doc(old))).includes(PT.t('plain.judge_test_do')));
 });
 
 test('"Abrir o item" opens the panel on this screen, for an item orq status lists', () => {

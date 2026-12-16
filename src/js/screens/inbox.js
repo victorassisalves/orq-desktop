@@ -56,6 +56,8 @@ function plainOf(c, pe) {
     const todo = checkoutOf(pe) ? 'plain.merged_folder_do' : STILL.test(String(pe.next)) ? 'plain.merged_checkout_do' : 'plain.merged_do';
     return [pr ? i.t('plain.merged_pr', { pr }) : i.t('plain.merged'), i.t(todo)];
   }
+  // orq item 141: a wrong test comes with a command only once a person had it repaired.
+  if (pe.action === 'judge_test' && obj(pe.command).text) return [i.t('plain.repaired'), i.t('plain.repaired_do')];
   const n = obj(pe.pr).number;
   const see = arr(pe.refusal).length ? 'plain.see_refusal' : obj(pe.evidence).log ? 'plain.see_log' : 'plain.see_cause';
   const step = (/** @type {string} */ key) => (pe.phase ? i.t(key + '_phase', { phase: i.label('phase', pe.phase) }) : i.t(key));

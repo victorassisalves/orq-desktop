@@ -1,0 +1,133 @@
+{
+  "count": 3,
+  "entries": [
+    {
+      "action": "judge_test",
+      "answer": null,
+      "answers": [
+        "hold"
+      ],
+      "attempt": 2,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "/fixture/bin/shipmaster",
+          "run",
+          "/fixture/loja",
+          "901",
+          "--worktree",
+          "--queue=/fixture/queues/q.toml"
+        ],
+        "text": "/fixture/bin/shipmaster run /fixture/loja 901 --worktree --queue=/fixture/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "/fixture/loja/docs/items/item-901-w.md",
+        "journal": "/fixture/loja/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "/fixture/loja.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "loja/901/wrong_test/green-2",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "commit db92c68d5d45a3d2c270b41794de5c7ec9b8527a, which changed the lock, is at the head of item/901-w and its lock is open; first make sure that no session is working in /fixture/loja.orq/item-901; if git -C /fixture/loja.orq/item-901 status shows changes, set them aside with git -C /fixture/loja.orq/item-901 stash push --include-untracked; then run the command, which starts a new GREEN session from that commit; it refuses while there are changes, and it does not restore work that was set aside",
+      "phase": "green",
+      "pr": null,
+      "project": "loja",
+      "reason": "wrong_test",
+      "refusal": null,
+      "why": "waits for a person: green ended wrong_test",
+      "wrong_test": null
+    },
+    {
+      "action": "judge_test",
+      "answer": null,
+      "answers": [
+        "hold"
+      ],
+      "attempt": 2,
+      "branches": [
+        "item/902-w"
+      ],
+      "command": null,
+      "decisions": [],
+      "evidence": {
+        "item_file": "/fixture/loja/docs/items/item-902-w.md",
+        "journal": "/fixture/loja/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "/fixture/loja.orq/item-902",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "loja/902/wrong_test/green-2",
+      "item": "902",
+      "list": "now",
+      "merged": null,
+      "next": "decide whether the reported test is wrong; the log says why the GREEN thinks so; if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; shipmaster run does not run this repair again, so no command is given",
+      "phase": "green",
+      "pr": null,
+      "project": "loja",
+      "reason": "wrong_test",
+      "refusal": null,
+      "why": "waits for a person: green ended wrong_test",
+      "wrong_test": null
+    },
+    {
+      "action": "judge_test",
+      "answer": {
+        "at": "2026-12-16T18:00:15.609Z",
+        "at_row": "2026-01-05T10:00:00.000Z",
+        "choice": "hold",
+        "id": "loja/903/wrong_test/green-2"
+      },
+      "answers": [
+        "hold"
+      ],
+      "attempt": 2,
+      "branches": [
+        "item/903-w"
+      ],
+      "command": {
+        "argv": [
+          "/fixture/bin/shipmaster",
+          "run",
+          "/fixture/loja",
+          "903",
+          "--worktree",
+          "--queue=/fixture/queues/q.toml"
+        ],
+        "text": "/fixture/bin/shipmaster run /fixture/loja 903 --worktree --queue=/fixture/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "/fixture/loja/docs/items/item-903-w.md",
+        "journal": "/fixture/loja/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "/fixture/loja.orq/item-903",
+        "wrong_test_report": null
+      },
+      "held": true,
+      "id": "loja/903/wrong_test/green-2",
+      "item": "903",
+      "list": "now",
+      "merged": null,
+      "next": "commit 27dde39259b2464a44e9de8e270ca5446daf3fce, which changed the lock, is at the head of item/903-w and its lock is open; first make sure that no session is working in /fixture/loja.orq/item-903; if git -C /fixture/loja.orq/item-903 status shows changes, set them aside with git -C /fixture/loja.orq/item-903 stash push --include-untracked; then run the command, which starts a new GREEN session from that commit; it refuses while there are changes, and it does not restore work that was set aside",
+      "phase": "green",
+      "pr": null,
+      "project": "loja",
+      "reason": "wrong_test",
+      "refusal": null,
+      "why": "waits for a person: green ended wrong_test; answered hold",
+      "wrong_test": null
+    }
+  ],
+  "file": "/fixture/queues/q.toml",
+  "held": 1,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

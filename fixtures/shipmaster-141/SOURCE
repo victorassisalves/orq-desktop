@@ -1,0 +1,3 @@
+release shipmaster-v0.49.0 (4982a29)
+made by `shipmaster pending <queue> --json` of that release, on a throwaway queue with real commits: 901 repaired by hand, 902 not repaired, 903 repaired and held
+changed after: only the folders, to /fixture
