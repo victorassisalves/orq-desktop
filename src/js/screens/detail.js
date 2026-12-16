@@ -89,7 +89,7 @@ export function detailPanel(c) {
       }
       ${row('state', 'detail.state', entryTitle(i, e))} ${closureText(i, e) ? row('closure', 'detail.closure', closureText(i, e)) : ''}
       ${typeof it.step === 'string' && /** @type {readonly string[]} */ (CODES.step).includes(it.step) ? row('step', 'detail.step', i.label('step', it.step)) : ''}
-      ${row('list', 'detail.list', i.label('list', e.list))}
+      ${row('list', 'detail.list', e.state === 'done' ? i.t('lane.done') : i.label('list', e.list))}
       ${e.answer ? row('answer', 'detail.answer', i.t('board.answer', { choice: i.label('choice', e.answer) })) : ''}
       ${row('row', 'detail.row', html`<span title="${lastRowText(i, it.last_row)}">${rowLine(i, it.last_row)}</span>`)}
       ${row('areas', 'detail.areas', it.areas ? html`<span class="chips">${areaChips(it.areas)}</span>` : none)}

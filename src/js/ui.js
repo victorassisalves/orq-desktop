@@ -30,7 +30,7 @@ import { arr, obj, quietWait } from './contract.js';
  *   watch?: import('./watch.js').WatchState | null,
  *   liveHints?: Set<string>,
  *   view?: string, filter?: import('./filters.js').Filter, fOpen?: string | null, boardBy?: string,
- *   onlyQueue?: boolean, outOpen?: { merged: boolean, migration: boolean }, more?: Record<string, number>,
+ *   more?: Record<string, number>,
  *   info: any,
  * }} Ctx
  */

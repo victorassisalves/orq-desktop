@@ -5,7 +5,7 @@
 import { html } from '../html.js';
 import { quietWait } from '../contract.js';
 import { itemOf, off, gapList } from '../ui.js';
-import { passes, facet, areaFacet, baseOf, historyOf, isActive, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
+import { passes, facet, areaFacet, baseOf, isActive, reasonOf, cardOpenOf, meSet, NO_REASON } from '../filters.js';
 import { boardByOf } from '../pipeline.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -170,8 +170,7 @@ export function chips(c) {
 
 /**
  * The Board's "Colunas: Por estado | Por fase", first in the bar. A preference, not a filter:
- * kept like the language, never counted as an active filter, never cleared with them. Beside it,
- * "Só esta fila", only when there are done items outside the queue file for it to hide.
+ * kept like the language, never counted as an active filter, never cleared with them.
  * @param {Ctx} c
  */
 function columns(c) {
@@ -182,19 +181,7 @@ function columns(c) {
       ${name}
     </button>`;
   return html`<span class="row gap6 fcols"
-      ><span class="small muted" id="fcols-l">${i.t('board.cols')}</span
-      ><span class="seg" role="group" aria-labelledby="fcols-l">${opt('state', i.t('board.cols_state'))}${opt('phase', i.t('board.cols_phase'))}</span></span
-    >${
-      historyOf(c.status, c.scope).length
-        ? html`<button
-            class="btn sm fchip${c.onlyQueue ? ' on' : ''}"
-            data-act="only-queue"
-            data-key="only-queue"
-            aria-pressed="${c.onlyQueue ? 'true' : 'false'}"
-            title="${i.t('board.only_queue_tip')}"
-          >
-            ${i.t('board.only_queue')}
-          </button>`
-        : ''
-    }`;
+    ><span class="small muted" id="fcols-l">${i.t('board.cols')}</span
+    ><span class="seg" role="group" aria-labelledby="fcols-l">${opt('state', i.t('board.cols_state'))}${opt('phase', i.t('board.cols_phase'))}</span></span
+  >`;
 }

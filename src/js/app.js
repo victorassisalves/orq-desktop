@@ -17,7 +17,7 @@ import { liveSay } from './screens/live.js';
 import { itemOf, displayIdOf, cmd, binOf } from './ui.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
-import { PAGE } from './screens/board.js';
+import { PAGE } from './screens/paged.js';
 import * as roadmap from './screens/roadmap.js';
 import * as runners from './screens/runners.js';
 import * as inbox from './screens/inbox.js';
@@ -161,10 +161,7 @@ export function createApp(env) {
     /** @type {string | null} */ fOpen: null,
     /** The Board's columns, kept like the language: 'state' or 'phase'. */
     boardBy: boardByOf(env.storage.get('board_by')),
-    /** The Board's done items outside the queue file: hidden by "Só esta fila", and which group is open. In memory only. */
-    onlyQueue: false,
-    outOpen: { merged: true, migration: false },
-    /** How many cards each long Board list shows (board.js PAGE when absent). In memory only. */
+    /** How many cards each long list shows (paged.js PAGE when absent). In memory only. */
     /** @type {Record<string, number>} */ more: {},
   };
   const now = env.now || Date.now;
@@ -466,8 +463,6 @@ export function createApp(env) {
       filter: UI.f,
       fOpen: UI.fOpen,
       boardBy: UI.boardBy,
-      onlyQueue: UI.onlyQueue,
-      outOpen: UI.outOpen,
       more: UI.more,
     };
   }
@@ -944,13 +939,6 @@ export function createApp(env) {
     } else if (b.dataset.act === 'board-by') {
       UI.boardBy = boardByOf(v);
       env.storage.set('board_by', UI.boardBy);
-      render();
-    } else if (b.dataset.act === 'only-queue') {
-      UI.onlyQueue = !UI.onlyQueue;
-      render();
-    } else if (b.dataset.act === 'out-open' && (v === 'merged' || v === 'migration')) {
-      // While the search keeps the groups open, a click has nothing to fold.
-      if (!UI.f.q.trim()) UI.outOpen[v] = !UI.outOpen[v];
       render();
     } else if (b.dataset.act === 'more' || b.dataset.act === 'less') {
       if (b.dataset.act === 'more') UI.more[v] = (UI.more[v] || PAGE) + PAGE;

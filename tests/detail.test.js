@@ -90,7 +90,7 @@ test('a click on a board card opens the side panel with its fields; Esc closes i
   assert.equal(d.getAttribute('data-detail'), KEY);
   const field = (/** @type {string} */ f) => (d.querySelector('[data-field="' + f + '"]') || { textContent: null }).textContent;
   for (const a of IT.areas.split(',')) assert.ok(field('areas')?.includes(a), 'area ' + a);
-  assert.match(field('list') || '', new RegExp(PT.label('list', E.list)));
+  assert.match(field('list') || '', /Done/);
   assert.match(field('state') || '', new RegExp(PT.label('state', E.state)));
   assert.match(field('row') || '', new RegExp(PT.label('phase', IT.last_row.phase) + '.*' + PT.t('ui.attempt', { n: IT.last_row.attempt })));
   assert.match(field('row') || '', new RegExp(PT.t('detail.ended')));
@@ -111,7 +111,7 @@ test('Enter on a focused card opens the panel; the close button closes it; Engli
   b.key('Enter', b.card());
   await settle();
   assert.ok(b.drawer(), 'Enter opened it');
-  assert.match(b.drawer().textContent || '', new RegExp(EN.label('list', E.list)));
+  assert.match(b.drawer().textContent || '', /List\s+Done/);
   assert.match(b.drawer().querySelector('[data-act="detail-close"]')?.getAttribute('aria-label') || '', /Close/);
   /** @type {HTMLElement} */ (b.drawer().querySelector('[data-act="detail-close"]')).click();
   await settle();

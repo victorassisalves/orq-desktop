@@ -1,12 +1,12 @@
 // @ts-check
-// A long Board list shows 10 cards and "Ver mais"; Concluído shows the newest first. The header
-// keeps the whole count, and Rodando is never cut.
+// A long Board list shows 10 cards and "Ver mais"; Concluído shows the highest numbers first. The
+// header keeps the whole count, and Rodando is never cut. The Roadmap's Done: tests/done.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { str } from '../src/js/html.js';
 import { emptyFilter } from '../src/js/filters.js';
-import { PAGE } from '../src/js/screens/board.js';
+import { PAGE } from '../src/js/screens/paged.js';
 import { SCREENS, EN, ctx, clone, fx } from './helpers.js';
 
 const BASE = fx('shipmaster-135/shipmaster-status.json');
@@ -62,11 +62,9 @@ test('10 cards or fewer have no button; the other columns keep the file order; R
   assert.ok(!run.includes('data-more='));
 });
 
-test('a group outside the queue has its own "Ver mais", and By phase is cut too', () => {
-  const over = { outOpen: { merged: true, migration: true } };
-  const d = col(draw(queue(3, 'done', 48), over), 'done');
-  assert.deepEqual(ids(d), [3, 2, 1, ...down(548, PAGE)]);
-  assert.match(d, /data-more="out-migration"/);
+test('items closed in the migration are in the same list, and By phase is cut too', () => {
+  const d = col(draw(queue(3, 'done', 48)), 'done');
+  assert.deepEqual(ids(d), down(548, PAGE));
   assert.match(d, /<span class="n">51</);
   assert.equal(ids(col(draw(queue(44, 'done'), { boardBy: 'phase' }), 'done')).length, PAGE);
 });

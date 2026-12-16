@@ -1,13 +1,14 @@
 // @ts-check
-// Roadmap: the queue file's lists, in the file's order, read from orq status. A list orq adds
-// later shows in "other" instead of vanishing. Items outside the queue file (orq item 135): the
-// done ones are the Board's; the unfinished ones have a list of their own, since they may hold a
-// slot and orq pending does not list them.
+// Roadmap: Now, Next and Later, the queue file's lists in the file's order, and Done, every done item
+// wherever its line is (filters.js doneOf), all read from orq status. A list orq adds later shows in
+// "other" instead of vanishing. The unfinished items outside the queue file (orq item 135) have a
+// list of their own, since they may hold a slot and orq pending does not list them.
 import { html } from '../html.js';
-import { arr, obj, LISTS, isListed, isHistory, quietWait } from '../contract.js';
-import { src, cmd, inScope, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf, closureText } from '../ui.js';
+import { LISTS, isListed, quietWait } from '../contract.js';
+import { src, cmd, heading, itemOf, off, cardBadge, phaseMeta, titleOf, displayIdOf, closureText } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
-import { passes } from '../filters.js';
+import { passes, baseOf, doneOf, doneShown } from '../filters.js';
+import { paged } from './paged.js';
 import { scopeOf, activeIn, emptyState } from './fbar.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -15,17 +16,19 @@ import { scopeOf, activeIn, emptyState } from './fbar.js';
 /** @param {Ctx} c */
 export function render(c) {
   const { i, status: doc, scope } = c;
-  const entries = arr(doc.entries)
-    .map(obj)
-    .filter((e) => inScope(scope, e.project) && !isHistory(e));
+  const entries = baseOf(doc, scope, 'roadmap');
+  const doneAll = doneOf(doc, scope);
   const unlisted = entries.filter((e) => !isListed(e));
   const others = entries.filter((e) => isListed(e) && !(/** @type {readonly unknown[]} */ (LISTS).includes(e.list)));
   // The filters narrow every list; each list says how many of its own they left.
   const fs = scopeOf(c);
   const fa = activeIn(c);
-  const shownAll = fa ? entries.filter((e) => passes(fs, e)).length : entries.length;
+  const done = fa ? doneShown(fs, doneAll) : doneAll;
+  const shownAll = entries.filter((e) => passes(fs, e)).length + done.length;
   const lane = (/** @type {string} */ id, /** @type {Partial<import('../docs.js').StatusEntry>[]} */ all) => {
-    const l = fa ? all.filter((e) => passes(fs, e)) : all;
+    const isDone = id === 'done';
+    const l = isDone ? done : fa ? all.filter((e) => passes(fs, e)) : all;
+    const cards = (/** @type {any} */ draw) => (isDone ? paged(c, 'roadmap-done', l, (_c, e) => draw(e)) : l.map(draw));
     return html`<section class="lane" data-lane="${id}">
       <div class="row">
         <b class="grow">${i.t('lane.' + id)}</b
@@ -34,7 +37,7 @@ export function render(c) {
         >
       </div>
       <div class="muted small">${i.t('lane.' + id + '.hint')}</div>
-      ${l.map((e) => {
+      ${cards((/** @type {Partial<import('../docs.js').StatusEntry>} */ e) => {
         const n = all.indexOf(e); // the queue file's position, filters or not
         const it = itemOf(doc, e.project, e.item);
         const k = detailKey(e);
@@ -48,27 +51,27 @@ export function render(c) {
           role="button"
           aria-haspopup="dialog"
         >
-          <span class="muted small">${n + 1}</span>${
+          ${isDone ? '' : html`<span class="muted small">${n + 1}</span>`}${
             displayIdOf(it)
               ? html`<span class="mono small nowrap" data-display-id>${displayIdOf(it)}</span>`
               : html`<span class="mono small nowrap">${e.project} ${e.item}</span>`
           }${titleOf(it) ? html`<span class="ttl grow" title="${titleOf(it)}" data-title>${titleOf(it)}</span>` : html`<span class="grow"></span>`}${
             e.reason && !quietWait(e) ? html`<span class="small muted" data-reason>${i.label('reason', e.reason)}</span>` : ''
-          }${closureText(i, e) ? html`<span class="small muted" data-closure>${closureText(i, e)}</span>` : ''}${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}
+          }${closureText(i, e) ? html`<span class="small muted" data-closure>${closureText(i, e)}</span>` : ''}${isDone ? '' : html`${cardBadge(i, e, it.last_row, it.step)}${phaseMeta(i, e, it.last_row, it.step)}`}
         </div>`;
       })}${l.length ? '' : html`<p class="muted small mt8">${fa && all.length ? i.t('filter.lane_none') : i.t('roadmap.none')}</p>`}
     </section>`;
   };
   return html`${heading(i, 'roadmap.title', scope, src(i, cmd(c, 'orq status --json')))}
     <p class="lead">${i.t('roadmap.lead')}</p>
-    ${fa && entries.length && !shownAll ? emptyState(c) : ''}
-    <div class="lanes">
+    ${fa && (entries.length || doneAll.length) && !shownAll ? emptyState(c) : ''}
+    <div class="lanes four">
       ${LISTS.slice().map((id) =>
         lane(
           id,
           entries.filter((e) => isListed(e) && e.list === id),
         ),
-      )}
+      )}${lane('done', doneAll)}
     </div>
     ${unlisted.length ? html`<div class="lanes one mt12">${lane('unlisted', unlisted)}</div>` : ''}
     ${others.length ? html`<div class="lanes one mt12">${lane('other', others)}</div>` : ''}

@@ -2,8 +2,9 @@
 // orq item 135 (a8dc923): shipmaster-status also
 // has entries for items outside the queue file (`listed` false, `list` "unlisted", and the
 // reason "not_listed"), `projects[].items` has the journal's items, and shipmaster-report has
-// `delivered` and items with no attempt. The Board shows the done ones in two groups at the end
-// of Concluído (ADR-017, question c); the Roadmap lists the unfinished ones; no number grows.
+// `delivered` and items with no attempt. Every done item, in the file or not, is in Concluído (Board)
+// and in Done (Roadmap): Victor, 2026-12-15, tests/done.test.js. The Roadmap also lists the unfinished
+// ones outside the file; no filter's number grows.
 // Without `listed` (0.47.0 and older) every entry is the queue's. fixtures/shipmaster-135/ holds
 // orq's real goldens, where every `listed` is true and every `delivered` null; the items outside
 // the file are added here, with the values of orq's crates/shipmaster-cli/tests/status_unlisted.rs.
@@ -12,7 +13,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { str } from '../src/js/html.js';
 import { docProblem, isListed, isHistory, quietWait, columnOf, attempted } from '../src/js/contract.js';
-import { emptyFilter, baseOf, historyOf } from '../src/js/filters.js';
+import { emptyFilter, baseOf, doneOf } from '../src/js/filters.js';
 import { chips } from '../src/js/screens/fbar.js';
 import { usage } from '../src/js/screens/uso.js';
 import { SCREENS, PT, EN, ctx, clone, fx, fxText } from './helpers.js';
@@ -66,10 +67,7 @@ const draw = (/** @type {keyof typeof SCREENS} */ screen, /** @type {any} */ sta
 const bar = (/** @type {any} */ status, over = {}) =>
   str(chips(ctx(/** @type {any} */ ({ status, pending: PENDING, view: 'board', filter: emptyFilter(), ...over }))));
 const keys = (/** @type {string} */ h) => [...h.matchAll(/data-entry="([^"]*)"/g)].map((m) => m[1]);
-const group = (/** @type {string} */ h, /** @type {string} */ g) => (h.split('data-out="' + g + '"')[1] || '').split('</section>')[0];
 const lane = (/** @type {string} */ h, /** @type {string} */ id) => (h.split('data-lane="' + id + '"')[1] || '').split('</section>')[0];
-const col = (/** @type {string} */ h, /** @type {string} */ id) => h.split('data-col="' + id + '"')[1].split('data-col=')[0];
-const headN = (/** @type {string} */ h) => (h.match(/<span class="n">([^<]*)</) || [])[1];
 
 test('the real goldens come from 5a1c276 (0.48.0) and differ from item 133’s only by listed (true) and delivered (null)', () => {
   assert.match(fxText('shipmaster-135/SOURCE'), /^commit 5a1c276/);
@@ -113,75 +111,23 @@ test('no history: every screen and the bar are the same with listed true as with
     for (const s of /** @type {(keyof typeof SCREENS)[]} */ (Object.keys(SCREENS))) assert.equal(draw(s, LISTED, { i }), draw(s, BASE, { i }), s);
     for (const view of ['board', 'roadmap', 'inbox']) assert.equal(bar(LISTED, { i, view }), bar(BASE, { i, view }), view);
   }
-  assert.ok(!bar(BASE).includes('only-queue') && !draw('board', BASE).includes('data-out='));
-  const done = clone(BASE);
-  Object.assign(done.entries[0], { state: 'done', reason: null });
-  assert.ok(!draw('board', done).includes('data-out='), 'a done entry without the key is the queue’s');
 });
 
-test('Board: two groups at the end of Concluído, by project and from the highest number down; the migration one is folded', () => {
-  for (const boardBy of ['state', 'phase']) {
-    const h = draw('board', FULL, { boardBy });
-    const done = col(h, 'done');
-    assert.deepEqual(keys(group(done, 'merged')), ['a0/7', P1 + '/100', P1 + '/99']);
-    assert.match(group(done, 'merged'), /aria-expanded="true"/);
-    assert.match(group(done, 'migration'), /aria-expanded="false"/);
-    assert.deepEqual(keys(group(done, 'migration')), []);
-    assert.equal(headN(group(done, 'migration')), '2');
-    const inFile = BASE.entries.filter((/** @type {any} */ e) => e.list === 'now' && e.state === 'done').length;
-    assert.equal(headN(done), String(inFile + 5), 'the header counts what the column holds');
-    for (const id of ['800', '801', '802']) assert.ok(!keys(h).includes(P1 + '/' + id), id + ' is the Roadmap’s');
-  }
-  const open = group(draw('board', FULL, { outOpen: { merged: false, migration: true } }), 'migration');
-  assert.deepEqual(keys(open), ['a0/22', P1 + '/21']);
-  assert.ok(open.includes('fechado na migração · PR 22'));
-});
-
-test('Board: without a closure the card says only "fora da fila", and without a title only the number', () => {
-  const m = group(draw('board', FULL), 'merged');
-  assert.equal((m.match(/data-left>fora da fila</g) || []).length, 3);
-  assert.ok(!/PR \d/.test(m));
-  const c = m.split('data-entry="' + P1 + '/100"')[1].split('data-entry=')[0];
-  assert.ok(c.includes('<span class="mono">' + P1 + ' 100</span></div>'), c);
-});
-
-test('Board: "Só esta fila" hides both groups and their count, and stays on the bar to undo it', () => {
-  assert.match(bar(FULL), /data-act="only-queue"[^>]*aria-pressed="false"/);
-  assert.match(bar(FULL, { onlyQueue: true }), /data-act="only-queue"[^>]*aria-pressed="true"/);
-  assert.ok(!bar(FULL, { view: 'roadmap' }).includes('only-queue'));
-  const h = draw('board', FULL, { onlyQueue: true });
-  assert.ok(!h.includes('data-out='));
-  assert.equal(headN(col(h, 'done')), headN(col(draw('board', BASE), 'done')));
-  assert.deepEqual(keys(draw('board', FULL, { scope: 'a0' })), ['a0/7'], 'follows the project');
-  assert.match(draw('board', FULL, { scope: 'a0', onlyQueue: true }), /data-empty="board"/);
-});
-
-test('Board: only the search applies to them, and one that finds something opens the group', () => {
-  const q = (/** @type {string} */ v) => draw('board', FULL, { filter: { ...emptyFilter(), q: v } });
-  assert.deepEqual(keys(q('vinte e dois')), ['a0/22']);
-  assert.match(group(q('vinte e dois'), 'migration'), /aria-expanded="true"/);
-  assert.equal(headN(col(q('vinte e dois'), 'done')).split(' ')[0], '1');
-  assert.match(q('nada disso'), /data-empty="filters"/);
-  for (const f of [{ me: true }, { areas: ['old'] }, { reasons: ['_none'] }, { cardOpen: true }])
-    assert.ok(!draw('board', FULL, { filter: { ...emptyFilter(), ...f } }).includes('data-out='), JSON.stringify(f));
-});
-
-test('Roadmap: no done item outside the queue, and the unfinished ones in a list of their own', () => {
+test('Roadmap: the unfinished ones outside the queue have a list of their own, without the done ones', () => {
   const h = draw('roadmap', FULL);
   assert.deepEqual(keys(lane(h, 'unlisted')), [P1 + '/800', P1 + '/801', P1 + '/802']);
   assert.ok(lane(h, 'unlisted').includes('Fora da fila, sem terminar'));
   assert.ok(!lane(h, 'unlisted').includes('data-reason>fora da fila'), 'not_listed is quiet, as not_in_now');
   assert.equal(lane(h, 'other'), '');
-  for (const e of historyOf(FULL, 'all')) assert.ok(!keys(h).includes(e.project + '/' + e.item));
+  for (const e of doneOf(FULL, 'all')) assert.ok(!keys(lane(h, 'unlisted')).includes(e.project + '/' + e.item));
   const odd = clone(FULL);
   odd.entries[0].list = 'someday';
   assert.equal(keys(lane(draw('roadmap', odd), 'other')).length, 1, 'a list the app does not know still shows');
-  assert.match(draw('roadmap', FULL, { filter: { ...emptyFilter(), q: 'vinte e dois' } }), /data-empty="filters"/);
 });
 
 test('the filters count no history: the Board’s menus are the same, the Roadmap’s add only the unfinished', () => {
   assert.deepEqual(baseOf(FULL, 'all', 'board'), baseOf(LISTED, 'all', 'board'));
-  assert.equal(baseOf(FULL, 'all', 'roadmap').length, BASE.entries.length + 3);
+  assert.equal(baseOf(FULL, 'all', 'roadmap').length, BASE.entries.filter((/** @type {any} */ e) => e.state !== 'done').length + 3);
   const menu = bar(FULL, { view: 'roadmap', fOpen: 'reasons' });
   assert.ok(!menu.includes('value="not_listed"'));
 });
@@ -303,46 +249,4 @@ test('the app: 46 old items add nothing to the sidebar’s "Precisa de você"', 
     return /** @type {any} */ (win.document.querySelector('#nav')).innerHTML;
   };
   for (const pending of [PENDING, { ...clone(PENDING), count: 0, held: 0, entries: [] }]) assert.equal(await need(OLD, pending), await need(LISTED, pending));
-});
-
-test('the app: a group folds and opens, its card opens the panel, and "Só esta fila" survives "Limpar filtros"', async () => {
-  const win = pageWin();
-  const app = createApp({
-    invoke: (cmd, a) => {
-      if (cmd === 'app_info') return Promise.resolve({ queue: '/q.toml' });
-      if (cmd === 'orq_read') return Promise.resolve({ kind: 'ok', ms: 1, doc: a.sub === 'status' ? FULL : a.sub === 'pending' ? PENDING : REPORT });
-      if (cmd === 'orq_watch') return Promise.resolve({ kind: 'usage', refusal: null, text: 'usage' });
-      return Promise.resolve(null);
-    },
-    storage: { get: () => null, set: () => {} },
-    languages: ['pt-BR'],
-    watchPollMs: 0,
-  });
-  await app.start();
-  await settle();
-  const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (/** @type {unknown} */ (win.document.querySelector(sel)));
-  const click = async (/** @type {string} */ sel) => {
-    $(sel).click();
-    await settle();
-  };
-  await app.go('board');
-  await settle();
-  assert.ok(!$('[data-entry="a0/22"]'));
-  await click('[data-out="migration"] .outh');
-  assert.ok($('[data-entry="a0/22"]'));
-  await click('[data-out="merged"] .outh');
-  assert.ok(!$('[data-entry="a0/7"]') && $('[data-out="merged"]'));
-  const fq = /** @type {HTMLInputElement} */ ($('#fq'));
-  fq.value = 'sete';
-  fq.dispatchEvent(/** @type {any} */ (new win.Event('input', { bubbles: true })));
-  await settle();
-  assert.ok($('[data-entry="a0/7"]'), 'the search opens it');
-  await click('[data-out="merged"] .outh');
-  await click('[data-act="f-clear"]');
-  assert.ok(!$('[data-entry="a0/7"]'), 'and the fold is as the person left it');
-  await click('[data-entry="a0/22"]');
-  assert.ok($('[data-detail="a0/22"] [data-field="closure"]'));
-  await click('[data-act="only-queue"]');
-  assert.ok(!$('[data-out]'));
-  assert.equal($('[data-act="only-queue"]').getAttribute('aria-pressed'), 'true');
 });
