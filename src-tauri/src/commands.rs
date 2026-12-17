@@ -714,7 +714,12 @@ pub fn clean(s: &str, max: usize) -> String {
 
 /// The outcome in one short line: its kind and why, never the document.
 pub fn summary(out: &Outcome) -> String {
-    let first = |s: &str| s.lines().next().unwrap_or("").to_string();
+    // A refusal with no text of its own carries a piece of stdout: a document there can hold a
+    // person's note (orq status `message`), so it is named, never copied.
+    let first = |s: &str| match s.trim_start().starts_with('{') {
+        true => "a document on stdout".to_string(),
+        false => s.lines().next().unwrap_or("").to_string(),
+    };
     match out {
         Outcome::Ok { .. } => "ok".into(),
         Outcome::Refused { refusal, text } => format!(
@@ -2288,6 +2293,23 @@ mod tests {
             stderr: "boom\nmore".into(),
         });
         assert_eq!(s, "failed: exit 3: boom");
+    }
+
+    /// orq status carries a person's note (`message`, item 149): however the read ends, the log
+    /// line never has it.
+    #[test]
+    fn a_status_note_never_reaches_the_log_line() {
+        let doc = r#"{"entries":[{"item":"1","message":{"note":"ZEBRA149"}}],"schema":"shipmaster-status","version":1}"#;
+        let other = doc.replace("shipmaster-status", "other");
+        for body in [doc, &other, &doc[..60], "{\"message\":{\"note\":\"ZEBRA149"] {
+            for exit in [Some(0), Some(1), Some(2), Some(3), None] {
+                let out = crate::orq::classify(Sub::Status, exit, body.as_bytes(), b"", 1);
+                let line = summary(&out);
+                assert!(!line.contains("ZEBRA149"), "{exit:?}: {line}");
+            }
+        }
+        let usage = crate::orq::classify(Sub::Status, Some(2), b"", b"usage: x\n", 1);
+        assert_eq!(summary(&usage), "usage: usage: x");
     }
 
     #[test]
