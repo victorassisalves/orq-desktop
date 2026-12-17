@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::config;
@@ -336,6 +336,46 @@ pub fn build_answer_argv(queue: &Path, id: &str, choice: &str) -> Result<Vec<Str
     }
     argv.truncate(2);
     argv.extend([id.to_string(), choice.to_string(), "--json".into()]);
+    Ok(argv)
+}
+
+/// Most bytes of UTF-8 a note has (orq item 145).
+pub const NOTE_BYTES: usize = 8192;
+
+/// The text a person sends with a `retry` (orq item 145). It reaches orq by standard input and
+/// nothing else: never an argument, a log line or an error. Its `Debug` says only the size.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Note(String);
+
+impl std::fmt::Debug for Note {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Note({} bytes)", self.0.len())
+    }
+}
+
+impl Note {
+    /// The text trimmed, if orq would take it: something left without its control characters,
+    /// and at most [`NOTE_BYTES`]. The error never quotes it.
+    pub fn new(text: &str) -> Result<Note, String> {
+        let text = text.trim();
+        if text.chars().all(|c| c.is_control() || c.is_whitespace()) {
+            return Err("the note is empty".into());
+        }
+        if text.len() > NOTE_BYTES {
+            return Err(format!(
+                "the note has {} bytes, over {NOTE_BYTES}",
+                text.len()
+            ));
+        }
+        Ok(Note(text.to_string()))
+    }
+}
+
+/// `answer <queue> <id> retry --note --json` (orq item 145), checked as [`build_answer_argv`].
+/// The note itself is not here: it goes to [`run_with_note`].
+pub fn build_note_argv(queue: &Path, id: &str) -> Result<Vec<String>, String> {
+    let mut argv = build_answer_argv(queue, id, "retry")?;
+    argv.insert(4, "--note".into());
     Ok(argv)
 }
 
@@ -683,7 +723,21 @@ pub fn run(
     deadline: Duration,
     cap: usize,
 ) -> Outcome {
-    run_counted(launcher, sub, argv, child_path, deadline, cap).0
+    run_counted(launcher, sub, argv, child_path, deadline, cap, None).0
+}
+
+/// [`run`] with a note on orq's standard input, which is then closed. Without one, standard
+/// input is null, as in [`run`].
+pub fn run_with_note(
+    launcher: &Launcher,
+    sub: Sub,
+    argv: &[String],
+    child_path: &OsStr,
+    deadline: Duration,
+    cap: usize,
+    note: Option<&Note>,
+) -> Outcome {
+    run_counted(launcher, sub, argv, child_path, deadline, cap, note).0
 }
 
 /// [`run`], and how many of this call's output streams were left held open (0, 1 or 2).
@@ -694,6 +748,7 @@ fn run_counted(
     child_path: &OsStr,
     deadline: Duration,
     cap: usize,
+    note: Option<&Note>,
 ) -> (Outcome, usize) {
     let held = ABANDONED.load(Ordering::SeqCst);
     if held >= MAX_ABANDONED {
@@ -703,8 +758,11 @@ fn run_counted(
         return (Outcome::SpawnFailed { detail }, 0);
     }
     let started = Instant::now();
-    let mut group = match platform::Group::spawn(&mut command(launcher, argv, child_path, deadline))
-    {
+    let mut cmd = command(launcher, argv, child_path, deadline);
+    if note.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut group = match platform::Group::spawn(&mut cmd) {
         Ok(g) => g,
         Err(e) => {
             let detail = format!("{}: {e}", launcher.describe());
@@ -718,6 +776,13 @@ fn run_counted(
         let detail = "orq started without its output pipes".into();
         return (Outcome::SpawnFailed { detail }, 0);
     };
+    if let (Some(Note(text)), Some(mut stdin)) = (note.cloned(), group.child().stdin.take()) {
+        // Its own thread: a pipe can hold less than a note (4 KB on Windows), and an orq that
+        // does not read must not hold the call. A failed write is judged by orq's exit.
+        thread::spawn(move || {
+            let _ = stdin.write_all(text.as_bytes());
+        });
+    }
     let readers = Readers {
         out: reader(stdout, cap),
         err: reader(stderr, cap),
@@ -919,6 +984,20 @@ mod tests {
             );
         }
         assert!(build_watch_argv(Path::new("q.toml"), "orq", "117", "0", 25).is_err());
+    }
+
+    #[test]
+    fn a_note_is_counted_in_bytes_trimmed_and_never_quoted() {
+        assert!(Note::new(&"a".repeat(NOTE_BYTES)).is_ok());
+        assert!(Note::new(&format!(" {}\n", "é".repeat(NOTE_BYTES / 2))).is_ok());
+        let over = Note::new(&"é".repeat(NOTE_BYTES / 2 + 1)).unwrap_err();
+        assert_eq!(over, "the note has 8194 bytes, over 8192");
+        for empty in ["", " \n\t ", "\u{7}\u{0}", "\u{2028}"] {
+            assert_eq!(Note::new(empty).unwrap_err(), "the note is empty");
+        }
+        let shown = format!("{:?}", Note::new("secret").unwrap());
+        assert_eq!(shown, "Note(6 bytes)");
+        assert!(build_note_argv(Path::new("/q.toml"), "-x").is_err());
     }
 
     #[test]
@@ -1521,6 +1600,56 @@ mod tests {
             unsafe { libc::kill(pid, 0) == 0 }
         }
 
+        /// orq item 145: the note reaches orq whole on standard input, which then closes, and is
+        /// in no argument; a read, or an answer without one, still gets an empty standard input.
+        #[test]
+        fn a_note_goes_by_standard_input_only_whole_and_closed() {
+            let d = tmp("note");
+            let l = orq(
+                &d,
+                &format!(
+                    "cat > '{0}/stdin'\nprintf '%s\\n' \"$@\" > '{0}/args'\nprintf '{{\"schema\":\"shipmaster-answer\",\"version\":1}}'",
+                    d.display()
+                ),
+            );
+            let text = "á\n".repeat(NOTE_BYTES / 3);
+            let note = Note::new(&text).unwrap();
+            let argv = build_note_argv(Path::new("/q.toml"), "p1/901/x").unwrap();
+            assert_eq!(
+                argv,
+                ["answer", "/q.toml", "p1/901/x", "retry", "--note", "--json"]
+            );
+            let call = |n: Option<&Note>| {
+                let o = run_with_note(
+                    &l,
+                    Sub::Answer,
+                    &argv,
+                    OsStr::new(SYS_PATH),
+                    Duration::from_secs(20),
+                    OUTPUT_CAP,
+                    n,
+                );
+                assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+                std::fs::read_to_string(d.join("stdin")).unwrap()
+            };
+            assert_eq!(call(Some(&note)), text.trim());
+            let args = std::fs::read_to_string(d.join("args")).unwrap();
+            assert!(!args.contains('á'), "{args}");
+            assert_eq!(call(None), "");
+            // An orq that refuses without reading it: its own exit is the answer.
+            let l = orq(&d, "exit 3");
+            let o = run_with_note(
+                &l,
+                Sub::Answer,
+                &argv,
+                OsStr::new(SYS_PATH),
+                Duration::from_secs(20),
+                OUTPUT_CAP,
+                Some(&note),
+            );
+            assert!(matches!(o, Outcome::Failed { exit: Some(3), .. }), "{o:?}");
+        }
+
         #[test]
         fn the_deadline_stops_orq_and_every_process_it_started() {
             let d = tmp("deadline");
@@ -1689,6 +1818,7 @@ mod tests {
                 OsStr::new(SYS_PATH),
                 Duration::from_secs(20),
                 4096,
+                None,
             );
             // The guard counted it on this return (other tests may hold some too: a lower bound).
             let held = ABANDONED.load(Ordering::SeqCst);

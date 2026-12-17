@@ -111,9 +111,11 @@ ul.tight{margin:4px 0;padding-left:18px} ul.tight li{margin:2px 0}
 .btn.link:hover{text-decoration:underline}
 .btn.icon{width:30px;padding:0;display:inline-grid;place-items:center;position:relative} .btn.icon svg{width:16px;height:16px}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
-.btn:focus-visible,.navitem:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px}
+.btn:focus-visible,.navitem:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px}
 input[type=text],select{background:var(--surface);border:0;box-shadow:inset 0 0 0 .5px rgba(120,120,128,.5),0 .5px 1px rgba(0,0,0,.04);border-radius:var(--r-sm);padding:5px 9px;min-width:0;min-height:28px}
-:root[data-theme="dark"] :is(input[type=text],select){background:var(--surface2)}
+:root[data-theme="dark"] :is(input[type=text],select,textarea){background:var(--surface2)}
+textarea{display:block;width:100%;resize:none;font:inherit;font-size:13px;color:inherit;background:var(--surface);border:0;box-shadow:inset 0 0 0 .5px rgba(120,120,128,.5);border-radius:var(--r-sm);padding:7px 9px;min-height:84px}
+.said{border-left:2px solid var(--accent);padding-left:10px;overflow-wrap:anywhere}
 
 .badge{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:600;background:rgba(120,120,128,.14);color:var(--text2);white-space:nowrap;line-height:1.6}
 .badge.good{color:var(--good);background:var(--good-bg)} .badge.warn{color:var(--warn);background:var(--warn-bg)} .badge.crit{color:var(--crit);background:var(--crit-bg)} .badge.info{color:var(--accent);background:var(--accent-soft)}

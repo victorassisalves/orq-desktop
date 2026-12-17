@@ -73,6 +73,9 @@ const REFUSAL_ARGS = {
   answers_unusable: [],
   answer_id_unknown: ['id'],
   answer_choice_not_taken: ['id', 'choice'],
+  answer_note_invalid: [],
+  answer_note_not_taken: ['id', 'choice'],
+  answer_checkout_dirty: ['path'],
   answer_not_offered: ['id', 'choice'],
   command_deadline: [],
   watch_project_unknown: ['project', 'file'],
@@ -88,6 +91,7 @@ const APP_REASON = {
   other_queue: 'answer_reason.other_queue',
   unknown_id: 'answer_reason.unknown_id',
   not_listed: 'answer_reason.not_listed',
+  no_note: 'answer_reason.no_note',
 };
 
 /** `by` of a refusal the app makes itself (commands.rs APP): no "passed on by orq" note. */

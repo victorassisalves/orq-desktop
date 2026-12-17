@@ -1,0 +1,3 @@
+commit 7450ec3720d4ccd224ed8e242ce2d0f4c6e1dd3b
+subject chore(shipcraft): close lock 331266865f25
+path crates/shipmaster-cli/tests/fixtures/json-v1

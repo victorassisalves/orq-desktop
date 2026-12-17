@@ -6,11 +6,13 @@
 // showing the exact command; the backend checks the answer against the last pending again.
 import { html } from '../html.js';
 import { arr, obj, actionCode, offeredAnswers, EVIDENCE_KEYS } from '../contract.js';
-import { src, cmd, binOf, itemOf, titleOf, displayIdOf, inScope, heading, off } from '../ui.js';
+import { src, cmd, binOf, itemOf, titleOf, nameOf, quote, inScope, heading, off } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { outcomeCard } from './errors.js';
 import { pendingPasses } from '../filters.js';
 import { activeIn, emptyState } from './fbar.js';
+import { takesNote } from '../notes.js';
+import { noteAfter, noteBox, noteButton, inFlight, justSent, lostNote, openOn, sentSection } from './note.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -84,9 +86,10 @@ function plainOf(c, pe) {
 /**
  * The request a person hands to an agent. It names `close` too: an orq before item 138 cannot say
  * that the PR is merged, and its run command can start a paid session on merged work.
- * @param {Ctx} c @param {Pe} pe
+ * `request`: what the person had written as a note, when they copy instead of sending.
+ * @param {Ctx} c @param {Pe} pe @param {string} [request]
  */
-export function askAgent(c, pe) {
+export function askAgent(c, pe, request = '') {
   const { i } = c;
   const ev = obj(pe.evidence);
   const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
@@ -97,13 +100,11 @@ export function askAgent(c, pe) {
     ...(refusal.length ? [i.t('ask.refusal'), ...refusal] : []),
     ...(ev.item_file ? [i.t('ask.file', { path: ev.item_file })] : []),
     ...(ev.log ? [i.t('ask.log', { path: ev.log })] : []),
+    ...(request ? [i.t('ask.request'), request] : []),
     i.t('ask.do'),
     ...(run ? [i.t('ask.resume'), run, i.t('ask.merged'), closeCommand(c, pe)] : []),
   ].join('\n');
 }
-
-/** "SM-099", or the project and the number without a display id. @param {Ctx} c @param {Pe} pe */
-const nameOf = (c, pe) => (pe.item == null ? String(pe.project) : displayIdOf(itemOf(c.status, pe.project, pe.item)) || pe.project + ' ' + pe.item);
 
 /** @param {Ctx} c @param {Pe} pe */
 function card(c, pe) {
@@ -136,10 +137,21 @@ function card(c, pe) {
     ${pe.merged && checkoutOf(pe) ? html`<div class="small mt6" data-folder><b>${i.t('inbox.folder')}</b> <span class="mono break">${checkoutOf(pe)}</span></div>` : ''}
     ${refusal.length && !pe.merged ? html`<div class="small mt6"><b>${i.t('inbox.refusal')}</b> <span class="mono" lang="en">${refusal[0]}</span></div>` : ''}
     <div class="row mt6">
-      ${who === 'delivered' ? copy('inbox.copy_close', command) : who === 'agent' ? copy('inbox.copy_ask', askAgent(c, pe)) : command ? copy('inbox.copy', command) : ''}
+      ${noteButton(c, pe)}
+      ${
+        who === 'delivered'
+          ? copy('inbox.copy_close', command)
+          : who === 'agent'
+            ? c.notes && takesNote(pe)
+              ? '' // the note's box has it, beside the send
+              : copy('inbox.copy_ask', askAgent(c, pe))
+            : command
+              ? copy('inbox.copy', command)
+              : ''
+      }
       ${pe.item != null && inStatus ? html`<button class="btn sm" data-act="detail" data-v="${key}" data-key="open-${pe.id}">${i.t('inbox.open_item')}</button>` : ''}
     </div>
-    ${answerControls(c, pe)} ${answered}
+    ${noteAfter(c, pe)} ${openOn(c, pe) ? noteBox(c, pe) : answerControls(c, pe)} ${answered}
     <details class="small mt6" data-key="more-${pe.id}">
       <summary>${i.t('inbox.details')}</summary>
       <div class="row mt6">
@@ -192,8 +204,6 @@ export const answerLabel = (ch) => (ch === 'retry' ? 'inbox.answer_retry' : 'inb
  * (canonical, never `~`), as commands.rs builds it. @param {string} file @param {string} id @param {string} choice
  */
 export const answerCommand = (file, id, choice) => 'orq answer ' + quote(file) + ' ' + quote(id) + ' ' + choice + ' --json';
-/** A shell-safe word, for the command shown (the app itself runs no shell). */
-const quote = (/** @type {string} */ s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'");
 
 /**
  * The entry's answer buttons, from its own `answers`; the confirmation (a dialog with the exact
@@ -252,7 +262,7 @@ function answerControls(c, pe) {
           </div>
         </div>`
       : '';
-  const last = st && st.last && st.last.id === id ? lastAnswer(c, st.last, file) : '';
+  const last = st && st.last && !st.last.note && st.last.id === id ? lastAnswer(c, st.last, file) : '';
   const lockNote = locked && !last ? html`<p class="small muted mt4" data-locked>${i.t('answer.locked')}</p>` : '';
   return html`${offered.length ? html`<div class="row mt6" data-answers>${offered.map(button)}</div>` : ''}${confirm}${last}${lockNote}`;
 }
@@ -288,7 +298,10 @@ export function render(c) {
     .filter((e) => inScope(scope, e.project));
   // Only the search applies here.
   const fa = activeIn(c);
-  const mine = fa && c.filter ? all.filter((e) => pendingPasses(/** @type {import('../filters.js').Filter} */ (c.filter), c.status, e)) : all;
+  const mine = (fa && c.filter ? all.filter((e) => pendingPasses(/** @type {import('../filters.js').Filter} */ (c.filter), c.status, e)) : all).filter(
+    (e) => !justSent(c, e),
+  );
+  const sent = inFlight(c).length;
   // The merge an `orq run` waits for is never a held one (it takes no answer).
   const isHeld = (/** @type {Pe} */ e) => e.held === true && actionCode(e.action) !== 'merge';
   const held = mine.filter(isHeld);
@@ -310,15 +323,17 @@ export function render(c) {
   };
   // The last answer's refusal for an id pending no longer lists (answer_id_unknown): on top.
   const st = c.answer;
-  const gone = st && st.last && !all.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
+  const gone =
+    st && st.last && !st.last.note && !all.some((e) => e.id === st.last?.id) ? lastAnswer(c, st.last, typeof doc.file === 'string' ? doc.file : st.queue) : '';
   return html`${heading(i, 'inbox.title', scope, src(i, cmd(c, 'orq pending --json')))}
     <p class="lead">${i.t('inbox.lead')}</p>
     ${gone}
     <div class="row mb8">
       <span class="badge ${count ? 'crit' : fa && all.length ? '' : 'good'}" data-count="${count}">${i.t('inbox.count', { n: count })}</span
       ><span class="badge" data-held="${heldN}">${i.t('inbox.held_count', { n: heldN })}</span>
+      ${sent ? html`<span class="badge" data-sent-count="${sent}">${i.t('note.sent_count', { n: sent })}</span>` : ''}
     </div>
-    ${fa && all.length && !mine.length ? emptyState(c) : ''} ${groups.map(section)}
+    ${lostNote(c)} ${fa && all.length && !mine.length && !sent ? emptyState(c) : ''} ${sentSection(c)} ${groups.map(section)}
     ${
       held.length
         ? html`<details class="card" data-key="held" open>

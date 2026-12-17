@@ -172,6 +172,7 @@ export const SHAPES = /** @type {const} */ ({
         reason: 'str',
         action: 'str',
         phase: 'str?',
+        list: 'str?',
         merged: MERGED,
         why: 'str?',
         next: 'str?',
@@ -186,6 +187,9 @@ export const SHAPES = /** @type {const} */ ({
         answer: ANSWER,
         // The choices `orq answer` takes for this entry, in orq's order (orq item 082).
         answers: ['?', 'str'],
+        // orq item 145: the messages it takes (`choice`, `note`, `to`). 'any': an element this app does
+        // not know is skipped (notes.js takesNote), never a bad document.
+        accepts: ['?', 'any?'],
       },
     ],
   },
@@ -337,6 +341,10 @@ export const CODES = /** @type {const} */ ({
     'answer_not_offered',
     'answer_id_unknown',
     'answer_choice_not_taken',
+    // orq item 145, a retry with a note: args id; id and choice; id and path (the item's folder).
+    'answer_note_invalid',
+    'answer_note_not_taken',
+    'answer_checkout_dirty',
     // orq item 078: git, gh or shipcraft ran past its deadline (5 or 60 min); no args.
     'command_deadline',
     // orq item 117: `orq watch` names a project its queue file does not name (args file, project).

@@ -11,8 +11,8 @@ import { arr, obj, quietWait } from './contract.js';
  * `last.reread`: the pending read after it, under way, done or failed.
  * @typedef {{
  *   queue: string,
- *   ask: { id: string, choice: string, phase: 'confirm' | 'busy' } | null,
- *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', reading: boolean, before: unknown, unusableTried: boolean } | null,
+ *   ask: { id: string, choice: string, phase: 'confirm' | 'busy', note?: boolean } | null,
+ *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', reading: boolean, before: unknown, unusableTried: boolean, note?: boolean } | null,
  *   locked?: boolean,
  *   session?: boolean,
  * }} AnswerState
@@ -26,6 +26,7 @@ import { arr, obj, quietWait } from './contract.js';
  *   status: import('./docs.js').StatusDoc, pending: import('./docs.js').PendingDoc,
  *   reports: { project: string, path: string, doc: import('./docs.js').ReportDoc }[] | null,
  *   answer?: AnswerState,
+ *   notes?: import('./notes.js').NoteState,
  *   detail?: string | null,
  *   watch?: import('./watch.js').WatchState | null,
  *   liveHints?: Set<string>,
@@ -192,6 +193,15 @@ export const displayIdOf = (/** @type {Record<string, any> | null | undefined} *
   const d = obj(it).display_id;
   return typeof d === 'string' ? d.replace(HIDDEN, '').trim() : '';
 };
+
+/** "SM-099", or the project and the number without a display id. @param {Ctx} c @param {{ project?: unknown, item?: unknown }} pe */
+export const nameOf = (c, pe) =>
+  pe.item == null
+    ? String(pe.project)
+    : displayIdOf(itemOf(c.status, /** @type {string} */ (pe.project), /** @type {string} */ (pe.item))) || pe.project + ' ' + pe.item;
+
+/** A shell-safe word, for a command shown (the app itself runs no shell). */
+export const quote = (/** @type {string} */ s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'");
 
 /** The id and title as one plain line, "SM-099 - Title" (orq item 119); '' without a display id. */
 export const idTitle = (/** @type {Record<string, any> | null | undefined} */ it) => {

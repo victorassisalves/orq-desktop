@@ -244,7 +244,8 @@ async fn orq_read(
 }
 
 /// The app's one write: answers a pending entry with `retry` or `hold` (`orq answer --json`),
-/// only as the last good `orq pending` of that queue offers it (commands::answer).
+/// only as the last good `orq pending` of that queue offers it (commands::answer_with). `note`:
+/// the text for the agent with a retry (orq item 145), passed to orq by standard input only.
 #[tauri::command]
 async fn orq_answer(
     app: tauri::AppHandle,
@@ -252,14 +253,17 @@ async fn orq_answer(
     queue: String,
     id: String,
     choice: String,
+    note: Option<String>,
 ) -> Result<Outcome, ()> {
     let state = Arc::clone(&state);
     let c = ctx(&app, &state);
     let started = std::time::Instant::now();
+    let noted = note.is_some();
     let (q2, id2, ch2) = (queue.clone(), id.clone(), choice.clone());
     let out = tauri::async_runtime::spawn_blocking(move || {
-        commands::answer(&state, &c, &q2, &id2, &ch2, &|l, s, a, p, d| {
-            orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
+        let note = note.as_deref();
+        commands::answer_with(&state, &c, &q2, &id2, &ch2, note, &|l, s, a, p, d, n| {
+            orq::run_with_note(l, s, a, p, d, orq::OUTPUT_CAP, n)
         })
     })
     .await
@@ -268,12 +272,8 @@ async fn orq_answer(
         reason: "join_failed".into(),
         detail: err.to_string(),
     });
-    commands::log_call(
-        "answer",
-        &format!("{queue} {id} {choice}"),
-        &out,
-        started.elapsed().as_millis(),
-    );
+    let ms = started.elapsed().as_millis();
+    commands::log_answer(&queue, &id, &choice, noted, &out, ms);
     Ok(out)
 }
 

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::config::{self, FileConfig};
-use crate::orq::{self, Outcome, Refusal, Sub};
+use crate::orq::{self, Note, Outcome, Refusal, Sub};
 use crate::platform::Launcher;
 use serde_json::Value;
 
@@ -168,6 +168,10 @@ pub fn normalize(p: &Path) -> Option<PathBuf> {
 
 /// How orq is run; the real one is `orq::run`, tests pass a fake.
 pub type Runner<'a> = &'a dyn Fn(&Launcher, Sub, &[String], &OsStr, Duration) -> Outcome;
+
+/// [`Runner`] for the write, which may carry a note for orq's standard input (orq item 145).
+pub type AnswerRunner<'a> =
+    &'a dyn Fn(&Launcher, Sub, &[String], &OsStr, Duration, Option<&Note>) -> Outcome;
 
 /// Who asked for a read: the page, or the app's own idle reader (lib.rs) while the page sleeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,6 +389,8 @@ pub enum NotOffered {
     UnknownId,
     /// The entry's `answers` do not list this choice.
     NotListed,
+    /// The entry's `accepts` (orq item 145) list no note for the agent with a retry.
+    NoNote,
 }
 
 impl NotOffered {
@@ -394,6 +400,7 @@ impl NotOffered {
             NotOffered::OtherQueue => "other_queue",
             NotOffered::UnknownId => "unknown_id",
             NotOffered::NotListed => "not_listed",
+            NotOffered::NoNote => "no_note",
         }
     }
     fn why(self) -> &'static str {
@@ -404,6 +411,7 @@ impl NotOffered {
             NotOffered::OtherQueue => "the last shipmaster pending read another queue",
             NotOffered::UnknownId => "the last shipmaster pending lists no entry with this id",
             NotOffered::NotListed => "its entry's answers do not list this choice",
+            NotOffered::NoNote => "its entry does not say that a retry takes a note",
         }
     }
 }
@@ -454,8 +462,24 @@ pub struct PendingSnapshot {
     doc: Value,
 }
 
-/// Whether the snapshot offers `choice` for `id` on `queue`.
-fn offered(snap: &PendingSnapshot, queue: &Path, id: &str, choice: &str) -> Result<(), NotOffered> {
+/// Whether an entry's `accepts` (orq item 145) take a note for the agent with a retry. An
+/// element with a word this app does not know is skipped; no key (before 145) takes none.
+fn takes_note(entry: &Value) -> bool {
+    entry["accepts"].as_array().into_iter().flatten().any(|a| {
+        a["choice"].as_str() == Some("retry")
+            && a["to"].as_str() == Some("agent")
+            && matches!(a["note"].as_str(), Some("optional" | "required"))
+    })
+}
+
+/// Whether the snapshot offers `choice` for `id` on `queue`, with a note when `noted`.
+fn offered(
+    snap: &PendingSnapshot,
+    queue: &Path,
+    id: &str,
+    choice: &str,
+    noted: bool,
+) -> Result<(), NotOffered> {
     if normalize(queue).as_ref() != Some(&snap.asked) {
         return Err(NotOffered::OtherQueue);
     }
@@ -470,10 +494,12 @@ fn offered(snap: &PendingSnapshot, queue: &Path, id: &str, choice: &str) -> Resu
         .into_iter()
         .flatten()
         .any(|c| c.as_str() == Some(choice));
-    if takes {
-        Ok(())
-    } else {
+    if !takes {
         Err(NotOffered::NotListed)
+    } else if noted && !takes_note(entry) {
+        Err(NotOffered::NoNote)
+    } else {
+        Ok(())
     }
 }
 
@@ -553,6 +579,21 @@ fn wrote_nothing(out: &Outcome) -> bool {
     )
 }
 
+/// [`answer_with`] and no note.
+#[cfg(test)]
+fn answer(
+    state: &AppState,
+    ctx: &Ctx,
+    queue: &str,
+    id: &str,
+    choice: &str,
+    runner: Runner,
+) -> Outcome {
+    answer_with(state, ctx, queue, id, choice, None, &|l, s, a, p, d, _| {
+        runner(l, s, a, p, d)
+    })
+}
+
 /// The app's one write: `orq answer <file> <id> <choice> --json`, with the reads' slot,
 /// executor and deadline, and only for what the last good `orq pending` of that queue offers.
 ///
@@ -561,14 +602,31 @@ fn wrote_nothing(out: &Outcome) -> bool {
 /// runs on the queue file the snapshot's `orq pending` printed. A refusal, or a call orq never
 /// ran, puts the snapshot back; a checked success or an uncertain result spends it, so the next
 /// answer waits for a fresh read.
-pub fn answer(
+///
+/// With a `note` (orq item 145; only with `retry`), the entry's `accepts` must take one too,
+/// the arguments gain `--note`, and the text goes to the runner apart from them.
+pub fn answer_with(
     state: &AppState,
     ctx: &Ctx,
     queue: &str,
     id: &str,
     choice: &str,
-    runner: Runner,
+    note: Option<&str>,
+    runner: AnswerRunner,
 ) -> Outcome {
+    let note = match note.map(Note::new).transpose() {
+        Ok(n) => n,
+        Err(detail) => return Outcome::InvalidRequest { detail },
+    };
+    if note.is_some() && choice != "retry" {
+        return Outcome::InvalidRequest {
+            detail: "a note goes only with a retry".into(),
+        };
+    }
+    let build = |queue: &Path| match note {
+        Some(_) => orq::build_note_argv(queue, id),
+        None => orq::build_answer_argv(queue, id, choice),
+    };
     let launcher = match ctx.launcher() {
         Ok(l) => l,
         Err(detail) => return Outcome::NotFound { detail },
@@ -577,7 +635,7 @@ pub fn answer(
         Ok(p) => p,
         Err(detail) => return Outcome::InvalidRequest { detail },
     };
-    if let Err(detail) = orq::build_answer_argv(&queue, id, choice) {
+    if let Err(detail) = build(&queue) {
         return Outcome::InvalidRequest { detail };
     }
     if ctx.session {
@@ -604,11 +662,11 @@ pub fn answer(
             *s = Some(snap);
         }
     };
-    if let Err(why) = offered(&snap, &queue, id, choice) {
+    if let Err(why) = offered(&snap, &queue, id, choice, note.is_some()) {
         put_back(snap);
         return not_offered(id, choice, why);
     }
-    let argv = match orq::build_answer_argv(Path::new(&snap.file), id, choice) {
+    let argv = match build(Path::new(&snap.file)) {
         Ok(a) => a,
         Err(detail) => {
             put_back(snap);
@@ -621,6 +679,7 @@ pub fn answer(
         &argv,
         &ctx.child_path,
         Sub::Answer.deadline(),
+        note.as_ref(),
     );
     match out {
         Outcome::Ok { ref doc, .. } => match check_ack(doc, &snap.file, id, choice) {
@@ -685,6 +744,33 @@ pub fn summary(out: &Outcome) -> String {
         Outcome::WaitFailed { detail } => format!("wait_failed: {detail}"),
         Outcome::Uncertain { reason, detail } => format!("uncertain ({reason}): {detail}"),
     }
+}
+
+/// [`summary`] for an answer with a note: what orq printed is left out (only a code or a
+/// reason stays), so the note cannot reach the log even if orq repeated it.
+pub fn note_summary(out: &Outcome) -> String {
+    match out {
+        Outcome::Refused { refusal, .. } | Outcome::Usage { refusal, .. } => format!(
+            "{}: {}",
+            out.kind(),
+            refusal.as_ref().map_or("no document", |r| r.code.as_str())
+        ),
+        Outcome::Uncertain { reason, .. } => format!("uncertain ({reason})"),
+        _ => out.kind().into(),
+    }
+}
+
+/// The log line of an answer; with a note it says so, never the text.
+pub fn log_answer(queue: &str, id: &str, choice: &str, noted: bool, out: &Outcome, ms: u128) {
+    let what = format!("{queue} {id} {choice}");
+    if !noted {
+        return log_call("answer", &what, out, ms);
+    }
+    crate::applog::line(&format!(
+        "orq answer {} with a note -> {} in {ms} ms",
+        clean(&what, 300),
+        clean(&note_summary(out), 400)
+    ));
 }
 
 /// One log line per call: what was asked (cleaned, as received), how it ended and why.
@@ -1844,6 +1930,199 @@ mod tests {
             "a second answer waits for a fresh pending"
         );
         assert_eq!(calls.borrow().len(), 1);
+    }
+
+    /// orq item 145: a note needs an entry whose `accepts` take one with a retry, in the last good
+    /// pending; the text reaches the runner apart from the arguments.
+    #[test]
+    fn a_note_is_sent_only_where_accepts_takes_one() {
+        let c = ctx();
+        let q = abs("/fixture/queues/q.toml");
+        let seen = RefCell::new(Vec::<(Vec<String>, bool)>::new());
+        let runner =
+            |_: &Launcher, _: Sub, a: &[String], _: &OsStr, _: Duration, n: Option<&Note>| {
+                seen.borrow_mut()
+                    .push((a.to_vec(), n == Some(&Note::new("my note").unwrap())));
+                Outcome::Ok {
+                    doc: ack("/fixture/queues/q.toml", ID, "retry"),
+                    ms: 1,
+                }
+            };
+        let send = |accepts: Option<Value>, choice: &str, note: &str| {
+            let state = AppState::default();
+            let mut doc = pending_fixture();
+            if let Some(a) = accepts {
+                doc["entries"][0]["accepts"] = a;
+            }
+            read_pending(&state, &c, &q, doc);
+            answer_with(&state, &c, &q, ID, choice, Some(note), &runner)
+        };
+        let element = |choice: &str, note: &str, to: &str| json!({"choice": choice, "note": note, "to": to, "new": 1});
+        for (accepts, takes) in [
+            (None, false),
+            (Some(json!([])), false),
+            (Some(json!(null)), false),
+            (
+                Some(json!([
+                    element("ask", "optional", "agent"),
+                    element("retry", "optional", "pm"),
+                    element("retry", "none", "agent"),
+                    "retry",
+                    7
+                ])),
+                false,
+            ),
+            (Some(json!([element("retry", "optional", "agent")])), true),
+            (
+                Some(json!(["x", element("retry", "required", "agent")])),
+                true,
+            ),
+        ] {
+            seen.borrow_mut().clear();
+            let o = send(accepts.clone(), "retry", " my note\n");
+            if takes {
+                assert!(matches!(o, Outcome::Ok { .. }), "{accepts:?}: {o:?}");
+                let seen = seen.borrow();
+                assert_eq!(seen.len(), 1);
+                assert_eq!(seen[0].0[2..], [ID, "retry", "--note", "--json"]);
+                assert!(seen[0].1, "the trimmed note, apart from the arguments");
+            } else {
+                assert_eq!(not_offered_reason(&o).as_deref(), Some("no_note"));
+                assert!(seen.borrow().is_empty(), "{accepts:?}");
+            }
+        }
+        seen.borrow_mut().clear();
+        let yes = || Some(json!([element("retry", "optional", "agent")]));
+        for (choice, note) in [("hold", "x"), ("retry", " "), ("retry", &*"é".repeat(4097))] {
+            let o = send(yes(), choice, note);
+            assert!(matches!(o, Outcome::InvalidRequest { .. }), "{o:?}");
+            assert!(!format!("{o:?}").contains('é'));
+        }
+        assert!(seen.borrow().is_empty());
+    }
+
+    /// What the log says of an answer with a note never has what orq printed.
+    #[test]
+    fn the_log_of_a_note_has_no_text_orq_printed() {
+        let secret = "MY NOTE";
+        let refusal = |code: &str| {
+            Some(Refusal {
+                what: secret.into(),
+                why: Some(secret.into()),
+                next: Some(secret.into()),
+                code: code.into(),
+                by: "shipmaster".into(),
+                args: BTreeMap::new(),
+            })
+        };
+        let text = || secret.to_string();
+        for (o, want) in [
+            (
+                Outcome::Refused {
+                    refusal: refusal("answer_checkout_dirty"),
+                    text: text(),
+                },
+                "refused: answer_checkout_dirty",
+            ),
+            (
+                Outcome::Usage {
+                    refusal: None,
+                    text: text(),
+                },
+                "usage: no document",
+            ),
+            (
+                Outcome::Uncertain {
+                    reason: "failed".into(),
+                    detail: text(),
+                },
+                "uncertain (failed)",
+            ),
+            (
+                Outcome::Failed {
+                    exit: Some(3),
+                    stderr: text(),
+                },
+                "failed",
+            ),
+            (Outcome::BadJson { detail: text() }, "bad_json"),
+        ] {
+            assert_eq!(note_summary(&o), want);
+        }
+    }
+
+    /// End to end with a real shipmaster of item 145 or later (ORQ_DESKTOP_E2E_ORQ), on a
+    /// throwaway queue: a dirty worktree refuses, the note is then written, and the entry leaves.
+    #[cfg(unix)]
+    #[test]
+    fn end_to_end_a_note_with_the_real_shipmaster() {
+        let Some(bin) = std::env::var_os("ORQ_DESKTOP_E2E_ORQ") else {
+            eprintln!(
+                "end_to_end_a_note_with_the_real_shipmaster skipped: ORQ_DESKTOP_E2E_ORQ not set"
+            );
+            return;
+        };
+        let root =
+            std::env::temp_dir().join(format!("orq-desktop-e2e-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/make-answer-queue.sh");
+        let made = std::process::Command::new("sh")
+            .arg(&script)
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let q = String::from_utf8(made.stdout).unwrap().trim().to_string();
+        let c = Ctx {
+            child_path: OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"),
+            env_bin: Some(bin.to_string_lossy().into_owned()),
+            home: None,
+            ..ctx()
+        };
+        let state = AppState::default();
+        let pending = || match handle(&state, &c, "pending", &q, &|l, s, a, p, d| {
+            orq::run(l, s, a, p, d, orq::OUTPUT_CAP)
+        }) {
+            Outcome::Ok { doc, .. } => doc,
+            o => panic!("pending: {o:?}"),
+        };
+        let before = pending();
+        if before["entries"][0].get("accepts").is_none() {
+            eprintln!("skipped: this binary is older than item 145");
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+        let send = |note: &str| {
+            answer_with(
+                &state,
+                &c,
+                &q,
+                ID,
+                "retry",
+                Some(note),
+                &|l, s, a, p, d, n| orq::run_with_note(l, s, a, p, d, orq::OUTPUT_CAP, n),
+            )
+        };
+        let dirty = root.join("p1.orq/item-901/half-done");
+        std::fs::write(&dirty, "x").unwrap();
+        match send("a note") {
+            Outcome::Refused {
+                refusal: Some(r), ..
+            } => {
+                assert_eq!(r.code, "answer_checkout_dirty");
+                assert!(r.args["path"].ends_with("p1.orq/item-901"), "{r:?}");
+            }
+            o => panic!("dirty: {o:?}"),
+        }
+        std::fs::remove_file(&dirty).unwrap();
+        let text = format!("olá\n{}", "é".repeat(4000));
+        let o = send(&text);
+        assert!(matches!(o, Outcome::Ok { .. }), "{o:?}");
+        let rows = std::fs::read_to_string(root.join("queues/q.toml.orq/answers.jsonl")).unwrap();
+        let row: Value = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+        assert_eq!(row["note"].as_str(), Some(text.as_str()));
+        assert_eq!(pending()["count"], 0, "the entry left the list");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

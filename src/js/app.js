@@ -14,6 +14,7 @@ import { boardByOf } from './pipeline.js';
 import { chips as filterChips } from './screens/fbar.js';
 import { createWatch, pollWatch, markSeen, hasRunning, WATCH_POLL_MS } from './watch.js';
 import { liveSay } from './screens/live.js';
+import { emptyNotes, draftKey, noteReady, noteSize, noteText, parkNote, pruneSent, takesNote } from './notes.js';
 import { itemOf, displayIdOf, cmd, binOf } from './ui.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
@@ -141,6 +142,8 @@ export function createApp(env) {
     /** The answer being confirmed or sent, and the last one that did not go through (Inbox). */
     /** @type {import('./ui.js').AnswerState['ask']} */ ask: null,
     /** @type {import('./ui.js').AnswerState['last']} */ lastAnswer: null,
+    /** The note being written, the drafts and the notes sent (notes.js): in memory only, never stored. */
+    notes: emptyNotes(),
     /** Each answer's number: a result for an older one is dropped. */
     answerSeq: 0,
     /** Whether the backend took the notices' words: until then it says nothing. */
@@ -234,13 +237,19 @@ export function createApp(env) {
    * any answer until a good pending read, the answer buttons are off. "Busy" (a read holds
    * the call slot) is tried again a few times; answers_unusable once, after a short wait, as
    * orq item 082's table says; then the refusal shows.
-   * @param {string} id @param {string} choice
+   *
+   * `note` (orq item 145) goes to the backend as its own argument, and from there to orq by
+   * standard input; no log line here has it, nor what orq printed when it failed. The text
+   * leaves the box only once orq says it took it.
+   * @param {string} id @param {string} choice @param {string} [note]
    */
-  async function sendAnswer(id, choice) {
+  async function sendAnswer(id, choice, note) {
     if (UI.ask && UI.ask.phase === 'busy') return; // a double click, or a second answer
     const req = { seq: ++UI.answerSeq, queue: sched.state.queue, gen: sched.state.gen, id, choice };
     const current = () => UI.answerSeq === req.seq && sched.state.queue === req.queue && sched.state.gen === req.gen;
-    UI.ask = { id, choice, phase: 'busy' };
+    const noted = note !== undefined;
+    const open = noted ? UI.notes.open : null;
+    UI.ask = { id, choice, phase: 'busy', note: noted };
     UI.lastAnswer = null;
     render();
     /** @type {any} */
@@ -248,7 +257,9 @@ export function createApp(env) {
     let unusableTried = false;
     for (let busyTries = 0; ;) {
       try {
-        out = env.invoke ? await env.invoke('orq_answer', { queue: req.queue, id, choice }) : { kind: 'invalid_request', detail: i.t('err.no_backend') };
+        out = env.invoke
+          ? await env.invoke('orq_answer', { queue: req.queue, id, choice, ...(noted ? { note } : {}) })
+          : { kind: 'invalid_request', detail: i.t('err.no_backend') };
       } catch (e) {
         // The call to the backend itself failed: orq may have run.
         out = { kind: 'uncertain', reason: 'ipc_failed', detail: String(e) };
@@ -269,9 +280,10 @@ export function createApp(env) {
       break;
     }
     if (!current()) {
-      log('warn', 'orq answer ' + id + ' ' + choice + ' came back after the queue or the answer changed; dropped: ' + describe(out));
+      log('warn', 'orq answer ' + id + ' ' + choice + ' came back after the queue or the answer changed; dropped: ' + describe(out, noted));
       // Not shown on the new queue's screen, but a write that did (or may have) happen is said.
       const kind = out && out.kind;
+      if (kind === 'ok') answered(req, out, open, note);
       if (kind === 'ok' || kind === 'uncertain')
         toast(i.t(kind === 'ok' ? 'answer.dropped_ok' : 'answer.dropped_uncertain', { id, choice: i.t(inbox.answerLabel(choice)), queue: req.queue }));
       return;
@@ -284,11 +296,23 @@ export function createApp(env) {
     if (ran) UI.answerLock = { queue: req.queue, pending: sched.state.pending };
     if (out && out.kind === 'ok') {
       UI.lastAnswer = null;
-      toast(i.t('answer.done', { id, choice: i.t(inbox.answerLabel(choice)) }));
+      toast(noted ? i.t('note.done', { id }) : i.t('answer.done', { id, choice: i.t(inbox.answerLabel(choice)) }));
+      answered(req, out, open, note);
     } else {
       // `before`: the pending shown now; the re-read message is derived from it (rereadOf).
-      UI.lastAnswer = { seq: req.seq, queue: req.queue, id, choice, out, reread: 'reading', reading: true, before: sched.state.pending, unusableTried };
-      log('warn', 'orq answer ' + id + ' ' + choice + ' did not go through: ' + describe(out));
+      UI.lastAnswer = {
+        seq: req.seq,
+        queue: req.queue,
+        id,
+        choice,
+        out,
+        reread: 'reading',
+        reading: true,
+        before: sched.state.pending,
+        unusableTried,
+        note: noted,
+      };
+      log('warn', 'orq answer ' + id + ' ' + choice + ' did not go through: ' + describe(out, noted));
     }
     render();
     focusAfterAnswer(id);
@@ -301,8 +325,69 @@ export function createApp(env) {
     focusAfterAnswer(id);
   }
 
-  /** An outcome for the log: its kind, and an uncertain one's reason and detail. @param {any} out */
-  const describe = (out) => String(out && out.kind) + (out && out.kind === 'uncertain' ? ' (' + String(out.reason) + ': ' + String(out.detail) + ')' : '');
+  /**
+   * orq took an answer. A note goes from the box (or its draft) to the notes sent; any answer
+   * to the same entry replaces the note sent before it (orq item 145: the last answer counts).
+   * @param {{ queue: string, id: string }} req @param {any} out @param {import('./notes.js').OpenNote | null} open @param {string} [note]
+   */
+  function answered(req, out, open, note) {
+    const s = UI.notes;
+    s.sent = s.sent.filter((m) => !(m.queue === req.queue && (m.id === req.id || (open && m.project === open.project && m.item === open.item))));
+    if (note === undefined || !open) return;
+    if (s.open === open) s.open = null;
+    s.drafts.delete(draftKey(open.queue, open));
+    const here = sched.state.queue === req.queue;
+    const at = String(obj(obj(out.doc).answer).at || '');
+    s.sent.push({
+      ...open,
+      text: note,
+      at,
+      before: here ? sched.state.pending : null,
+      beforeStatus: here ? sched.state.status : null,
+    });
+  }
+
+  /** An outcome for the log: its kind, and an uncertain one's reason and (never after a note) detail. @param {any} out @param {boolean} noted */
+  const describe = (out, noted) =>
+    String(out && out.kind) + (out && out.kind === 'uncertain' ? ' (' + String(out.reason) + (noted ? '' : ': ' + String(out.detail)) + ')' : '');
+
+  /** Opens the note box on an entry, with its draft, or `text`. @param {string} id @param {string} [text] */
+  function openNote(id, text) {
+    const e = arr(obj(/** @type {any} */ (sched.state.pending)).entries)
+      .map(obj)
+      .find((x) => x.id === id);
+    if (!e || !takesNote(e) || answersLocked() || (UI.ask && UI.ask.phase === 'busy')) return;
+    const queue = sched.state.queue;
+    parkNote(UI.notes);
+    const key = draftKey(queue, e);
+    const draft = UI.notes.drafts.get(key);
+    UI.notes.drafts.delete(key);
+    UI.notes.open = { queue, id, project: e.project, item: e.item ?? null, text: draft || text || '' };
+    UI.ask = null;
+    UI.lastAnswer = null;
+    render();
+    const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('notetext'));
+    if (box) {
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
+  }
+  /** Closes the box; `keep`: its text stays as a draft. @param {boolean} keep */
+  function closeNote(keep) {
+    const open = UI.notes.open;
+    if (!open || (UI.ask && UI.ask.phase === 'busy')) return;
+    if (keep) parkNote(UI.notes);
+    UI.notes.open = null;
+    if (UI.lastAnswer && UI.lastAnswer.note) UI.lastAnswer = null;
+    render();
+    const back = /** @type {HTMLElement | null} */ (document.querySelector('[data-key="note-open-' + cssEsc(open.id) + '"]'));
+    (back || $('view')).focus();
+  }
+  function sendNote() {
+    const open = UI.notes.open;
+    if (!open || open.queue !== sched.state.queue || answersLocked() || !noteReady(open.text)) return;
+    sendAnswer(open.id, 'retry', noteText(open.text));
+  }
 
   /**
    * The re-read message, from the real state each time it is drawn: reading while the refresh
@@ -331,7 +416,9 @@ export function createApp(env) {
     const view = $('view');
     if (act && act !== document.body && !view.contains(act)) return;
     const el = /** @type {HTMLElement | null} */ (
-      document.querySelector('[data-answer-result="' + cssEsc(id) + '"]') || document.querySelector('[data-key="entry-' + cssEsc(id) + '"]')
+      document.querySelector('[data-answer-result="' + cssEsc(id) + '"]') ||
+        document.querySelector('[data-sent="' + cssEsc(id) + '"]') ||
+        document.querySelector('[data-key="entry-' + cssEsc(id) + '"]')
     );
     (el || view).focus();
   }
@@ -456,6 +543,7 @@ export function createApp(env) {
       reports: v.list,
       info: UI.info,
       answer,
+      notes: UI.notes,
       detail: UI.detail,
       watch: UI.watch,
       liveHints: UI.liveHints,
@@ -681,14 +769,21 @@ export function createApp(env) {
     return out();
   }
 
+  /** A composition (a dead key, an input method) is under way in the note: a redraw would break it. */
+  let composing = false;
+
   function render() {
+    if (composing) return;
     try {
+      pruneSent(UI.notes, sched.state.queue, sched.state.pending, sched.state.status);
       const closed = pruneAsk();
       const inDialog = !!(closed && document.activeElement && document.activeElement.closest('[role="dialog"]'));
       renderNav();
       renderTop();
       renderFbar();
       patch($('view'), viewMarkup());
+      const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('notetext'));
+      if (box && UI.notes.open && box.value !== UI.notes.open.text) box.value = UI.notes.open.text;
       followEnd();
       if (closed && (inDialog || document.activeElement === document.body)) focusAfterAnswer(closed);
     } catch (e) {
@@ -734,6 +829,7 @@ export function createApp(env) {
     UI.ask = null;
     UI.lastAnswer = null;
     UI.answerLock = null;
+    parkNote(UI.notes); // its draft waits for this queue to open again
     UI.answerSeq++; // an answer still running belongs to the old queue: its result is dropped
     UI.detail = null;
     stopWatch(); // its cursor and events belong to the old queue
@@ -1005,17 +1101,55 @@ export function createApp(env) {
     } else if (b.dataset.act === 'answer-dismiss') {
       UI.lastAnswer = null;
       render();
+    } else if (b.dataset.act === 'note-open') openNote(v);
+    else if (b.dataset.act === 'note-reuse') {
+      const e = arr(obj(/** @type {any} */ (sched.state.pending)).entries)
+        .map(obj)
+        .find((x) => x.id === v);
+      const m = e && UI.notes.sent.find((x) => x.queue === sched.state.queue && x.project === e.project && x.item === (e.item ?? null));
+      openNote(v, m ? m.text : '');
+    } else if (b.dataset.act === 'note-cancel') closeNote(false);
+    else if (b.dataset.act === 'note-close') closeNote(true);
+    else if (b.dataset.act === 'note-send') sendNote();
+    else if (b.dataset.act === 'note-ask') {
+      const e = arr(obj(/** @type {any} */ (sched.state.pending)).entries)
+        .map(obj)
+        .find((x) => x.id === v);
+      if (e) copy(inbox.askAgent(ctx(), e, UI.notes.open ? noteText(UI.notes.open.text) : ''));
     } else if (b.dataset.act === 'notices') {
       env.storage.set('notices', noticesOn() ? 'off' : 'on');
       sendNoticeConfig();
       renderTop();
-    } else if (b.dataset.act === 'copy') {
-      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject(new Error(i.t('toast.no_clipboard')))).then(
-        () => toast(i.t('toast.copied')),
-        (err) => toast(i.t('toast.copy_failed', { why: err.message })),
-      );
-    }
+    } else if (b.dataset.act === 'copy') copy(v);
   });
+  function copy(/** @type {string} */ text) {
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error(i.t('toast.no_clipboard')))).then(
+      () => toast(i.t('toast.copied')),
+      (err) => toast(i.t('toast.copy_failed', { why: err.message })),
+    );
+  }
+  document.addEventListener('compositionstart', (ev) => {
+    if (/** @type {HTMLElement} */ (ev.target).id === 'notetext') composing = true;
+  });
+  // The end may never come (the window loses the focus): leaving the field ends it too.
+  for (const end of ['compositionend', 'focusout'])
+    document.addEventListener(end, (ev) => {
+      const el = /** @type {HTMLTextAreaElement} */ (ev.target);
+      if (!composing || el.id !== 'notetext') return;
+      composing = false;
+      typedNote(el.value);
+      render();
+    });
+  /** What the person typed, and what depends on it, without a redraw. @param {string} text */
+  function typedNote(text) {
+    if (!UI.notes.open) return;
+    UI.notes.open.text = text;
+    const size = document.getElementById('notesize');
+    const line = noteSize(i, text);
+    if (size && size.textContent !== line) size.textContent = line;
+    const send = /** @type {HTMLButtonElement | null} */ (document.getElementById('notesend'));
+    if (send) send.disabled = send.dataset.off === 'yes' || !noteReady(text);
+  }
   document.addEventListener('keydown', (ev) => {
     // Escape closes an answer's confirmation, never one being sent.
     // Only from inside the dialog (or with the focus nowhere): Escape in the queue field is the field's.
@@ -1057,6 +1191,7 @@ export function createApp(env) {
   document.addEventListener('input', (ev) => {
     const el = /** @type {HTMLInputElement} */ (ev.target);
     if (el.id === 'qf') el.dataset.draft = el.value.trim() && el.value !== sched.state.queue ? 'yes' : '';
+    else if (el.id === 'notetext') typedNote(el.value);
     else if (el.id === 'fq') {
       UI.f.q = el.value;
       filtered();

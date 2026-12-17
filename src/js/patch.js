@@ -5,7 +5,7 @@
 // (`<div data-region="k">`) with the same keys, only the regions whose markup changed are
 // replaced; anything else is replaced whole. Either way, what the person had is kept: focus (by
 // `data-key`), open `<details data-key>`, and the scroll of the element and of its `[data-key]`
-// children. Bar widths (`data-w`) go through the CSSOM: the CSP refuses inline styles.
+// children, and a textarea's text and caret. Bar widths (`data-w`) go through the CSSOM: the CSP refuses inline styles.
 
 /** @type {WeakMap<Element, { markup: string, regions: Map<string, string> | null }>} */
 const cache = new WeakMap();
@@ -39,7 +39,14 @@ function remember(/** @type {HTMLElement} */ el) {
   const scroll = new Map();
   for (const s of el.querySelectorAll('[data-key]'))
     if (s.scrollTop || s.scrollLeft) scroll.set(/** @type {HTMLElement} */ (s).dataset.key || '', [s.scrollTop, s.scrollLeft]);
-  return { focus: act && act !== el && el.contains(act) ? act.dataset.key || '' : '', open, scroll, top: el.scrollTop };
+  // A textarea is drawn empty (its text is the app's state): what is in it, and the caret.
+  /** @type {Map<string, [string, number, number]>} */
+  const typed = new Map();
+  for (const t of el.querySelectorAll('textarea[data-key]')) {
+    const a = /** @type {HTMLTextAreaElement} */ (t);
+    typed.set(a.dataset.key || '', [a.value, a.selectionStart, a.selectionEnd]);
+  }
+  return { focus: act && act !== el && el.contains(act) ? act.dataset.key || '' : '', open, scroll, typed, top: el.scrollTop };
 }
 
 function restore(/** @type {HTMLElement} */ el, /** @type {ReturnType<typeof remember>} */ was) {
@@ -48,6 +55,14 @@ function restore(/** @type {HTMLElement} */ el, /** @type {ReturnType<typeof rem
     if (o !== undefined) /** @type {HTMLDetailsElement} */ (d).open = o;
   }
   for (const b of el.querySelectorAll('[data-w]')) /** @type {HTMLElement} */ (b).style.width = /** @type {HTMLElement} */ (b).dataset.w + '%';
+  for (const t of el.querySelectorAll('textarea[data-key]')) {
+    const a = /** @type {HTMLTextAreaElement} */ (t);
+    const v = was.typed.get(a.dataset.key || '');
+    if (v && a.value !== v[0]) {
+      a.value = v[0];
+      a.setSelectionRange(v[1], v[2]);
+    }
+  }
   for (const s of el.querySelectorAll('[data-key]')) {
     const p = was.scroll.get(/** @type {HTMLElement} */ (s).dataset.key || '');
     if (p) [s.scrollTop, s.scrollLeft] = p;
