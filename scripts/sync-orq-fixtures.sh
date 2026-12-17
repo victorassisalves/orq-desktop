@@ -16,7 +16,8 @@
 # fixtures/shipmaster-135 item 135's (they gain `listed`, the report's items `delivered`), and
 # fixtures/shipmaster-138 item 138's (the pending entries gain `merged`; 0.49.0's are the same
 # files). fixtures/shipmaster-141 is not from here: its SOURCE says how it was made.
-# fixtures/shipmaster-145 item 145's (they gain `accepts`), from its branch before the merge. The orq-*
+# fixtures/shipmaster-145 item 145's (they gain `accepts`; main has the same files), and
+# fixtures/shipmaster-149 item 149's (the status entries gain `message`), from its branch. The orq-*
 # folders stay as the compatibility case while the app takes both prefixes.
 # orq's rule (ADR-012, json-snapshots amendment): these files change only by a new key or a
 # text value; a key is never renamed, removed, or given another type. tests/orq-v1.test.js

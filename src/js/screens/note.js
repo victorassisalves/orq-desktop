@@ -1,18 +1,21 @@
 // @ts-check
 // "Tentar de novo com recado" on Precisa de você (orq item 145; Victor approved the screen on
 // 2026-12-16): the box to write a note, its result when it did not go through, the notes already
-// sent, and what an entry that came back says of its note. A sent note is "sent", never
-// "delivered": no document says whether a session got it before orq item 149.
+// sent, and what an entry that came back says of its note. What became of a message comes from
+// orq status (`message`, orq item 149; approved on 2026-12-17). Without it, a note is "sent",
+// never "delivered".
 import { html, raw } from '../html.js';
 import { arr, obj, actionCode } from '../contract.js';
 import { cmd, itemOf, titleOf, nameOf, quote, inScope } from '../ui.js';
 import { pendingPasses } from '../filters.js';
-import { NOTE_BYTES, draftKey, noteNow, noteReady, noteSize, takesNote } from '../notes.js';
+import { MASKED, NOTE_BYTES, cutShort, draftKey, messageOf, noteNow, noteReady, noteSize, onItsWay, statusEntry, takesNote, told } from '../notes.js';
 import { outcomeCard } from './errors.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 /** @typedef {import('../notes.js').Pe} Pe */
 /** @typedef {import('../notes.js').SentNote} SentNote */
+/** @typedef {import('../notes.js').Message} Message */
+/** @typedef {import('../notes.js').StatusEntry} StatusEntry */
 
 /** The command the app runs for a note; the text goes by standard input, not here. @param {string} file @param {string} id */
 export const noteCommand = (file, id) => 'orq answer ' + quote(file) + ' ' + quote(id) + ' retry --note --json';
@@ -88,6 +91,7 @@ export function noteBox(c, pe) {
     ></textarea>
     <div class="small mt4" id="notesize" role="status">${noteSize(i, o.text)}</div>
     <p class="small muted mt4 mb0">${i.t(pr ? 'note.what_pr' : 'note.what')} ${i.t('note.final')}</p>
+    <p class="small mt4 mb0" id="notemask" ${o.text.includes(MASKED) ? '' : 'hidden'}><b>${i.t('note.attention')}</b> ${i.t('note.warn_masked')}</p>
     ${warn.map((w) => html`<p class="small mt4 mb0" data-warn><b>${i.t('note.attention')}</b> ${w}</p>`)}
     <details class="small mt4" data-key="note-cmd">
       <summary>${i.t('note.command')}</summary>
@@ -128,57 +132,124 @@ export function lostNote(c) {
   </div>`;
 }
 
-/** The person's note, as sent. @param {Ctx} c @param {SentNote} m */
+/** The person's note, as sent. @param {Ctx} c @param {{ at: string, text: string }} m */
 const said = (c, m) =>
   html`<div class="said mt6" data-said>
     <span class="small muted">${c.i.t('note.said', { at: c.i.time(m.at) })}</span>
     <div class="pre">${m.text}</div>
   </div>`;
 
-/** What an entry that came back says of the note sent before. @param {Ctx} c @param {Pe} pe */
+/** The button that opens the box with the last note's text. @param {Ctx} c @param {Pe} pe */
+const reuse = (c, pe) =>
+  c.notes && takesNote(pe) && !openOn(c, pe) && !(c.answer && c.answer.session)
+    ? html`<button class="btn sm mt4" data-act="note-reuse" data-v="${pe.id}" data-key="note-reuse-${pe.id}">${c.i.t('note.reuse')}</button>`
+    : '';
+
+/** What an entry that came back says of the message before: by orq status, else by what this app sent. @param {Ctx} c @param {Pe} pe */
 export function noteAfter(c, pe) {
   const { i } = c;
   for (const m of sentOf(c)) {
     const now = noteNow(m, c.pending);
-    if (!now.entry || now.entry.id !== pe.id) continue;
+    if (!now.entry || now.entry.id !== pe.id || told(m, c.status)) continue;
     // The merge it waits for is not a stop: only the note is shown.
     const what = now.is === 'kept' ? i.t('note.kept') : actionCode(pe.action) === 'merge' ? '' : i.t('note.stopped');
-    return html`<div data-note-after="${now.is}">
-      ${said(c, m)} ${what ? html`<p class="small mt4 mb0">${what}</p>` : ''}
-      ${
-        takesNote(pe) && !openOn(c, pe)
-          ? html`<button class="btn sm mt4" data-act="note-reuse" data-v="${pe.id}" data-key="note-reuse-${pe.id}">${i.t('note.reuse')}</button>`
-          : ''
-      }
-    </div>`;
+    return html`<div data-note-after="${now.is}">${said(c, m)} ${what ? html`<p class="small mt4 mb0">${what}</p>` : ''} ${reuse(c, pe)}</div>`;
   }
-  return '';
+  const m = messageOf(statusEntry(c.status, pe));
+  if (!m || m.state === 'queued' || m.state === 'working') return '';
+  return html`<div data-fate="${m.state}">
+    ${saidBy(c, m)} ${fate(c, pe, m).map((x) => html`<p class="small mt4 mb0">${x}</p>`)} ${m.note == null ? '' : reuse(c, pe)}
+  </div>`;
+}
+
+/** The phase and the attempt that carried a message. @param {Ctx} c @param {Message} m */
+const tryOf = (c, m) => c.i.t('note.try', { phase: c.i.label('phase', m.phase), n: c.i.num(m.attempt) });
+
+/** The message as orq status has it: masked, or a plain retry. @param {Ctx} c @param {Message} m */
+const saidBy = (c, m) =>
+  m.note == null
+    ? html`<div class="said mt6" data-said><span class="small muted">${c.i.t('note.said_plain', { at: c.i.time(m.at) })}</span></div>`
+    : html`${said(c, { at: m.at, text: m.note })}${m.note.includes(MASKED) ? html`<p class="small muted mt4 mb0" data-masked>${c.i.t('note.masked')}</p>` : ''}`;
+
+/** The results that have a sentence, with a note and without. */
+const FATE = ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'];
+
+/**
+ * What became of the message, on the card of an entry that waits again. `ok` speaks of the
+ * attempt, not of the item. @param {Ctx} c @param {Pe} pe @param {Message} m @returns {string[]}
+ */
+function fate(c, pe, m) {
+  const { i } = c;
+  const noted = m.note != null;
+  const kind = noted ? '' : '_plain';
+  const merge = actionCode(pe.action) === 'merge';
+  const stopped = !merge && !pe.merged;
+  if (m.state === 'not_delivered') {
+    if (merge && noted) return [i.t('note.fate_merge')];
+    const see = stopped && arr(pe.refusal).length > 0;
+    const out = [i.t('note.fate_none' + kind) + (see ? ' ' + i.t('note.fate_see' + kind) : '')];
+    // The same id: no session started since, so orq still has the note, unless the item was held.
+    if (noted && stopped && m.id === pe.id) {
+      if (pe.held) out.push(i.t('note.kept_held'));
+      else
+        out.push(
+          i.t(obj(pe.command).text ? 'note.kept_command' : 'note.kept_only') +
+            ' ' +
+            i.t('note.kept_drop') +
+            (actionCode(pe.action) === 'pr_stage' ? ' ' + i.t('note.kept_pr') : ''),
+        );
+    }
+    return out;
+  }
+  if (m.result == null) return [i.t('note.fate_no_session')];
+  const known = FATE.includes(String(m.result));
+  return [
+    i.t('fate.' + (known ? m.result : 'ended') + kind, { try: tryOf(c, m) }) +
+      (m.result === 'ok' && stopped ? ' ' + i.t('note.fate_then') : '') +
+      (m.result === 'failed' && noted ? ' ' + i.t('note.fate_unread') : ''),
+  ];
 }
 
 /** Entries of a pending no read replaced since their note went: they are in "Respondidas", not in a group. @param {Ctx} c @param {Pe} pe */
 export const justSent = (c, pe) => sentOf(c).some((m) => m.before === c.pending && m.id === pe.id);
 
-/** The notes whose item is not back on the list. @param {Ctx} c */
-export const inFlight = (c) =>
-  sentOf(c).filter(
-    (m) =>
-      noteNow(m, c.pending).is === 'sent' &&
-      inScope(c.scope, m.project) &&
-      (!c.filter || pendingPasses(c.filter, c.status, /** @type {Pe} */ ({ id: m.id, project: m.project, item: m.item }))),
-  );
+/** Whether the project chosen and the search show this item. @param {Ctx} c @param {{ id?: unknown, project?: any, item?: any }} x */
+const shown = (c, x) => inScope(c.scope, x.project) && (!c.filter || pendingPasses(c.filter, c.status, /** @type {Pe} */ (x)));
 
-/** Where the item is, by orq status alone. @param {Ctx} c @param {SentNote} m */
-function itemNow(c, m) {
-  const { i } = c;
-  const e =
-    c.status && c.status !== m.beforeStatus
-      ? arr(c.status.entries)
+/** The notes this app sent whose item is not back on the list, while orq status does not speak of them. @param {Ctx} c */
+const inFlight = (c) =>
+  sentOf(c).filter((m) => noteNow(m, c.pending).is === 'sent' && !told(m, c.status) && shown(c, { id: m.id, project: m.project, item: m.item }));
+
+/**
+ * The status entries `test` picks that no card of pending shows: a pending entry is never hidden
+ * by a message, so the two documents, read apart, never give one item two cards.
+ * @param {Ctx} c @param {(e: StatusEntry) => boolean} test
+ */
+const byStatus = (c, test) =>
+  arr(obj(c.status).entries)
+    .map((e) => /** @type {StatusEntry} */ (obj(e)))
+    .filter(
+      (e) =>
+        test(e) &&
+        shown(c, { id: obj(messageOf(e)).id, project: e.project, item: e.item }) &&
+        !arr(c.pending.entries)
           .map(obj)
-          .find((x) => x.project === m.project && x.item === m.item)
-      : null;
+          .some((p) => p.project === e.project && p.item === e.item && !justSent(c, p)) &&
+        // A note newer than this status: its own card says it was sent.
+        !inFlight(c).some((m) => m.project === e.project && m.item === e.item),
+    );
+
+/** How many cards "Respondidas" has. @param {Ctx} c */
+export const sentCount = (c) => inFlight(c).length + byStatus(c, onItsWay).length;
+/** The items "Interrompidas depois da sua resposta" has. @param {Ctx} c */
+export const cutShown = (c) => byStatus(c, cutShort);
+
+/** Where the item is, by its status entry alone. @param {Ctx} c @param {StatusEntry | null} e */
+function itemNow(c, e) {
+  const { i } = c;
   if (!e) return '';
   if (e.state === 'running') {
-    const step = itemOf(c.status, m.project, m.item).step;
+    const step = itemOf(c.status, e.project, e.item).step;
     return typeof step === 'string' ? i.t('note.now_running_step', { step: i.label('step', step) }) : i.t('note.now_running');
   }
   if (e.state === 'can_start') return i.t('note.now_can_start');
@@ -187,29 +258,92 @@ function itemNow(c, m) {
   return e.reason ? i.t('note.now_state_reason', { state, reason: i.label('reason', e.reason) }) : i.t('note.now_state', { state });
 }
 
-/** "Respondidas": the notes sent, until their item comes back or is done. @param {Ctx} c */
+/** The state of a message on its way. `queued` promises no start: the item's own state goes beside it. @param {Ctx} c @param {StatusEntry} e @param {Message} m */
+function wayText(c, e, m) {
+  const { i } = c;
+  const kind = m.note == null ? '_plain' : '';
+  if (m.state === 'queued') return i.t('note.queued' + kind) + ' ' + itemNow(c, e);
+  const l = /** @type {{ used?: unknown, allowed?: unknown }} */ (obj(obj(obj(c.status).limits).sessions));
+  const full = typeof l.used === 'number' && typeof l.allowed === 'number' && l.used >= l.allowed;
+  return i.t('note.working' + kind, { try: tryOf(c, m) }) + (full ? ' ' + i.t('note.slots_full') : '');
+}
+
+/** A card of "Respondidas" or of the interrupted ones. @param {Ctx} c @param {{ id: unknown, project: any, item: any }} of @param {'sent' | 'cut'} kind @param {unknown} state @param {unknown} body */
+function itemCard(c, of, kind, state, body) {
+  const it = itemOf(c.status, of.project, of.item);
+  const title = titleOf(it);
+  return html`<div class="card pend mb8" ${raw(kind === 'sent' ? 'data-sent' : 'data-cut')}="${of.id}" data-key="${kind}-${of.id}" tabindex="-1">
+    <div><b class="mono">${nameOf(c, of)}</b>${title ? html` - <b>${title}</b>` : ''}</div>
+    <p class="mt4 mb0" data-state>${state}</p>
+    ${body}
+    ${
+      obj(it).id
+        ? html`<div class="row mt6">
+            <button class="btn sm" data-act="detail" data-v="${of.project + '/' + of.item}" data-key="open-${of.id}">${c.i.t('inbox.open_item')}</button>
+          </div>`
+        : ''
+    }
+  </div>`;
+}
+
+/** "Respondidas": the messages on their way, by orq status, and the notes it does not know yet. @param {Ctx} c */
 export function sentSection(c) {
   const { i } = c;
-  const list = inFlight(c);
-  if (!list.length) return '';
+  const mine = inFlight(c);
+  const way = byStatus(c, onItsWay);
+  if (!mine.length && !way.length) return '';
+  // Only a note orq status never speaks of is gone when the app closes.
+  const knows = arr(obj(c.status).entries).some((e) => 'message' in obj(e));
   return html`<section data-group="sent">
-    <h2>${i.t('note.sent_title', { n: list.length })}</h2>
-    <p class="small muted">${i.t('note.sent_tip')}</p>
-    ${list.map((m) => {
-      const it = itemOf(c.status, m.project, m.item);
-      const title = titleOf(it);
-      return html`<div class="card pend mb8" data-sent="${m.id}" data-key="sent-${m.id}" tabindex="-1">
-        <div><b class="mono">${nameOf(c, m)}</b>${title ? html` - <b>${title}</b>` : ''}</div>
-        <p class="mt4 mb0" data-state>${i.t('note.sent')} ${itemNow(c, m)}</p>
-        ${said(c, m)}
-        ${
-          obj(it).id
-            ? html`<div class="row mt6">
-                <button class="btn sm" data-act="detail" data-v="${m.project + '/' + m.item}" data-key="open-${m.id}">${i.t('inbox.open_item')}</button>
-              </div>`
-            : ''
-        }
-      </div>`;
+    <h2>${i.t('note.sent_title', { n: mine.length + way.length })}</h2>
+    <p class="small muted">${i.t('note.sent_tip')}${knows ? '' : ' ' + i.t('note.sent_tip_memory')}</p>
+    ${way.map((e) => {
+      const m = /** @type {Message} */ (messageOf(e));
+      return itemCard(c, { id: m.id, project: e.project, item: e.item }, 'sent', wayText(c, e, m), saidBy(c, m));
+    })}
+    ${mine.map((m) => itemCard(c, m, 'sent', i.t('note.sent') + ' ' + (c.status !== m.beforeStatus ? itemNow(c, statusEntry(c.status, m)) : ''), said(c, m)))}
+  </section>`;
+}
+
+/** The item's log, as shipmaster names it: `<file>.orq/logs/<project>-<item>.log`. @param {Ctx} c @param {StatusEntry} e */
+function logOf(c, e) {
+  const file = obj(c.status).file;
+  if (typeof file !== 'string') return '';
+  const sep = file.includes('\\') && !file.includes('/') ? '\\' : '/';
+  return file + '.orq' + sep + 'logs' + sep + e.project + '-' + e.item + '.log';
+}
+
+/**
+ * "Interrompidas depois da sua resposta": pending does not list them, and no one else would say
+ * it. The message is kept, so nothing here offers to send it again. @param {Ctx} c
+ */
+export function cutSection(c) {
+  const { i } = c;
+  const list = cutShown(c);
+  if (!list.length) return '';
+  return html`<section data-group="cut">
+    <h2>${i.t('note.cut_title', { n: list.length })}</h2>
+    <p class="small muted">${i.t('note.cut_tip')}</p>
+    ${list.map((e) => {
+      const m = /** @type {Message} */ (messageOf(e));
+      const kind = m.note == null ? '_plain' : '';
+      const can = e.state === 'can_start';
+      const log = logOf(c, e);
+      const todo = can
+        ? html`<p class="small mt4 mb0" data-todo><b>${i.t('inbox.todo')}</b> ${i.t('note.cut_do')} ${i.t('note.cut_kept' + kind)}</p>
+            <details class="small mt4" data-key="cut-more-${m.id}">
+              <summary>${i.t('note.cut_more')}</summary>
+              <div class="mt4">${i.t('note.cut_why')}</div>
+              ${log ? html`<div class="mono break mt4" data-log>${log}</div>` : ''}
+            </details>`
+        : '';
+      return itemCard(
+        c,
+        { id: m.id, project: e.project, item: e.item },
+        'cut',
+        i.t('note.cut' + kind, { try: tryOf(c, m) }) + (can ? '' : ' ' + itemNow(c, e)),
+        html`${todo}${saidBy(c, m)}`,
+      );
     })}
   </section>`;
 }

@@ -12,7 +12,7 @@ import { outcomeCard } from './errors.js';
 import { pendingPasses } from '../filters.js';
 import { activeIn, emptyState } from './fbar.js';
 import { takesNote } from '../notes.js';
-import { noteAfter, noteBox, noteButton, inFlight, justSent, lostNote, openOn, sentSection } from './note.js';
+import { noteAfter, noteBox, noteButton, cutSection, cutShown, justSent, lostNote, openOn, sentCount, sentSection } from './note.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
 
@@ -301,7 +301,7 @@ export function render(c) {
   const mine = (fa && c.filter ? all.filter((e) => pendingPasses(/** @type {import('../filters.js').Filter} */ (c.filter), c.status, e)) : all).filter(
     (e) => !justSent(c, e),
   );
-  const sent = inFlight(c).length;
+  const sent = sentCount(c);
   // The merge an `orq run` waits for is never a held one (it takes no answer).
   const isHeld = (/** @type {Pe} */ e) => e.held === true && actionCode(e.action) !== 'merge';
   const held = mine.filter(isHeld);
@@ -333,7 +333,8 @@ export function render(c) {
       ><span class="badge" data-held="${heldN}">${i.t('inbox.held_count', { n: heldN })}</span>
       ${sent ? html`<span class="badge" data-sent-count="${sent}">${i.t('note.sent_count', { n: sent })}</span>` : ''}
     </div>
-    ${lostNote(c)} ${fa && all.length && !mine.length && !sent ? emptyState(c) : ''} ${sentSection(c)} ${groups.map(section)}
+    ${lostNote(c)} ${fa && all.length && !mine.length && !sent && !cutShown(c).length ? emptyState(c) : ''} ${cutSection(c)} ${sentSection(c)}
+    ${groups.map(section)}
     ${
       held.length
         ? html`<details class="card" data-key="held" open>

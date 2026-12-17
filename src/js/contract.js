@@ -141,6 +141,9 @@ export const SHAPES = /** @type {const} */ ({
         closure: CLOSURE,
         // orq item 135: false for an item outside the queue file (`list` "unlisted"); absent reads as true.
         listed: 'bool?',
+        // orq item 149: the item's last message and its state. 'any': one this app does not know is
+        // ignored (notes.js messageOf), never a reason to refuse the document.
+        message: 'any?',
       },
     ],
     projects: [

@@ -14,7 +14,7 @@ import { boardByOf } from './pipeline.js';
 import { chips as filterChips } from './screens/fbar.js';
 import { createWatch, pollWatch, markSeen, hasRunning, WATCH_POLL_MS } from './watch.js';
 import { liveSay } from './screens/live.js';
-import { emptyNotes, draftKey, noteReady, noteSize, noteText, parkNote, pruneSent, takesNote } from './notes.js';
+import { emptyNotes, draftKey, noteAgain, noteReady, noteSize, noteText, parkNote, MASKED, pruneSent, takesNote } from './notes.js';
 import { itemOf, displayIdOf, cmd, binOf } from './ui.js';
 import { outcomeCard, screenError } from './screens/errors.js';
 import * as board from './screens/board.js';
@@ -338,6 +338,7 @@ export function createApp(env) {
     s.drafts.delete(draftKey(open.queue, open));
     const here = sched.state.queue === req.queue;
     const at = String(obj(obj(out.doc).answer).at || '');
+    s.texts.set(draftKey(open.queue, open), { at, text: note });
     s.sent.push({
       ...open,
       text: note,
@@ -1106,8 +1107,7 @@ export function createApp(env) {
       const e = arr(obj(/** @type {any} */ (sched.state.pending)).entries)
         .map(obj)
         .find((x) => x.id === v);
-      const m = e && UI.notes.sent.find((x) => x.queue === sched.state.queue && x.project === e.project && x.item === (e.item ?? null));
-      openNote(v, m ? m.text : '');
+      if (e) openNote(v, noteAgain(UI.notes, sched.state.queue, sched.state.status, e));
     } else if (b.dataset.act === 'note-cancel') closeNote(false);
     else if (b.dataset.act === 'note-close') closeNote(true);
     else if (b.dataset.act === 'note-send') sendNote();
@@ -1147,6 +1147,8 @@ export function createApp(env) {
     const size = document.getElementById('notesize');
     const line = noteSize(i, text);
     if (size && size.textContent !== line) size.textContent = line;
+    const mask = document.getElementById('notemask');
+    if (mask) mask.hidden = !text.includes(MASKED);
     const send = /** @type {HTMLButtonElement | null} */ (document.getElementById('notesend'));
     if (send) send.disabled = send.dataset.off === 'yes' || !noteReady(text);
   }
