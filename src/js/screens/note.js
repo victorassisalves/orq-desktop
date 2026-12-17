@@ -3,7 +3,7 @@
 // 2026-12-16): the box to write a note, its result when it did not go through, the notes already
 // sent, and what an entry that came back says of its note. A sent note is "sent", never
 // "delivered": no document says whether a session got it before orq item 149.
-import { html } from '../html.js';
+import { html, raw } from '../html.js';
 import { arr, obj, actionCode } from '../contract.js';
 import { cmd, itemOf, titleOf, nameOf, quote, inScope } from '../ui.js';
 import { pendingPasses } from '../filters.js';
@@ -104,7 +104,7 @@ export function noteBox(c, pe) {
         data-key="note-send"
         data-off="${busy || locked || !takes ? 'yes' : ''}"
         ${busy || locked || !takes || !noteReady(o.text) ? 'disabled' : ''}
-        ${busy ? 'aria-busy="true"' : ''}
+        ${busy ? raw('aria-busy="true"') : ''}
       >
         ${i.t(busy ? 'note.sending' : 'note.send', { max: i.num(NOTE_BYTES) })}</button
       ><button class="btn sm" data-act="note-ask" data-v="${pe.id}" data-key="note-ask">${i.t('note.copy_instead')}</button>

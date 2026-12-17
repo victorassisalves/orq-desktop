@@ -142,8 +142,8 @@ function card(c, pe) {
         who === 'delivered'
           ? copy('inbox.copy_close', command)
           : who === 'agent'
-            ? c.notes && takesNote(pe)
-              ? '' // the note's box has it, beside the send
+            ? c.notes && takesNote(pe) && !(c.answer && c.answer.session)
+              ? '' // the note's box has it, beside the send; inside an agent session no box opens
               : copy('inbox.copy_ask', askAgent(c, pe))
             : command
               ? copy('inbox.copy', command)

@@ -199,6 +199,7 @@ test('sent: trimmed, once, apart from the log and the storage; then "Respondidas
   await settle();
   assert.deepEqual(b.answers(), [{ queue: Q, id: E.id, choice: 'retry', note: 'SECRET\nline' }]);
   assert.ok(b.$('#notesend').disabled && b.$('#notetext').hasAttribute('readonly'));
+  assert.equal(b.$('#notesend').getAttribute('aria-busy'), 'true');
   assert.equal(b.$$('[data-act="answer"]').length, 0, 'no other answer meanwhile');
   b.fake.status.entries.find((/** @type {any} */ e) => e.item === E.item && e.project === E.project).state = 'can_start';
   release(ok());
@@ -441,4 +442,5 @@ test('copying instead of sending has the text in the request; inside an agent se
   assert.equal(b.answers().length, 0);
   const s = await boot(ok, { info: { in_agent_session: true } });
   assert.ok(s.$('[data-act="note-open"]').disabled);
+  assert.ok(s.view().includes(PT.t('inbox.copy_ask')), 'the request can still be copied');
 });
