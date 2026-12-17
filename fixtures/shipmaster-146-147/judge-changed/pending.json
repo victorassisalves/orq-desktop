@@ -1,0 +1,58 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "test_wrong",
+          "note": "optional",
+          "to": "agent"
+        },
+        {
+          "choice": "test_right",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "judge_test",
+      "answer": null,
+      "answers": [
+        "hold"
+      ],
+      "attempt": 2,
+      "branches": [
+        "item/002-rounds-and-sha"
+      ],
+      "command": null,
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-002-rounds-and-sha.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-002.log",
+        "worktree": "<root>/project with spaces.orq/item-002",
+        "wrong_test_report": "<root>/project with spaces/.git/orq/items/002/wrong-test/green-2.json"
+      },
+      "held": false,
+      "id": "p1/002/wrong_test/green-2",
+      "item": "002",
+      "list": "now",
+      "merged": null,
+      "next": "decide whether test demo::red_case is wrong; the report says why the GREEN thinks so; then run shipmaster answer <root>/queues/q.toml p1/002/wrong_test/green-2 test_wrong, and a new RED session repairs the test, or shipmaster answer <root>/queues/q.toml p1/002/wrong_test/green-2 test_right, and a new GREEN session keeps it; both take a note with --note; the repair by hand that AGENTS.md describes also works",
+      "phase": "green",
+      "pr": null,
+      "project": "p1",
+      "reason": "wrong_test",
+      "refusal": [
+        "shipmaster refused: the answer test_wrong is not for the report now in <root>/project with spaces/.git/orq/items/002/wrong-test/green-2.json",
+        "Why: the report is not as shipmaster answer read it, so no session gets it or the answer",
+        "Next: read <root>/project with spaces/.git/orq/items/002/wrong-test/green-2.json and find out what changed it; then answer again if shipmaster pending lists the item, or finish the item by hand on item/002-rounds-and-sha as AGENTS.md says"
+      ],
+      "why": "waits for a person: green ended wrong_test",
+      "wrong_test": "demo::red_case"
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

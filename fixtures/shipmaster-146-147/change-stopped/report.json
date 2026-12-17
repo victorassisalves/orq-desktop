@@ -1,0 +1,183 @@
+{
+  "items": [
+    {
+      "attempts": [
+        {
+          "agent": "codex",
+          "attempt": 1,
+          "cost_usd": null,
+          "effort": null,
+          "ended": "2026-12-17T13:37:45.239Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": null,
+          "locks": [],
+          "model": null,
+          "pack": "none",
+          "phase": "green",
+          "reason": null,
+          "result": "ok",
+          "started": "2026-12-17T13:37:44.915Z",
+          "tokens": {
+            "cache_read": 154368,
+            "cache_write": 0,
+            "input": 181037,
+            "output": 868,
+            "reasoning": 143
+          },
+          "wall_ms": 324
+        },
+        {
+          "agent": "codex",
+          "attempt": 1,
+          "cost_usd": null,
+          "effort": null,
+          "ended": "2026-12-17T13:38:15.858Z",
+          "fix_commit": null,
+          "guides": null,
+          "head": "c4bf7c80d8dd655764d473a311c57a35e72335e6",
+          "locks": [],
+          "model": null,
+          "pack": "none",
+          "phase": "fix",
+          "reason": "change",
+          "result": "refused",
+          "started": "2026-12-17T13:38:15.645Z",
+          "tokens": {
+            "cache_read": 154368,
+            "cache_write": 0,
+            "input": 181037,
+            "output": 868,
+            "reasoning": 143
+          },
+          "wall_ms": 213
+        }
+      ],
+      "ci_fix_rounds": 0,
+      "delivered": null,
+      "human_minutes": null,
+      "item": "901",
+      "locks": [],
+      "phases": [
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 0,
+          "cost_usd": null,
+          "open": 0,
+          "phase": "green",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 1,
+            "refused": 0,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "codex",
+              "cache_read": 154368,
+              "cache_write": 0,
+              "input": 181037,
+              "output": 868,
+              "reasoning": 143
+            }
+          ],
+          "wall_ms": 324
+        },
+        {
+          "attempts": 1,
+          "closed": 1,
+          "cost_known": 0,
+          "cost_usd": null,
+          "open": 0,
+          "phase": "fix",
+          "results": {
+            "failed": 0,
+            "interrupted": 0,
+            "ok": 0,
+            "refused": 1,
+            "wrong_test": 0
+          },
+          "timed": 1,
+          "tokens": [
+            {
+              "agent": "codex",
+              "cache_read": 154368,
+              "cache_write": 0,
+              "input": 181037,
+              "output": 868,
+              "reasoning": 143
+            }
+          ],
+          "wall_ms": 213
+        }
+      ],
+      "review_fix_rounds": 0,
+      "rounds": [
+        {
+          "attempts": 1,
+          "fix_commit": null,
+          "head": "c4bf7c80d8dd655764d473a311c57a35e72335e6",
+          "last": "refused",
+          "reason": "change"
+        }
+      ],
+      "total": {
+        "attempts": 2,
+        "closed": 2,
+        "cost_known": 0,
+        "cost_usd": null,
+        "open": 0,
+        "results": {
+          "failed": 0,
+          "interrupted": 0,
+          "ok": 1,
+          "refused": 1,
+          "wrong_test": 0
+        },
+        "timed": 2,
+        "tokens": [
+          {
+            "agent": "codex",
+            "cache_read": 308736,
+            "cache_write": 0,
+            "input": 362074,
+            "output": 1736,
+            "reasoning": 286
+          }
+        ],
+        "wall_ms": 537
+      }
+    }
+  ],
+  "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+  "not_measured": [
+    "human minutes: the journal records no person's action; the merge, a round run by hand and the time between runs have no row",
+    "sessions with no row: the review sessions shipcraft pr starts (shipmaster runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums",
+    "items delivered without shipmaster run: they have no row and are not listed, unless a person recorded them with shipmaster close",
+    "rounds outside shipmaster: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock",
+    "a round that reached its cap: shipmaster starts no session for it and writes no row",
+    "cost of attempts with no cost_usd: codex reports none, and shipmaster keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill",
+    "tokens across agents, and tokens shipmaster could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported",
+    "lead time and finished items: the journal has no row for the PR, CI, review or the waits for them, and this report does not use the time of a merged row"
+  ],
+  "schema": "shipmaster-report",
+  "shipcraft": {
+    "items": [
+      {
+        "item": "901",
+        "locks": [],
+        "not_measured": "shipcraft report failed: its first line is not a meta line",
+        "prs": []
+      }
+    ],
+    "measured": false,
+    "reason": "shipcraft report failed: its first line is not a meta line",
+    "skipped_lines": [],
+    "used": true
+  },
+  "skipped_lines": [],
+  "version": 1
+}

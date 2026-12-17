@@ -224,7 +224,7 @@ test('the fate on the pending card, joined by item: every result, with a note an
   assert.ok(fate() && !b.$(CARD + ' [data-act="note-reuse"]'), 'only accepts offers to write again');
 });
 
-test('not delivered: the same id keeps the note, a hold discards it, another id says nothing of it; the PR stage warns', async () => {
+test('not delivered: the same id keeps the note, a hold discards it, another id says nothing of it; the PR stage no longer warns', async () => {
   const none = msg({ state: 'not_delivered' });
   const b = await boot(docs(none));
   const fate = () => b.text(CARD + ' [data-fate]');
@@ -243,7 +243,9 @@ test('not delivered: the same id keeps the note, a hold discards it, another id 
   const d = docs(null);
   d.status.entries.find((/** @type {any} */ x) => x.item === PR.item).message = { ...none, id: PR.id };
   await b.cycle(d);
-  assert.ok(b.text('[data-key="entry-' + PR.id + '"] [data-fate]').includes(say('note.kept_pr')));
+  // An orq that has `message` has item 150 too: another note there does start a session.
+  const kept = b.text('[data-key="entry-' + PR.id + '"] [data-fate]');
+  assert.ok(kept.includes(say('note.kept_drop')) && !kept.includes(say('note.kept_pr')));
 });
 
 test('after a send: "enviado" until a status knows it, by at; then the status alone, in one card', async () => {

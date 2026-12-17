@@ -1,0 +1,8 @@
+made from commit 21a3e16168de293785898ba07f29d5c7657ca856 (orq main after items 146, 147, 149 and 150)
+how: the real program built from a copy of that commit, in its own test fixtures
+  (crates/shipmaster-cli/tests: change_request.rs and judge_support.rs), with real git, a real
+  `shipmaster queue` and fake gh, shipcraft and codex; each folder is one moment:
+  `status`, `pending`, `report` and, where a change was sent, `answer`, all `--json`.
+changed: the temp folder reads <root>, the program <shipmaster>, the JSON is indented
+not from orq's own goldens: its json-v1 has no entry of these items (same files as item 149's)
+not here: `merged` filled on a change the PR did not take (the app's tests derive it)

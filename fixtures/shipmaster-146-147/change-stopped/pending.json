@@ -1,0 +1,67 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "rerun",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "<shipmaster>",
+          "run",
+          "<root>/project with spaces",
+          "901",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<shipmaster> run '<root>/project with spaces' 901 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-901-w.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-901.log",
+        "worktree": "<root>/project with spaces.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/refused/fix-1",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again",
+      "phase": "fix",
+      "pr": {
+        "number": 13,
+        "url": "https://example.invalid/pull/13"
+      },
+      "project": "p1",
+      "reason": "refused",
+      "refusal": [
+        "shipmaster refused: the fix session left a partial fix (codex, exit 0)",
+        "Why: it committed after c4bf7c80d8dd655764d473a311c57a35e72335e6 and left 1 changed path(s) uncommitted, and shipmaster cannot tell which belong with its commits",
+        "Next: check git status and git diff --name-only c4bf7c80d8dd655764d473a311c57a35e72335e6 HEAD on item/901-w (shipmaster pushed nothing after PR #13's head); to drop the change: git stash push --include-untracked, then git switch item/901-w, then git reset --keep c4bf7c80d8dd655764d473a311c57a35e72335e6; with item/901-w checked out and a clean tree at c4bf7c80d8dd655764d473a311c57a35e72335e6, run shipmaster run again: it waits for your merge of PR #13, and takes another change"
+      ],
+      "why": "waits for a person: fix ended refused",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

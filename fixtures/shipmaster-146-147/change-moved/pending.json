@@ -1,0 +1,67 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "pr_stage",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "<shipmaster>",
+          "run",
+          "<root>/project with spaces",
+          "901",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<shipmaster> run '<root>/project with spaces' 901 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-901-w.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-901.log",
+        "worktree": "<root>/project with spaces.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/ok_end/fix-1",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "the PR stage stopped; merge PR #13 yourself once its checks pass (shipcraft merge 13; shipmaster never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again",
+      "phase": "fix",
+      "pr": {
+        "number": 13,
+        "url": "https://example.invalid/pull/13"
+      },
+      "project": "p1",
+      "reason": "ok_end",
+      "refusal": [
+        "shipmaster refused: PR #13 is open at 0123456789012345678901234567890123456789, not at the change",
+        "Why: the change is commit 58b35fa19c688004a911bfe55dbec56751a3f6f9 on item/901-w; this run pushed nothing, and cannot tell whether 0123456789012345678901234567890123456789 holds the change",
+        "Next: look at what is on PR #13; if the change is not there, keep it with git branch kept/901-58b35fa19c68 58b35fa19c688004a911bfe55dbec56751a3f6f9 and put the two together by hand; once PR #13 is merged, remove the item's worktree and end the item with shipmaster close <queue file> <project> 901 --pr=13; do not run shipcraft pr on item/901-w now: it can overwrite 0123456789012345678901234567890123456789 or open a second PR"
+      ],
+      "why": "waits for a person: fix ended ok",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

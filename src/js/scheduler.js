@@ -42,7 +42,10 @@ const emptyReport = () => /** @type {import('./docs.js').ReportDoc} */ ({ schema
  *   onBadDoc?: (sub: string, path: string, problem: string) => void,
  *   pollMs?: number,
  *   reportMs?: number,
+ *   alsoReport?: () => string[],
  * }} deps
+ * `alsoReport`: the projects whose report the open screen needs for one answer, when it is not
+ * a screen of reports (each read holds the one call slot, so no more than those).
  */
 export function createScheduler(deps) {
   const now = deps.now || (() => Date.now());
@@ -95,12 +98,16 @@ export function createScheduler(deps) {
   }
 
   function dueReport() {
-    if (!wantReports || !s.status) return null;
+    if (!s.status) return null;
     const t = now();
+    const also = wantReports || !deps.alsoReport ? [] : deps.alsoReport();
     return (
       projects().find((p) => {
         const r = s.reports.get(p.path);
-        return forced.has(p.path) || !r || t - r.tried >= reportMs;
+        if (wantReports) return forced.has(p.path) || !r || t - r.tried >= reportMs;
+        if (!also.includes(String(p.name))) return false;
+        // What is missing came with a newer status: a report older than it is read once more.
+        return !r || t - r.tried >= reportMs || (!r.err && r.at < s.at.status && t - r.tried >= pollMs);
       }) || null
     );
   }

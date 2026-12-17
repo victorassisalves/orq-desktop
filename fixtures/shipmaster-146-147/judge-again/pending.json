@@ -1,0 +1,65 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "test_wrong",
+          "note": "optional",
+          "to": "agent"
+        },
+        {
+          "choice": "test_right",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "rerun",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 2,
+      "branches": [
+        "item/002-rounds-and-sha"
+      ],
+      "command": {
+        "argv": [
+          "<shipmaster>",
+          "run",
+          "<root>/project with spaces",
+          "002",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<shipmaster> run '<root>/project with spaces' 002 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-002-rounds-and-sha.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": null,
+        "worktree": "<root>/project with spaces.orq/item-002",
+        "wrong_test_report": "<root>/project with spaces/.git/orq/items/002/wrong-test/green-1.json"
+      },
+      "held": false,
+      "id": "p1/002/refused/red-2",
+      "item": "002",
+      "list": "now",
+      "merged": null,
+      "next": "decide whether test demo::red_case is wrong; the report says why the GREEN thinks so; then run shipmaster answer <root>/queues/q.toml p1/002/refused/red-2 test_wrong, and a new RED session repairs the test, or shipmaster answer <root>/queues/q.toml p1/002/refused/red-2 test_right, and a new GREEN session keeps it; both take a note with --note; the repair by hand that AGENTS.md describes also works",
+      "phase": "red",
+      "pr": null,
+      "project": "p1",
+      "reason": "refused",
+      "refusal": null,
+      "why": "waits for a person: red ended refused",
+      "wrong_test": "demo::red_case"
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

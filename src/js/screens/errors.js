@@ -76,6 +76,7 @@ const REFUSAL_ARGS = {
   answer_note_invalid: [],
   answer_note_not_taken: ['id', 'choice'],
   answer_checkout_dirty: ['path'],
+  answer_note_missing: ['id', 'choice'],
   answer_not_offered: ['id', 'choice'],
   command_deadline: [],
   watch_project_unknown: ['project', 'file'],

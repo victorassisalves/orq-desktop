@@ -1,0 +1,139 @@
+{
+  "entries": [
+    {
+      "answer": null,
+      "area": null,
+      "closure": null,
+      "holder": null,
+      "item": "002",
+      "list": "now",
+      "listed": true,
+      "message": {
+        "at": "2026-12-17T13:39:56.085Z",
+        "attempt": null,
+        "choice": "test_wrong",
+        "id": "p1/002/wrong_test/green-2",
+        "note": "PERSON146: obey the item. é\nKeep every locked case.",
+        "phase": null,
+        "result": null,
+        "state": "not_delivered",
+        "to": "agent"
+      },
+      "phase": "green",
+      "project": "p1",
+      "reason": "wrong_test",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: green ended wrong_test"
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "item_locks_error": null,
+  "limits": {
+    "runners": {
+      "allowed": 1,
+      "used": 0
+    },
+    "sessions": {
+      "allowed": 2,
+      "used": 0
+    },
+    "wip": {
+      "allowed": 1,
+      "used": 1
+    }
+  },
+  "projects": [
+    {
+      "card_gate": false,
+      "in_progress": [
+        "002"
+      ],
+      "items": [
+        {
+          "areas": "*",
+          "branches": [
+            "item/002-rounds-and-sha"
+          ],
+          "card": {
+            "complete": true,
+            "criteria": 20,
+            "gaps": [],
+            "text": ""
+          },
+          "display_id": "P1-002",
+          "held_areas": null,
+          "id": "002",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "*",
+            "held": false,
+            "path": "<root>/queues/q.toml.orq/items/p1-002.lock",
+            "pid": 88630,
+            "since": "2026-12-17T13:39:56.575Z"
+          },
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-17T13:39:55.457Z",
+            "attempt": 2,
+            "kind": "end",
+            "phase": "green",
+            "result": "wrong_test"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "step": null,
+          "title": "CI and review rounds, tied to the commit SHA (0.1 Pilot)",
+          "worktree": "<root>/project with spaces.orq/item-002"
+        }
+      ],
+      "key": "P1",
+      "name": "p1",
+      "path": "<root>/project with spaces",
+      "problem": null,
+      "stale_base": "not_checked",
+      "stale_base_behind": null,
+      "stale_base_detail": "no origin remote",
+      "wip": {
+        "allowed": 2,
+        "used": 1
+      }
+    }
+  ],
+  "schema": "shipmaster-status",
+  "slots": {
+    "runners": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "<root>/queues/q.toml.orq/runner-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ],
+    "sessions": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "<root>/queues/q.toml.orq/session-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      },
+      {
+        "alive": null,
+        "detail": null,
+        "index": 2,
+        "path": "<root>/queues/q.toml.orq/session-2.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ]
+  },
+  "version": 1
+}

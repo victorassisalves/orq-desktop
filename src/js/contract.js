@@ -175,6 +175,7 @@ export const SHAPES = /** @type {const} */ ({
         reason: 'str',
         action: 'str',
         phase: 'str?',
+        attempt: 'num?',
         list: 'str?',
         merged: MERGED,
         why: 'str?',
@@ -191,7 +192,7 @@ export const SHAPES = /** @type {const} */ ({
         // The choices `orq answer` takes for this entry, in orq's order (orq item 082).
         answers: ['?', 'str'],
         // orq item 145: the messages it takes (`choice`, `note`, `to`). 'any': an element this app does
-        // not know is skipped (notes.js takesNote), never a bad document.
+        // not know is skipped (acceptsMessage), never a bad document.
         accepts: ['?', 'any?'],
       },
     ],
@@ -231,7 +232,20 @@ export const SHAPES = /** @type {const} */ ({
         // orq item 135: "merged", "closed" or null. The list also has items with no attempt (see `attempted`).
         delivered: 'str?',
         attempts: [
-          { phase: 'str?', agent: 'str?', model: 'str?', effort: 'str?', started: 'str?', result: 'str?', cost_usd: 'num?', wall_ms: 'num?', tokens: TOKENS },
+          // `reason` (a fix's: ci, review, change) is an open set.
+          {
+            phase: 'str?',
+            attempt: 'num?',
+            reason: 'str?',
+            agent: 'str?',
+            model: 'str?',
+            effort: 'str?',
+            started: 'str?',
+            result: 'str?',
+            cost_usd: 'num?',
+            wall_ms: 'num?',
+            tokens: TOKENS,
+          },
         ],
         ci_fix_rounds: 'num?',
         review_fix_rounds: 'num?',
@@ -316,12 +330,13 @@ export const CODES = /** @type {const} */ ({
   // orq-status `step` (item 098); any other value reads as null.
   step: ['red', 'draft', 'green', 'fix', 'pr', 'merge_wait'],
   result: ['ok', 'refused', 'failed', 'wrong_test', 'interrupted'],
-  choice: ['retry', 'hold'],
+  // orq items 146 and 147 add a verdict on a reported test and a change before the merge.
+  choice: ['retry', 'hold', 'test_wrong', 'test_right', 'change'],
   // Not a closed list of orq's: orq passes the role's effort through as written (shipmaster-core
   // lib.rs). These are the levels the agents take (Claude Code's --effort, Codex's
   // model_reasoning_effort), so each has a label; any other shows as written.
   effort: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-  round: ['review', 'ci'],
+  round: ['review', 'ci', 'change'],
   slot: ['free', 'held', 'orphan', 'unjudged'],
   base: ['current', 'behind', 'not_checked', 'unknown'],
   gap: ['unread', 'section', 'problem', 'signal', 'criteria'],
@@ -348,6 +363,8 @@ export const CODES = /** @type {const} */ ({
     'answer_note_invalid',
     'answer_note_not_taken',
     'answer_checkout_dirty',
+    // orq item 147, a change with no note: args id and choice.
+    'answer_note_missing',
     // orq item 078: git, gh or shipcraft ran past its deadline (5 or 60 min); no args.
     'command_deadline',
     // orq item 117: `orq watch` names a project its queue file does not name (args file, project).
@@ -383,20 +400,55 @@ export const CODES = /** @type {const} */ ({
 export const ACTIONS = /** @type {readonly string[]} */ (CODES.action);
 export const actionCode = (/** @type {unknown} */ c) => (typeof c === 'string' && ACTIONS.includes(c) ? c : 'read_status');
 
+/** The choices a button of their own answers; the others go with a message (`accepts`). */
+const PLAIN_CHOICES = ['retry', 'hold'];
+/** A person's decision on a reported test (orq item 146). */
+export const VERDICTS = ['test_wrong', 'test_right'];
+
+/** @typedef {{ accepts?: unknown, answers?: readonly (string | null)[] | null, merged?: unknown, refusal?: unknown, action?: unknown }} Answerable */
+
 /**
- * The choices `orq answer` takes for a pending entry: orq's own `answers` (orq item 082), the
- * rule's one home, so the app never copies it. Only choices the app knows (CODES.choice), in
- * orq's order. `null` when the entry has no `answers` (an orq before 082): the app does not
- * guess, and offers none. A merged entry (orq item 138) takes none here, held or not: a retry
- * could start a session on merged work, and only its `close` command is left to run.
- * @param {{ answers?: readonly (string | null)[] | null, merged?: unknown } | null | undefined} entry
+ * Whether an entry's `accepts` (orq item 145) takes a message for the agent with `choice`: its
+ * one sign, never the action or the reason. An element with a word this app does not know is skipped.
+ * @param {Answerable} pe @param {string} choice
+ */
+export const acceptsMessage = (pe, choice) =>
+  arr(/** @type {unknown[] | null} */ (pe.accepts))
+    .map((a) => /** @type {Record<string, unknown>} */ (obj(/** @type {object | null} */ (a))))
+    .some((a) => a.choice === choice && a.to === 'agent' && (a.note === 'optional' || a.note === 'required'));
+
+/** The first line of an entry's refusal. @param {Answerable} pe */
+export const refusalHead = (pe) => String(arr(/** @type {unknown[] | null} */ (pe.refusal)).find((l) => typeof l === 'string') || '');
+
+/**
+ * A change made on a PR that could no longer take it (orq item 147, L18): the first line of the
+ * refusal is the only sign, and the entry's `next`, command, `answers` and `accepts` contradict
+ * it. Read before `merged`: a PR merged by Shipcraft on this machine fills `merged` too.
+ * @param {Answerable} pe
+ */
+export const changeLost = (pe) => /does not hold the change|, not at the change/.test(refusalHead(pe));
+/** The one of those a plain retry solves, once the person has reopened the PR. @param {Answerable} pe */
+export const changeReopen = (pe) => !pe.merged && / is closed at .*does not hold the change/.test(refusalHead(pe));
+
+/** Whether a person can judge the reported test here (orq item 146): both verdicts, or none. @param {Answerable | null | undefined} pe */
+export const takesVerdict = (pe) => !!pe && !pe.merged && !changeLost(pe) && VERDICTS.every((v) => acceptsMessage(pe, v));
+
+/**
+ * The plain answers `orq answer` takes for a pending entry: orq's own `answers` (orq item 082),
+ * the rule's one home, so the app never copies it. Only choices the app knows, in orq's order.
+ * `null` when the entry has no `answers` (an orq before 082): the app does not guess, and offers
+ * none. A merged entry (orq item 138) takes none here, held or not: a retry could start a
+ * session on merged work, and only its `close` command is left to run. No retry where a verdict
+ * is asked (it starts no session), nor on a change the PR can no longer take, but for a closed PR.
+ * @param {Answerable | null | undefined} entry
  * @returns {string[] | null}
  */
 export function offeredAnswers(entry) {
   if (entry && entry.merged) return [];
   if (!entry || !Array.isArray(entry.answers)) return null;
-  const known = /** @type {readonly string[]} */ (CODES.choice);
-  return entry.answers.filter((c) => typeof c === 'string' && known.includes(c)).map(String);
+  const known = entry.answers.filter((c) => typeof c === 'string' && PLAIN_CHOICES.includes(c)).map(String);
+  if (changeLost(entry)) return changeReopen(entry) ? known.filter((c) => c === 'retry') : [];
+  return takesVerdict(entry) ? known.filter((c) => c !== 'retry') : known;
 }
 
 /** Board columns, by orq status's state and reason. An unknown state goes to "other". */

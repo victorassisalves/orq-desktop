@@ -2,6 +2,7 @@
 // Bottlenecks: the snapshot of now (orq status, orq pending) and the measured latencies (orq report).
 import { html } from '../html.js';
 import { arr, obj, dict, attempted, holdsSlot, isListed, quietWait } from '../contract.js';
+import { changeAsked } from '../notes.js';
 import { src, cmd, inScope, heading, median, outsideMedian, loading, tile, bar, seal, usedOf } from '../ui.js';
 
 /** @typedef {import('../ui.js').Ctx} Ctx */
@@ -48,8 +49,8 @@ export function render(c) {
   const merged = ows.reduce((s, o) => s + (typeof o.median_items === 'number' ? o.median_items : 0), 0);
   const pendingN = c.pending
     ? scope === 'all' && typeof c.pending.count === 'number'
-      ? c.pending.count
-      : arr(c.pending.entries).filter((e) => inScope(scope, obj(e).project)).length
+      ? c.pending.count - arr(c.pending.entries).filter((e) => changeAsked(c.status, obj(e))).length
+      : arr(c.pending.entries).filter((e) => inScope(scope, obj(e).project) && !changeAsked(c.status, obj(e))).length
     : null;
   const L = obj(doc.limits);
   const reading = i.t('ui.reading_report');

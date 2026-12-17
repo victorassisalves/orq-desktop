@@ -6,6 +6,7 @@
 // On Precisa de você only the search applies. The state lives in memory: it survives switching
 // screens, never the app. No DOM here; the bar is screens/fbar.js, and app.js holds the state.
 import { arr, obj } from './contract.js';
+import { needsYou } from './notes.js';
 import { inScope, itemOf, titleOf, displayIdOf } from './ui.js';
 
 /** The screens with the bar. */
@@ -65,12 +66,12 @@ export const areasOf = (/** @type {any} */ status, /** @type {Entry} */ e) => {
 export const reasonOf = (/** @type {Entry} */ e) => (typeof e.reason === 'string' && e.reason ? e.reason : NO_REASON);
 /** A card orq reads as incomplete (`complete` false). */
 export const cardOpenOf = (/** @type {any} */ status, /** @type {Entry} */ e) => obj(itemOf(status, e.project, e.item).card).complete === false;
-/** The items orq pending lists for the person, held ones left out. */
-export const meSet = (/** @type {any} */ pending) =>
+/** The items orq pending lists for the person: held ones left out, and a merge with a change on its way. */
+export const meSet = (/** @type {any} */ pending, /** @type {any} */ status = null) =>
   new Set(
     arr(obj(pending).entries)
       .map(obj)
-      .filter((x) => x.item != null && x.held !== true)
+      .filter((x) => x.item != null && needsYou(status, x))
       .map((x) => keyOf(x.project, x.item)),
   );
 

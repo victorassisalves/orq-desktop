@@ -1,3 +1,3 @@
-commit c4fbc06529f2836797a26788ea43d265c790bf42
-subject chore(shipcraft): close lock a7e34f383cb2
+commit 21a3e16168de293785898ba07f29d5c7657ca856
+subject feat: item 147, The run that waits for the merge makes a change a person asks for (#216)
 path crates/shipmaster-cli/tests/fixtures/json-v1

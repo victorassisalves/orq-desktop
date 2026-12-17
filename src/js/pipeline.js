@@ -7,6 +7,7 @@
 import { html } from './html.js';
 import { arr, obj } from './contract.js';
 import { stageOf } from './ui.js';
+import { changeOpen } from './notes.js';
 
 /** @typedef {import('./i18n.js').I18n} I18n */
 /** @typedef {Partial<import('./docs.js').StatusEntry>} Entry */
@@ -150,7 +151,8 @@ export function pipeTrack(i, p) {
  * @param {unknown} pending @param {Entry} e
  */
 export function mergeYou(pending, e) {
-  if (e.state !== 'running') return false;
+  // With a change on its way, the PR must not be merged yet (orq item 147).
+  if (e.state !== 'running' || changeOpen(e)) return false;
   return arr(obj(/** @type {Record<string, any> | null | undefined} */ (pending)).entries)
     .map((x) => /** @type {Record<string, any>} */ (obj(x)))
     .some((x) => x.action === 'merge' && x.held !== true && x.project === e.project && x.item === e.item);

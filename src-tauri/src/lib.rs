@@ -4,7 +4,7 @@
 //! the page sleeps. `orq_read` runs only `orq status|pending|report <path> --json`;
 //! `orq_watch` runs `orq watch <queue> <project> <id> --json --after=<cursor> --limit=<n>`
 //! (orq item 117) for a project of the last good `orq status`; `orq_answer`, the one write,
-//! runs `orq answer <queue> <id> retry|hold --json` for what the last good `orq pending`
+//! runs `orq answer <queue> <id> <choice> [--note] --json` for what the last good `orq pending`
 //! offers. One call at a time (see `commands`), and one watch at a time beside it.
 
 pub mod applog;
@@ -245,7 +245,7 @@ async fn orq_read(
 
 /// The app's one write: answers a pending entry with `retry` or `hold` (`orq answer --json`),
 /// only as the last good `orq pending` of that queue offers it (commands::answer_with). `note`:
-/// the text for the agent with a retry (orq item 145), passed to orq by standard input only.
+/// the text for the agent (orq item 145), passed to orq by standard input only.
 #[tauri::command]
 async fn orq_answer(
     app: tauri::AppHandle,

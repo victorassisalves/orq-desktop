@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "at": "2026-12-17T13:39:22.710Z",
+    "at_row": "2026-12-17T13:39:22.126Z",
+    "choice": "change",
+    "id": "p1/901/merge_wait"
+  },
+  "file": "<root>/queues/q.toml",
+  "schema": "shipmaster-answer",
+  "text": "shipmaster: answered p1/901/merge_wait with change, for PR #13 at d8dbefa4a6abfe05cc18648d7c3ca1c93f32aaf6; the shipmaster run that waits for the merge starts a fix session with it; do not merge until it waits again; its note of 48 bytes goes to the next session of the item",
+  "version": 1
+}

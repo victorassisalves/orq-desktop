@@ -12,7 +12,11 @@ import { boardByOf } from '../pipeline.js';
 /** @typedef {import('../filters.js').Filter} Filter */
 
 /** What matching needs, from the context. @param {Ctx} c @returns {import('../filters.js').Scope} */
-export const scopeOf = (c) => ({ f: c.filter || { q: '', me: false, areas: [], reasons: [], cardOpen: false }, status: c.status, me: meSet(c.pending) });
+export const scopeOf = (c) => ({
+  f: c.filter || { q: '', me: false, areas: [], reasons: [], cardOpen: false },
+  status: c.status,
+  me: meSet(c.pending, c.status),
+});
 /** Whether the filters narrow this screen. @param {Ctx} c */
 export const activeIn = (c) => !!c.filter && isActive(c.filter, c.view || '');
 /** "3 of 7" while a filter narrows the screen, else the total. @param {Ctx} c @param {number} shown @param {number} total */

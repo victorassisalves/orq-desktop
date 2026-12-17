@@ -12,7 +12,7 @@ import { arr, obj, quietWait } from './contract.js';
  * @typedef {{
  *   queue: string,
  *   ask: { id: string, choice: string, phase: 'confirm' | 'busy', note?: boolean } | null,
- *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', reading: boolean, before: unknown, unusableTried: boolean, note?: boolean } | null,
+ *   last: { seq: number, queue: string, id: string, choice: string, out: unknown, reread: 'reading' | 'ok' | 'failed', reading: boolean, before: unknown, unusableTried: boolean, note?: boolean, noted?: boolean } | null,
  *   locked?: boolean,
  *   session?: boolean,
  * }} AnswerState
@@ -26,7 +26,7 @@ import { arr, obj, quietWait } from './contract.js';
  *   status: import('./docs.js').StatusDoc, pending: import('./docs.js').PendingDoc,
  *   reports: { project: string, path: string, doc: import('./docs.js').ReportDoc }[] | null,
  *   answer?: AnswerState,
- *   notes?: import('./notes.js').NoteState,
+ *   notes?: import('./notes.js').NoteState, now?: number,
  *   detail?: string | null,
  *   watch?: import('./watch.js').WatchState | null,
  *   liveHints?: Set<string>,

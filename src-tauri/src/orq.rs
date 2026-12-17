@@ -320,8 +320,9 @@ pub fn build_argv(sub: Sub, path: &Path) -> Result<Vec<String>, String> {
     Ok(vec![sub.word().into(), s.into(), "--json".into()])
 }
 
-/// The two choices `orq answer` takes.
-pub const CHOICES: [&str; 2] = ["retry", "hold"];
+/// The choices `orq answer` takes: orq item 082's two, the verdicts on a reported test (item 146)
+/// and a change asked for during the merge wait (item 147).
+pub const CHOICES: [&str; 5] = ["retry", "hold", "test_wrong", "test_right", "change"];
 
 /// `answer <queue> <id> <choice> --json`: the queue as [`build_argv`] checks a path, an id that
 /// is not empty, has no control character and cannot read as a flag, and a choice of
@@ -342,7 +343,7 @@ pub fn build_answer_argv(queue: &Path, id: &str, choice: &str) -> Result<Vec<Str
 /// Most bytes of UTF-8 a note has (orq item 145).
 pub const NOTE_BYTES: usize = 8192;
 
-/// The text a person sends with a `retry` (orq item 145). It reaches orq by standard input and
+/// The text a person sends with an answer (orq item 145). It reaches orq by standard input and
 /// nothing else: never an argument, a log line or an error. Its `Debug` says only the size.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Note(String);
@@ -371,10 +372,13 @@ impl Note {
     }
 }
 
-/// `answer <queue> <id> retry --note --json` (orq item 145), checked as [`build_answer_argv`].
-/// The note itself is not here: it goes to [`run_with_note`].
-pub fn build_note_argv(queue: &Path, id: &str) -> Result<Vec<String>, String> {
-    let mut argv = build_answer_argv(queue, id, "retry")?;
+/// `answer <queue> <id> <choice> --note --json` (orq item 145), checked as [`build_answer_argv`];
+/// a `hold` takes no note. The note itself is not here: it goes to [`run_with_note`].
+pub fn build_note_argv(queue: &Path, id: &str, choice: &str) -> Result<Vec<String>, String> {
+    if choice == "hold" {
+        return Err("a hold takes no note".into());
+    }
+    let mut argv = build_answer_argv(queue, id, choice)?;
     argv.insert(4, "--note".into());
     Ok(argv)
 }
@@ -997,7 +1001,7 @@ mod tests {
         }
         let shown = format!("{:?}", Note::new("secret").unwrap());
         assert_eq!(shown, "Note(6 bytes)");
-        assert!(build_note_argv(Path::new("/q.toml"), "-x").is_err());
+        assert!(build_note_argv(Path::new("/q.toml"), "-x", "retry").is_err());
     }
 
     #[test]
@@ -1614,7 +1618,7 @@ mod tests {
             );
             let text = "á\n".repeat(NOTE_BYTES / 3);
             let note = Note::new(&text).unwrap();
-            let argv = build_note_argv(Path::new("/q.toml"), "p1/901/x").unwrap();
+            let argv = build_note_argv(Path::new("/q.toml"), "p1/901/x", "retry").unwrap();
             assert_eq!(
                 argv,
                 ["answer", "/q.toml", "p1/901/x", "retry", "--note", "--json"]
