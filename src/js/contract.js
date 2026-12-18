@@ -405,7 +405,7 @@ const PLAIN_CHOICES = ['retry', 'hold'];
 /** A person's decision on a reported test (orq item 146). */
 export const VERDICTS = ['test_wrong', 'test_right'];
 
-/** @typedef {{ accepts?: unknown, answers?: readonly (string | null)[] | null, merged?: unknown, refusal?: unknown, action?: unknown }} Answerable */
+/** @typedef {{ accepts?: unknown, answers?: readonly (string | null)[] | null, merged?: unknown, refusal?: unknown, action?: unknown, next?: unknown }} Answerable */
 
 /**
  * Whether an entry's `accepts` (orq item 145) takes a message for the agent with `choice`: its
@@ -429,6 +429,21 @@ export const refusalHead = (pe) => String(arr(/** @type {unknown[] | null} */ (p
 export const changeLost = (pe) => /does not hold the change|, not at the change/.test(refusalHead(pe));
 /** The one of those a plain retry solves, once the person has reopened the PR. @param {Answerable} pe */
 export const changeReopen = (pe) => !pe.merged && / is closed at .*does not hold the change/.test(refusalHead(pe));
+/**
+ * A PR stage that stopped after a change and may not hold it (orq item 151): no key says so, only
+ * `do not merge` in `next`. A merged entry is a delivery, as before.
+ * @param {Answerable} pe
+ */
+export const changeUnread = (pe) => !!pe && pe.action === 'pr_stage' && !pe.merged && !changeLost(pe) && String(pe.next).includes('do not merge');
+/**
+ * That entry's refusal names the change and is not the run's interruption: its Next says what to
+ * do, not a retry. @param {Answerable} pe
+ */
+export const unreadRefused = (pe) => {
+  const change = (/after the change ([0-9a-f]{40})/.exec(String(pe.next)) || [])[1];
+  const lines = arr(/** @type {unknown[] | null} */ (pe.refusal)).map(String);
+  return changeUnread(pe) && !!change && lines.some((l) => l.includes(change)) && !/ run was interrupted$/.test(lines[0] || '');
+};
 
 /** Whether a person can judge the reported test here (orq item 146): both verdicts, or none. @param {Answerable | null | undefined} pe */
 export const takesVerdict = (pe) => !!pe && !pe.merged && !changeLost(pe) && VERDICTS.every((v) => acceptsMessage(pe, v));

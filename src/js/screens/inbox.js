@@ -5,7 +5,19 @@
 // `answers` lists (orq answer --json, orq item 082). A click asks for confirmation in the app,
 // showing the exact command; the backend checks the answer against the last pending again.
 import { html } from '../html.js';
-import { arr, obj, actionCode, changeLost, changeReopen, offeredAnswers, refusalHead, takesVerdict, EVIDENCE_KEYS } from '../contract.js';
+import {
+  arr,
+  obj,
+  actionCode,
+  changeLost,
+  changeReopen,
+  changeUnread,
+  offeredAnswers,
+  refusalHead,
+  takesVerdict,
+  unreadRefused,
+  EVIDENCE_KEYS,
+} from '../contract.js';
 import { src, cmd, binOf, itemOf, titleOf, nameOf, quote, inScope, heading, off } from '../ui.js';
 import { detailKey, detailPanel } from './detail.js';
 import { outcomeCard } from './errors.js';
@@ -71,6 +83,11 @@ function plainOf(c, pe) {
       ? [i.t('plain.change_left'), i.t('plain.change_left_do')]
       : [i.t('plain.change_moved'), i.t('plain.change_moved_do')];
   }
+  if (changeUnread(pe))
+    return [
+      i.t('plain.change_unread'),
+      i.t('plain.change_unread_do') + ' ' + i.t(unreadRefused(pe) ? 'plain.change_unread_refusal' : 'plain.change_unread_retry'),
+    ];
   if (pe.merged) {
     const pr = pe.merged.pr;
     const todo = checkoutOf(pe) ? 'plain.merged_folder_do' : STILL.test(String(pe.next)) ? 'plain.merged_checkout_do' : 'plain.merged_do';
@@ -92,7 +109,10 @@ function plainOf(c, pe) {
   const step = (/** @type {string} */ key) => (pe.phase ? i.t(key + '_phase', { phase: i.label('phase', pe.phase) }) : i.t(key));
   switch (pe.action) {
     case 'merge':
-      return [n ? i.t('plain.merge_pr', { pr: n }) : i.t('plain.merge'), i.t('plain.merge_do') + (takesChange(pe) ? ' ' + i.t('plain.merge_ask') : '')];
+      return [
+        n ? i.t('plain.merge_pr', { pr: n }) : i.t('plain.merge'),
+        i.t('plain.merge_do') + (takesChange(pe) ? ' ' + i.t('plain.merge_ask') : !pe.merged && knowsMessages(c.status) ? ' ' + i.t('plain.merge_no_ask') : ''),
+      ];
     case 'judge_test':
     case 'pull':
     case 'fix_base':
@@ -146,12 +166,15 @@ function card(c, pe) {
   const refusal = arr(pe.refusal).filter((l) => typeof l === 'string');
   const decisions = arr(pe.decisions).map(obj);
   const lost = changeLost(pe);
+  // The whole refusal on the card when its Next is the step (orq items 147 and 151).
+  const whole = lost || unreadRefused(pe);
   const verdict = takesVerdict(pe);
   // Never the run command on a merged entry: it can start a session on merged work. None where
   // the refusal alone says what to do.
   const command = lost ? '' : pe.merged ? closeCommand(c, pe) : obj(pe.command).text;
-  // A held merged entry keeps the `next` of its run command, which no longer applies.
-  const next = lost || (pe.merged && pe.action !== 'close') ? '' : pe.next;
+  // A held merged entry keeps the `next` of its run command, which no longer applies. Since orq
+  // item 151 the `next` of a change the PR did not take sends to the refusal: shown with it.
+  const next = pe.merged && pe.action !== 'close' && !lost ? '' : pe.next;
   const copy = (/** @type {string} */ label, /** @type {unknown} */ text) =>
     html`<button class="btn sm" data-act="copy" data-v="${text}" data-key="${label}-${pe.id}">${i.t(label)}</button>`;
   const ans = obj(pe.answer);
@@ -181,14 +204,14 @@ function card(c, pe) {
     }
     ${pe.merged && checkoutOf(pe) ? html`<div class="small mt6" data-folder><b>${i.t('inbox.folder')}</b> <span class="mono break">${checkoutOf(pe)}</span></div>` : ''}
     ${
-      lost
+      whole
         ? html`<div class="small mt6" data-lost>
             <b>${i.t('inbox.refusal')}</b>
             <pre class="pre" lang="en">${refusal.join('\n')}</pre>
           </div>`
         : ''
     }
-    ${refusal.length && !pe.merged && !lost ? html`<div class="small mt6"><b>${i.t('inbox.refusal')}</b> <span class="mono" lang="en">${refusal[0]}</span></div>` : ''}
+    ${refusal.length && !pe.merged && !whole ? html`<div class="small mt6"><b>${i.t('inbox.refusal')}</b> <span class="mono" lang="en">${refusal[0]}</span></div>` : ''}
     <div class="row mt6">
       ${noteButton(c, pe)}
       ${
@@ -214,7 +237,7 @@ function card(c, pe) {
       <div class="mt6" title="${i.t('inbox.why_tip')}"><b>${i.t('inbox.why')}</b> <span class="mono" lang="en">${pe.why}</span></div>
       ${next ? html`<div class="mt4" data-next><b>${i.t('inbox.next')}</b> <span class="mono" lang="en">${next}</span></div>` : ''}
       ${pr ? html`<div class="mt4" data-pr="${pr.number}"><b>${i.t('inbox.pr', { pr: pr.number })}</b> <span class="mono muted">${pr.url}</span></div>` : ''}
-      ${refusal.length && !lost ? html`<pre class="pre mt6" lang="en" data-refusal>${refusal.join('\n')}</pre>` : ''}
+      ${refusal.length && !whole ? html`<pre class="pre mt6" lang="en" data-refusal>${refusal.join('\n')}</pre>` : ''}
       ${
         command
           ? html`<div class="row mt6"><code class="mono grow break" data-command>${command}</code>${who === 'agent' ? copy('inbox.copy', command) : ''}</div>`
@@ -284,6 +307,8 @@ function answerControls(c, pe) {
   const anyBusy = !!(st && st.ask && st.ask.phase === 'busy');
   const locked = !!(st && st.locked);
   const label = (/** @type {string} */ ch) => i.t(answerLabel(ch));
+  // orq item 151: a retry is the way to push a change that may not be on the PR.
+  const main = (/** @type {string} */ ch) => (ch === 'retry' && changeUnread(pe) && !unreadRefused(pe) ? 'primary' : '');
   const button = (/** @type {string} */ ch) =>
     ask && ask.phase === 'busy' && ask.choice === ch
       ? html`<button class="btn sm" disabled aria-busy="true" data-answer="${ch}" data-key="answer-${id}-${ch}" data-busy>${i.t('answer.busy')}</button>`
@@ -291,7 +316,9 @@ function answerControls(c, pe) {
         ? html`<button class="btn sm" disabled data-answer="${ch}" data-key="answer-${id}-${ch}" title="${locked ? i.t('answer.locked') : ''}">
             ${label(ch)}
           </button>`
-        : html`<button class="btn sm" data-act="answer" data-id="${id}" data-v="${ch}" data-answer="${ch}" data-key="answer-${id}-${ch}">${label(ch)}</button>`;
+        : html`<button class="btn sm ${main(ch)}" data-act="answer" data-id="${id}" data-v="${ch}" data-answer="${ch}" data-key="answer-${id}-${ch}">
+            ${label(ch)}
+          </button>`;
   const file = typeof c.pending.file === 'string' ? c.pending.file : st ? st.queue : '';
   const titleId = 'confirm-' + id;
   const confirm =

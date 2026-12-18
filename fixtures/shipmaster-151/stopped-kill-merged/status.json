@@ -1,0 +1,142 @@
+{
+  "entries": [
+    {
+      "answer": null,
+      "area": null,
+      "closure": null,
+      "holder": null,
+      "item": "901",
+      "list": "now",
+      "listed": true,
+      "message": {
+        "at": "2026-12-18T17:44:08.371Z",
+        "attempt": 1,
+        "choice": "retry",
+        "id": "p1/901/ok_end/green-1",
+        "note": "Please make the change.",
+        "phase": "fix",
+        "result": "ok",
+        "state": "done",
+        "to": "agent"
+      },
+      "phase": "fix",
+      "project": "p1",
+      "reason": "ok_end",
+      "start": null,
+      "state": "waits_for_person",
+      "text": "waits for a person: fix ended ok"
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "item_locks_error": null,
+  "limits": {
+    "runners": {
+      "allowed": 1,
+      "used": 0
+    },
+    "sessions": {
+      "allowed": 2,
+      "used": 0
+    },
+    "wip": {
+      "allowed": 2,
+      "used": 1
+    }
+  },
+  "projects": [
+    {
+      "card_gate": false,
+      "in_progress": [
+        "901"
+      ],
+      "items": [
+        {
+          "areas": "a",
+          "branches": [
+            "item/901-w"
+          ],
+          "card": {
+            "complete": false,
+            "criteria": 0,
+            "gaps": [
+              "section",
+              "criteria"
+            ],
+            "text": "no ## Discovery card section, no numbered line under ## Acceptance criteria"
+          },
+          "display_id": "P1-901",
+          "held_areas": "a",
+          "id": "901",
+          "item_file_error": null,
+          "item_lock": {
+            "areas": "a",
+            "held": false,
+            "path": "<root>/queues/q.toml.orq/items/p1-901.lock",
+            "pid": 40179,
+            "since": "2026-12-18T17:44:08.610Z"
+          },
+          "item_lock_error": null,
+          "last_row": {
+            "at": "2026-12-18T17:44:09.721Z",
+            "attempt": 1,
+            "kind": "end",
+            "phase": "fix",
+            "result": "ok"
+          },
+          "old_layout": false,
+          "run_lock": null,
+          "run_lock_error": null,
+          "step": null,
+          "title": "w",
+          "worktree": "<root>/project with spaces.orq/item-901"
+        }
+      ],
+      "key": "P1",
+      "name": "p1",
+      "path": "<root>/project with spaces",
+      "problem": null,
+      "stale_base": "not_checked",
+      "stale_base_behind": null,
+      "stale_base_detail": "no origin remote",
+      "wip": {
+        "allowed": 2,
+        "used": 1
+      }
+    }
+  ],
+  "schema": "shipmaster-status",
+  "slots": {
+    "runners": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "<root>/queues/q.toml.orq/runner-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ],
+    "sessions": [
+      {
+        "alive": null,
+        "detail": null,
+        "index": 1,
+        "path": "<root>/queues/q.toml.orq/session-1.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      },
+      {
+        "alive": null,
+        "detail": null,
+        "index": 2,
+        "path": "<root>/queues/q.toml.orq/session-2.lock",
+        "pid": null,
+        "session_dir": null,
+        "state": "free"
+      }
+    ]
+  },
+  "version": 1
+}

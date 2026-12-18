@@ -1,0 +1,44 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [],
+      "action": "merge",
+      "answer": null,
+      "answers": [],
+      "attempt": null,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": null,
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-901-w.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-901.log",
+        "worktree": "<root>/project with spaces.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/merge_wait",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "merge PR #13 yourself once you checked it (shipcraft merge 13, or the button on its page; shipmaster never merges); the shipmaster run that waits sees the merge, ends the item and removes its worktree",
+      "phase": null,
+      "pr": {
+        "number": 13,
+        "url": "https://example.invalid/pull/13"
+      },
+      "project": "p1",
+      "reason": "merge_wait",
+      "refusal": null,
+      "why": "running (pid 40459); shipmaster run waits for your merge of PR #13",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

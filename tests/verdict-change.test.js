@@ -366,10 +366,7 @@ test('147: the PR can no longer take the change: the refusal alone, before merge
       assert.equal(b.text(c + ' [data-what]'), say(title), name);
       assert.ok(b.$('[data-group="you"] ' + c));
       assert.ok(b.text(c + ' [data-lost]').includes('Next:'));
-      assert.equal(
-        b.n(c + ' [data-act^="note-"]') + b.n(c + ' [data-next]') + b.n(c + ' [data-command]') + b.n(c + ' [data-act="copy"]') + b.n(c + ' ' + HOLD),
-        0,
-      );
+      assert.equal(b.n(c + ' [data-act^="note-"]') + b.n(c + ' [data-command]') + b.n(c + ' [data-act="copy"]') + b.n(c + ' ' + HOLD), 0);
       assert.equal(b.n(c + ' ' + RETRY), retries, name);
       assert.ok(b.$(c + ' [data-said]'));
     };
@@ -445,4 +442,99 @@ test('inside an agent session nothing is sent: no verdict, no change', async () 
     assert.ok(b.$(open(name)).disabled);
   }
   assert.equal((await boot(moment('change-queued'), { info: { in_agent_session: true } })).n('[data-act="note-reuse"]'), 0);
+});
+
+// orq item 151: a change that may not be on the PR, on the real program's documents (fixtures/shipmaster-151).
+const at151 = (/** @type {string} */ name, /** @type {string} */ doc) => fx('shipmaster-151/' + name + '/' + doc + '.json');
+const moment151 = (/** @type {string} */ name) => ({ status: at151(name, 'status'), pending: at151(name, 'pending'), report: null });
+const STOPPED = ['stopped-read-int', 'stopped-read-term', 'stopped-push-int', 'stopped-kill', 'stopped-failed-read', 'stopped-kill-merged'];
+const card151 = (/** @type {string} */ name) => '[data-key="entry-' + at151(name, 'pending').entries[0].id + '"]';
+/** The stopped change, refused by a refusal that names it and is not an interruption (built: orq's tests reach none). */
+function secondPr() {
+  const d = moment151('stopped-kill');
+  const e = d.pending.entries[0];
+  const change = /after the change ([0-9a-f]{40})/.exec(e.next)?.[1];
+  e.refusal = [
+    'shipmaster refused: shipcraft pr opened PR #14 for the change, not PR #13',
+    'Why: the change ' + change + ' is on PR #14',
+    'Next: close PR #14 and run shipmaster run again',
+  ];
+  return d;
+}
+
+test('151: the documents read', () => {
+  for (const name of [...STOPPED, 'lost-merged-unnumbered', 'wait-held', 'unread-queued', 'unread-dead', 'gone-deleted', 'gone-moved', 'gone-file'])
+    for (const doc of /** @type {const} */ (['status', 'pending'])) assert.equal(docProblem(doc, at151(name, doc)), null, name);
+});
+
+test('151: a change not yet on the PR says not to merge; Retry is the main button, the note box is not', async () => {
+  for (const name of STOPPED) {
+    const b = await boot(moment151(name));
+    const c = card151(name);
+    const refused = name === 'stopped-failed-read';
+    assert.equal(b.text(c + ' [data-what]'), say('plain.change_unread'), name);
+    assert.equal(
+      b.text(c + ' [data-todo]'),
+      say('inbox.todo') + ' ' + say('plain.change_unread_do') + ' ' + say(refused ? 'plain.change_unread_refusal' : 'plain.change_unread_retry'),
+      name,
+    );
+    assert.equal(b.$(c + ' ' + RETRY).classList.contains('primary'), !refused, name);
+    assert.ok(!b.$(c + ' [data-act="note-open"]').classList.contains('primary'), name);
+    assert.ok(b.text(c + ' [data-next]').includes('do not merge PR #13 yet'), name);
+    assert.equal(b.n(c + ' [data-lost]'), refused ? 1 : 0, name);
+    assert.ok(!b.text(c).includes(say('plain.merge_do')));
+  }
+  // The refusal names the change and is not the run's interruption: its Next is the step.
+  const two = await boot(secondPr());
+  const c = card151('stopped-kill');
+  assert.ok(two.text(c + ' [data-todo]').endsWith(say('plain.change_unread_refusal')));
+  assert.ok(two.text(c + ' [data-lost]').includes('Next: close PR #14'));
+  assert.equal(two.n(c + ' [data-refusal]'), 0, 'the refusal once');
+  assert.ok(!two.$(c + ' ' + RETRY).classList.contains('primary'));
+  // Without "do not merge" in next, the PR stage of before.
+  const old = moment151('stopped-kill');
+  old.pending.entries[0].next = 'the PR stage stopped; run the command';
+  const o = await boot(old);
+  assert.equal(o.text(c + ' [data-what]'), say('plain.pr_stage'));
+  assert.ok(!o.$(c + ' ' + RETRY).classList.contains('primary') && o.$(c + ' [data-act="note-open"]').classList.contains('primary'));
+});
+
+test('151: the request that may not be on the PR is not offered to write again', async () => {
+  const d = moment151('stopped-read-int');
+  d.status.entries[0].message.choice = 'change';
+  const b = await boot(d);
+  assert.ok(b.$('[data-fate]') && !b.$('[data-act="note-reuse"]'));
+  const plain = await boot(moment151('stopped-read-int'));
+  assert.ok(plain.$('[data-act="note-reuse"]'), 'a retry note still is');
+});
+
+test('151: a PR that cannot take the change shows its next too; no retry, no command', async () => {
+  const b = await boot(moment151('lost-merged-unnumbered'));
+  const c = card151('lost-merged-unnumbered');
+  assert.equal(b.text(c + ' [data-what]'), say('plain.change_left'));
+  assert.ok(b.text(c + ' [data-lost]').includes('does not hold the change') && b.text(c + ' [data-next]').includes('when the refusal below names the change'));
+  assert.equal(b.n(c + ' [data-answer]') + b.n(c + ' [data-command]') + b.n(c + ' [data-act^="note-"]'), 0);
+});
+
+test('151: a merge wait that takes no change has no box, and says why; an older orq says nothing', async () => {
+  for (const name of ['gone-deleted', 'gone-moved', 'gone-file']) {
+    const b = await boot(moment151(name));
+    const c = card151(name);
+    assert.equal(b.n(c + ' [data-act^="note-"]'), 0, name);
+    assert.ok(b.text(c + ' [data-todo]').endsWith(say('plain.merge_no_ask')), name);
+  }
+  const old = moment151('gone-deleted');
+  delete old.status.entries[0].message;
+  const o = await boot(old);
+  assert.ok(!o.text('[data-todo]').includes(say('plain.merge_no_ask')));
+  const asks = await boot(moment151('wait-held'));
+  assert.ok(asks.text('[data-todo]').endsWith(say('plain.merge_ask')) && asks.$('[data-act="note-open"]'));
+});
+
+test('151: a change no run read says not to merge and to ask again with a note', async () => {
+  const b = await boot(moment151('unread-dead'));
+  const fate = b.text('[data-fate="not_delivered"]');
+  assert.ok(fate.includes(say('note.fate_none_change') + ' ' + say('note.fate_ask_again_change')), fate);
+  assert.ok(b.$('[data-act="note-reuse"]'));
+  for (const i of [PT, EN]) assert.ok(i.t('note.fate_ask_again_change').length > 20);
 });

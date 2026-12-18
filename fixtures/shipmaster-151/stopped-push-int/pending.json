@@ -1,0 +1,67 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "pr_stage",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "<shipmaster>",
+          "run",
+          "<root>/project with spaces",
+          "901",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<shipmaster> run '<root>/project with spaces' 901 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-901-w.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-901.log",
+        "worktree": "<root>/project with spaces.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/ok_end/fix-1",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "the PR stage stopped after the change a8d24af705ae39fcf0638a54fa9d8a0617ae64aa, and no queue log shows that change on PR #13; do not merge PR #13 yet: its checks can pass without the change; when the refusal below names the change, do what its Next says; else run the command: it reads the PR, pushes the change if it is not there and waits for your merge, or it refuses and says what to do (it can start a paid fix or review)",
+      "phase": "fix",
+      "pr": {
+        "number": 13,
+        "url": "https://example.invalid/pull/13"
+      },
+      "project": "p1",
+      "reason": "ok_end",
+      "refusal": [
+        "shipmaster refused: shipmaster run was interrupted",
+        "Why: shipmaster got SIGINT after the change a8d24af705ae39fcf0638a54fa9d8a0617ae64aa was committed and before shipmaster read it on PR #13, so that PR may not hold the change",
+        "Next: do not merge PR #13 yet: its checks can pass without the change (https://example.invalid/pull/13); run shipmaster run again: it reads PR #13 again, and pushes the change a8d24af705ae39fcf0638a54fa9d8a0617ae64aa only when that PR can still take it; do not run shipcraft pr on item/901-w before that: it can open a second PR"
+      ],
+      "why": "waits for a person: fix ended ok",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

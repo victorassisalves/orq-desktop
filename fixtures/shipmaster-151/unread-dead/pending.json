@@ -1,0 +1,63 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "pr_stage",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "<shipmaster>",
+          "run",
+          "<root>/project with spaces",
+          "901",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<shipmaster> run '<root>/project with spaces' 901 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-901-w.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-901.log",
+        "worktree": "<root>/project with spaces.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/ok_end/green-1",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "the PR stage stopped; merge PR #13 yourself once its checks pass (shipcraft merge 13; shipmaster never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again",
+      "phase": "green",
+      "pr": {
+        "number": 13,
+        "url": "https://example.invalid/pull/13"
+      },
+      "project": "p1",
+      "reason": "ok_end",
+      "refusal": null,
+      "why": "waits for a person: green ended ok",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

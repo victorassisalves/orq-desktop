@@ -807,6 +807,13 @@ const ptBR = {
     'Veja a recusa e escreva um recado dizendo o que corrigir. Cada recado libera mais um conserto. Sem recado, o item deve parar de novo no mesmo lugar.',
   'plain.stuck_log':
     'Veja o log indicado em Detalhes e escreva um recado dizendo o que corrigir. Cada recado libera mais um conserto. Sem recado, o item deve parar de novo no mesmo lugar.',
+  'plain.change_unread': 'O ajuste ficou pronto, mas pode não estar no PR.',
+  'plain.change_unread_do': 'Não mescle o PR ainda: ele pode estar verde sem o ajuste.',
+  'plain.change_unread_retry': 'Clique em "Tentar de novo". O shipmaster lê o PR, envia o ajuste se ele não estiver lá e volta a esperar o seu merge.',
+  'plain.change_unread_refusal': 'A recusa abaixo fala do ajuste. Siga a linha Next dela.',
+  'plain.merge_no_ask': 'Por aqui não dá para pedir um ajuste: a pasta do item não está disponível.',
+  'note.fate_ask_again_change':
+    'Se ainda quer o ajuste, não mescle o PR: peça outra vez em "Tentar de novo com recado". "Tentar de novo" sem recado descarta o pedido.',
   'plain.merge_ask': 'Se faltar algo, peça um ajuste antes do merge.',
   'plain.change_stopped': 'O ajuste parou antes de ir para o PR.',
   'plain.change_stopped_do':
@@ -1774,6 +1781,13 @@ const en = {
     'See the refusal and write a note saying what to fix. Each note allows one more fix. Without a note, the item should stop again at the same place.',
   'plain.stuck_log':
     'See the log named in Details and write a note saying what to fix. Each note allows one more fix. Without a note, the item should stop again at the same place.',
+  'plain.change_unread': 'The change is done, but it may not be on the PR.',
+  'plain.change_unread_do': 'Do not merge the PR yet: it can be green without the change.',
+  'plain.change_unread_retry': 'Click "Retry". shipmaster reads the PR, pushes the change if it is not there and waits for your merge again.',
+  'plain.change_unread_refusal': 'The refusal below is about the change. Follow its Next line.',
+  'plain.merge_no_ask': 'A change cannot be asked for here: the item folder is not available.',
+  'note.fate_ask_again_change':
+    'If you still want the change, do not merge the PR: ask again with "Retry with a note". "Retry" without a note drops the request.',
   'plain.merge_ask': 'If something is missing, ask for a change before the merge.',
   'plain.change_stopped': 'The change stopped before it reached the PR.',
   'plain.change_stopped_do':

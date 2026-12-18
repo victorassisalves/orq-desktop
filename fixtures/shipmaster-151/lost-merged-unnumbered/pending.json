@@ -1,0 +1,64 @@
+{
+  "count": 1,
+  "entries": [
+    {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
+      "action": "pr_stage",
+      "answer": null,
+      "answers": [
+        "retry",
+        "hold"
+      ],
+      "attempt": 1,
+      "branches": [
+        "item/901-w"
+      ],
+      "command": {
+        "argv": [
+          "<shipmaster>",
+          "run",
+          "<root>/project with spaces",
+          "901",
+          "--worktree",
+          "--queue=<root>/queues/q.toml"
+        ],
+        "text": "<shipmaster> run '<root>/project with spaces' 901 --worktree --queue=<root>/queues/q.toml"
+      },
+      "decisions": [],
+      "evidence": {
+        "item_file": "<root>/project with spaces/docs/items/item-901-w.md",
+        "journal": "<root>/project with spaces/.git/orq/journal.jsonl",
+        "log": "<root>/queues/q.toml.orq/logs/p1-901.log",
+        "worktree": "<root>/project with spaces.orq/item-901",
+        "wrong_test_report": null
+      },
+      "held": false,
+      "id": "p1/901/ok_end/fix-1",
+      "item": "901",
+      "list": "now",
+      "merged": null,
+      "next": "the PR stage stopped after the change 717582559292656fd0cecbffa27b0c01930c9ab2, and no queue log shows that change on the item's PR; do not merge that PR yet: its checks can pass without the change; when the refusal below names the change, do what its Next says; else run the command: it reads the PR, pushes the change if it is not there and waits for your merge, or it refuses and says what to do (it can start a paid fix or review)",
+      "phase": "fix",
+      "pr": null,
+      "project": "p1",
+      "reason": "ok_end",
+      "refusal": [
+        "shipmaster refused: PR #13 is merged at 58b61a60cbb34a8caf2f3781ed14f6103eb17661 and does not hold the change",
+        "Why: the change is commit 717582559292656fd0cecbffa27b0c01930c9ab2 on item/901-w; this run read the PR before any push, and pushed nothing",
+        "Next: if you want the change in a new item, keep it with git branch kept/901-717582559292 717582559292656fd0cecbffa27b0c01930c9ab2; then remove the item's worktree and end the item with shipmaster close <queue file> <project> 901 --pr=13; never run shipcraft pr on item/901-w now: it would open a second PR"
+      ],
+      "why": "waits for a person: fix ended ok",
+      "wrong_test": null
+    }
+  ],
+  "file": "<root>/queues/q.toml",
+  "held": 0,
+  "schema": "shipmaster-pending",
+  "version": 1
+}

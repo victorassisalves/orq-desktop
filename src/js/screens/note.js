@@ -6,7 +6,7 @@
 // never "delivered". The same box decides about a reported test (orq item 146) and asks for a
 // change on a PR that waits for the merge (item 147); both approved on 2026-12-17.
 import { html, raw } from '../html.js';
-import { VERDICTS, arr, obj, actionCode, changeLost, takesVerdict } from '../contract.js';
+import { VERDICTS, arr, obj, actionCode, changeLost, changeUnread, takesVerdict } from '../contract.js';
 import { cmd, itemOf, titleOf, nameOf, quote, inScope } from '../ui.js';
 import { pendingPasses } from '../filters.js';
 import {
@@ -66,7 +66,7 @@ export function noteButton(c, pe) {
   const st = c.answer;
   const off = !!(st && (st.session || st.locked || (st.ask && st.ask.phase === 'busy')));
   return html`<button
-      class="btn sm ${mode === 'change' ? '' : 'primary'}"
+      class="btn sm ${mode === 'change' || changeUnread(pe) ? '' : 'primary'}"
       data-act="${again ? 'note-reuse' : 'note-open'}"
       data-v="${pe.id}"
       data-key="note-open-${pe.id}"
@@ -269,7 +269,8 @@ export function noteAfter(c, pe) {
     </div>`;
   const made = kind === 'change' && actionCode(pe.action) === 'merge' && m.result === 'ok';
   return html`<div data-fate="${m.state}">
-    ${saidBy(c, m, kind)} ${fate(c, pe, m, kind).map((x) => html`<p class="small mt4 mb0">${x}</p>`)} ${m.note == null || made ? '' : reuse(c, pe, kind)}
+    ${saidBy(c, m, kind)} ${fate(c, pe, m, kind).map((x) => html`<p class="small mt4 mb0">${x}</p>`)}
+    ${m.note == null || made || (kind === 'change' && changeUnread(pe)) ? '' : reuse(c, pe, kind)}
   </div>`;
 }
 
@@ -302,7 +303,7 @@ function fate(c, pe, m, as) {
         (arr(pe.refusal).length ? ' ' + i.t('note.fate_see_plain') : '') +
         (takesVerdict(pe) ? ' ' + i.t('note.fate_read_again') : ''),
     ];
-  if (m.state === 'not_delivered' && as === 'change') return [i.t('note.fate_none_change') + (takesNote(pe) ? ' ' + i.t('note.fate_ask_again') : '')];
+  if (m.state === 'not_delivered' && as === 'change') return [i.t('note.fate_none_change') + (takesNote(pe) ? ' ' + i.t('note.fate_ask_again_change') : '')];
   if (m.state === 'not_delivered') {
     if (merge && noted) return [i.t('note.fate_merge')];
     const see = stopped && arr(pe.refusal).length > 0;

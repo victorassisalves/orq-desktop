@@ -1,0 +1,11 @@
+made from commit 465bb6c2 (orq main, release 0.51.0: items 145 to 151)
+how: the real program built from a copy of that commit, in its own test fixtures (crates/shipmaster-cli/tests:
+  change_not_pushed.rs and worktree_gone_regressions.rs), with real git and fake gh, shipcraft and codex;
+  each folder is one moment, `status` and `pending`, both `--json`:
+  stopped-*: a change round stopped before the push (SIGINT or SIGTERM while reading or pushing, SIGKILL,
+    a failed read); lost-merged-unnumbered: the same after the PR was merged without it and the log lost
+    the number; wait-held / unread-queued / unread-dead: a change asked for, then the run that waited died
+    before reading it; gone-*: a merge wait whose worktree folder was deleted, moved or made a file.
+changed: the temp folder reads <root>, the program <shipmaster>, the JSON is indented
+not here: a refusal that names the change and is not an interruption (`shipcraft pr opened PR #14 for the
+  change, not PR #13`): orq's tests do not reach it with a real run; the app's tests build it from stopped-kill
